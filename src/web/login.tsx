@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons.tsx';
 import { api, session, type Me } from './api.ts';
 import { accent, isDark, setLook } from './look.ts';
@@ -28,14 +28,20 @@ function GetApp() {
 function Stage({ children, after }: { children: ReactNode; after?: ReactNode }) {
   const [, redraw] = useState(0), dark = isDark();
   useEffect(() => { const f = () => redraw((n) => n + 1); addEventListener('look', f); return () => removeEventListener('look', f); }, []);
+  // The drop that lands on the station jumps on into the logo and becomes its sun, so tell it how far that is.
+  const aws = useRef<SVGSVGElement>(null), logo = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    const s = aws.current!, l = logo.current!, a = s.getBoundingClientRect(), b = l.parentElement!.getBoundingClientRect(), k = a.height / 430, w = l.offsetWidth;
+    s.style.setProperty('--dx', `${((b.left + l.offsetLeft + w * 0.565 - a.left - a.width / 2) / k).toFixed(1)}px`); s.style.setProperty('--dy', `${((b.top + l.offsetTop + w * 0.389 - a.top) / k - 32).toFixed(1)}px`); s.style.setProperty('--ds', ((w * 0.1364) / k / 17).toFixed(3));
+  }, []);
   return <main className={accent() ? 'login own' : 'login'}>
     <div className="scene" aria-hidden="true"><div className="night" /><div className="stars">{STARS.map((s, i) => <i key={i} style={s} />)}</div><div className="sunup" /><div className="cloud" /><div className="cloud" />
       {HILLS.map((d, i) => <div key={i} className="far"><svg viewBox="0 0 2400 140" preserveAspectRatio="none"><path d={d} /></svg></div>)}
-      <svg className="aws" viewBox="-120 -40 240 430">{[0, 1, 2, 3].map((i) => <path key={i} className="arc" vectorEffect="non-scaling-stroke" d="M-484 -133A500 500 0 0 1 484 -133" />)}
+      <svg className="aws" ref={aws} viewBox="-120 -40 240 430">{[0, 1, 2, 3].map((i) => <path key={i} className="arc" vectorEffect="non-scaling-stroke" d="M-484 -133A500 500 0 0 1 484 -133" />)}
         <g className="mast"><path d="M0 74V372M0 150H92V122M0 322L-66 386M0 322L66 386" /><rect x="-25" y="26" width="50" height="52" rx="9" /><path className="solid" d="M-21 22H21L12 8H-12Z" /><rect x="74" y="88" width="36" height="36" rx="5" /><rect x="-32" y="200" width="64" height="84" rx="9" /><rect className="lcd" x="-20" y="212" width="40" height="24" rx="4" /><circle className="led" cy="262" r="5" /></g>
-        <circle className="hit" cy="-8" r="17" /><g className="ear"><circle className="halo" cy="-8" r="66" /><circle cy="-8" r="17" /></g><radialGradient id="halo"><stop stopColor="#fd8312" stopOpacity=".55" /><stop offset="1" stopColor="#fd8312" stopOpacity="0" /></radialGradient></svg>
+        <circle className="halo" cy="-2" r="60" /><circle className="hit" cy="-8" r="17" /><g className="hop"><circle className="ear" cy="-8" r="17" /></g><radialGradient id="halo"><stop stopColor="#39b3f0" stopOpacity=".5" /><stop offset="1" stopColor="#39b3f0" stopOpacity="0" /></radialGradient></svg>
       <div className="near">{GRASS.map((d, i) => <svg key={i} className="grass" viewBox="0 0 5200 240"><path d={d} /></svg>)}<svg viewBox="0 0 5200 240"><path d={NEAR} /></svg></div></div>
-    <div className="brand"><img src={session.site.logo || '/logo.png'} alt="" /><b>{session.site.subtitle || session.site.name}</b><span>Someone is listening.</span><GetApp /></div>
+    <div className="brand"><img ref={logo} src={session.site.logo || '/logo.png'} alt="" /><b>{session.site.subtitle || session.site.name}</b><span>Someone is listening.</span><GetApp /></div>
     <div className="gate"><button type="button" className="mode" aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>{children}</div><p className="dev">{DEV}</p>{after}
   </main>;
 }
