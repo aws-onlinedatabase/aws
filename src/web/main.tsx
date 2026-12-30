@@ -16,12 +16,12 @@ import { PARAMS, type Key } from '../shared/params.ts';
 
 const num = (v: any, k: Key) => (v == null ? '–' : Number(v).toFixed(PARAMS[k][2]));
 const Sev = ({ s }: { s: string }) => <span className={'sev ' + s}>{s === 'critical' ? '⛔ Critical' : s === 'warning' ? '⚠ Warning' : '✓ ' + s}</span>;
-type Ov = { stations: Row[]; alerts: Row[]; configured: Record<string, boolean> };
+type Ov = { areas: { code: string; name: string }[]; stations: Row[]; alerts: Row[]; configured: Record<string, boolean> };
 
-function Overview({ ov, choose }: { ov: Ov; choose: (id: string) => void }) {
-  return <><h1>Dashboard</h1><div className="cards">{ov.stations.map((s) => {
-    const al = ov.alerts.filter((a) => a.station_id === s.id), worst = al.some((a) => a.severity === 'critical') ? 'critical' : al.length ? 'warning' : '';
-    return <a className="card station" key={s.id} href="#/analysis" onClick={() => choose(s.id)}>
+function Overview({ ov, choose }: { ov: Ov; choose: (pa: string, id: string) => void }) {
+  return <><h1>Dashboard</h1>{!ov.stations.length && <p>No weather station has been added yet.</p>}<div className="cards">{ov.stations.map((s) => {
+    const al = ov.alerts.filter((a) => a.station_id === s.id && a.pa === s.pa), worst = al.some((a) => a.severity === 'critical') ? 'critical' : al.length ? 'warning' : '';
+    return <a className="card station" key={s.id} href="#/analysis" onClick={() => choose(s.pa, s.id)}>
       <div className="row"><h2>{s.name}</h2>{!s.ts ? <span className="sev">No data yet</span> : !s.auto_sync ? <span className="sev">Manual import</span> : worst ? <Sev s={worst} /> : <Sev s="Normal" />}</div>
       <p className="soft">{s.protected_area || s.office || 'Protected area not set'}</p>
       {s.ts && <><div className="tiles"><Tile l="Air temperature" v={num(s.temp, 'temp')} u="°C" /><Tile l="Humidity" v={num(s.rh, 'rh')} u="%" /><Tile l="Signal" v={num(s.signal, 'signal')} u="%" /><Tile l="Battery" v={num(s.batt, 'batt')} u="%" /></div>
@@ -67,26 +67,28 @@ function Alerts({ ov }: { ov: Ov }) {
 }
 
 function Import({ ov, reload }: { ov: Ov; reload: () => void }) {
-  const [p, setP] = useState<Parsed | null>(null), [st, setSt] = useState(''), [msg, setMsg] = useState(''), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const pick = async (f?: File) => { setErr(null); setMsg(''); setP(null); if (!f) return; try { setP(parseCsv(await f.text())); setSt(ov.stations.find((s) => f.name.includes(s.id))?.id ?? ''); } catch (e: any) { setErr(e.message); } };
-  const save = async () => { setBusy(true); setErr(null); try { for (let i = 0; i < p!.rows.length; i += 1000) { await api(`stations/${st}/readings`, 'POST', p!.rows.slice(i, i + 1000)); setMsg(`Saved ${Math.min(i + 1000, p!.rows.length).toLocaleString()} of ${p!.rows.length.toLocaleString()} readings`); } setP(null); reload(); } catch (e: any) { setErr(`${e.message} You can import the same file again safely.`); } setBusy(false); };
+  const [p, setP] = useState<Parsed | null>(null), [st, setSt] = useState(''), [msg, setMsg] = useState(''), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [file, setFile] = useState('');
+  const pick = async (f?: File) => { setFile(f?.name ?? ''); setErr(null); setMsg(''); setP(null); if (!f) return; try { setP(parseCsv(await f.text())); setSt(ov.stations.find((s) => f.name.includes(s.id))?.id ?? ''); } catch (e: any) { setErr(e.message); } };
+  const serial = /z6-\d+/.exec(file)?.[0], wrong = !!st && !!serial && serial !== st;
+  const save = async () => { if (wrong && !confirm(`This file is from logger ${serial}, not ${st}. Save it to ${st} anyway?`)) return; setBusy(true); setErr(null); try { for (let i = 0; i < p!.rows.length; i += 1000) { await api(`stations/${st}/readings`, 'POST', p!.rows.slice(i, i + 1000)); setMsg(`Saved ${Math.min(i + 1000, p!.rows.length).toLocaleString()} of ${p!.rows.length.toLocaleString()} readings`); } setP(null); reload(); } catch (e: any) { setErr(`${e.message} You can import the same file again safely.`); } setBusy(false); };
   return <><h1>Import data</h1><p>Use the CSV file downloaded from ZENTRA Cloud. Importing a file twice does not create duplicates.</p><input type="file" accept=".csv" aria-label="CSV file" onChange={(e) => pick(e.target.files?.[0])} /><Err e={err} />{msg && <p role="status">{msg}</p>}
     {p && <section className="card"><h2>Check before saving</h2><ul><li>{p.rows.length.toLocaleString()} readings, {manila(p.rows[0][0]!)} to {manila(p.rows.at(-1)![0]!)}</li><li>{p.found.length} measurements recognised</li><li>{p.missingIntervals} missing intervals, {p.duplicates} duplicates merged, {p.badRows} unreadable rows</li></ul>
-      <div className="row"><label>Station <select value={st} onChange={(e) => setSt(e.target.value)}><option value="">Choose…</option>{ov.stations.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.id})</option>)}</select></label><button className="primary" disabled={!st || busy} onClick={save}>{busy ? 'Saving…' : 'Save readings'}</button></div></section>}</>;
+      <div className="row"><label>Station <select value={st} onChange={(e) => setSt(e.target.value)}><option value="">Choose…</option>{ov.stations.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.id})</option>)}</select></label><button className="primary" disabled={!st || busy} onClick={save}>{busy ? 'Saving…' : 'Save readings'}</button></div>{wrong && <p className="note">⚠ The file name says logger {serial}, but the chosen station is {st}. Check that the data belongs to this protected area.</p>}{serial && !ov.stations.some((s) => s.id === serial) && <p className="note">⚠ Logger {serial} is not a station of this protected area.</p>}</section>}</>;
 }
 
 function Records({ s }: { s: Row }) {
   return <><h1>Records</h1><p className="soft">These entries fill the event, instrument and data request tables of the report for {s.protected_area || s.name}.</p>
     {(Object.keys(RECORD_TITLES) as RecordKind[]).map((k) => <section className="card" key={k + s.id}><h2>{RECORD_TITLES[k]}</h2><RecordEditor kind={k} station={s.id} /></section>)}</>;
 }
-function Settings({ ov, reload }: { ov: Ov; reload: () => void }) {
+function Settings({ ov, areas, reload }: { ov: Ov; areas: Ov['areas']; reload: () => void }) {
   const names = Object.fromEntries(ov.stations.map((s) => [s.id, s.name]));
-  const F: Field[] = [['name', 'Station name'], ['protected_area', 'Protected area'], ['office', 'Office'], ['location', 'Location'], ['lat', 'Latitude', 'number'], ['lon', 'Longitude', 'number'], ['elevation_m', 'Elevation (m)', 'number'], ['installed_on', 'Date installed', 'date'], ['subscription_ends', 'ZENTRA subscription ends', 'date'], ['auto_sync', 'Automatic sync and checks every 15 minutes', 'check'], ['background', 'Background for the report introduction', 'long']];
+  const F: Field[] = [['name', 'Station name'], ['office', 'Office'], ['location', 'Location'], ['lat', 'Latitude', 'number'], ['lon', 'Longitude', 'number'], ['elevation_m', 'Elevation (m)', 'number'], ['installed_on', 'Date installed', 'date'], ['subscription_ends', 'ZENTRA subscription ends', 'date'], ['auto_sync', 'Automatic sync and checks every 15 minutes', 'check'], ['background', 'Background for the report introduction', 'long']];
   const L: Field[] = [['signalWarn', 'Signal warning below %', 'number'], ['signalCrit', 'Signal critical below %', 'number'], ['battWarn', 'Battery warning below %', 'number'], ['battCrit', 'Battery critical below %', 'number'], ['offlineMin', 'Offline after minutes', 'number'], ['tiltDeg', 'Tilt warning above °', 'number']];
   const on = (b: boolean) => (b ? '✓ set' : '✕ not set');
   return <><h1>Settings</h1><p className="note">ZENTRA API key: {on(ov.configured.zentra)} · Telegram: {on(ov.configured.telegram)} · Email: {on(ov.configured.email)}</p>
-    <Accounts />
-    <section className="card"><h2>Who receives alerts</h2><List table="contacts" show={(r) => <><b>{r.name}</b> {r.channel}: {r.address} ({r.station_id ? names[r.station_id] : 'all stations'}{r.critical_only ? ', critical only' : ''})</>} extra={{}} fields={[['name', 'Name'], ['channel', 'Channel', ['', 'telegram', 'email']], ['address', 'Telegram chat ID or email'], ['station_id', 'Station ID (empty = all)', ['', ...ov.stations.map((s) => s.id)]], ['critical_only', 'Critical alerts only', 'check']]} /></section>
+    <Accounts areas={areas} />
+    <h2>{ov.areas[0]?.name}</h2>
+    <section className="card"><h2>Who receives alerts</h2><List table="contacts" show={(r) => <><b>{r.name}</b> {r.channel}: {r.address} ({r.station_id ? names[r.station_id] : 'all stations of this area'}{r.critical_only ? ', critical only' : ''})</>} extra={{}} fields={[['name', 'Name'], ['channel', 'Channel', ['', 'telegram', 'email']], ['address', 'Telegram chat ID or email'], ['station_id', 'Station ID (empty = all)', ['', ...ov.stations.map((s) => s.id)]], ['critical_only', 'Critical alerts only', 'check']]} /></section>
     {ov.stations.map((s) => <details className="card" key={s.id}><summary><b>{s.name}</b> {s.id}</summary><Form button="Save" fields={F} init={Object.fromEntries(F.map(([k]) => [k, s[k]]))} onSave={async (v) => { await api(`stations/${s.id}`, 'PUT', v); reload(); }} /><h3>Alert limits</h3><Form button="Save" fields={L} init={{ ...DEFAULT_LIMITS, ...JSON.parse(s.limits) }} onSave={async (v) => { if (L.some(([k]) => typeof v[k] !== 'number')) throw new Error('Every limit needs a number.'); await api(`stations/${s.id}`, 'PUT', { limits: JSON.stringify(v) }); reload(); }} /></details>)}
     <details className="card"><summary><b>Add a station</b></summary><Form fields={[['id', 'Logger serial, for example z6-29571'], ['name', 'Station name']]} onSave={async (v) => { await api('stations', 'POST', v); reload(); }} /></details></>;
 }
@@ -96,19 +98,25 @@ const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" width="17" heigh
 const allowed = (page: string) => (page === 'settings' ? mayEdit('contacts') : page === 'import' ? mayEdit('stations', 'readings') : true);
 function App({ me, out }: { me: Me; out: () => void }) {
   const [pw, setPw] = useState(false), [note, setNote] = useState('');
-  const [hash, setHash] = useState(location.hash), { data: ov, error, reload } = useApi<Ov>('overview'), [menu, setMenu] = useState(false), [sid, setSid] = useState(localStorage.getItem('station') ?? '');
+  const [hash, setHash] = useState(location.hash), { data: ov, error, reload } = useApi<Ov>('overview'), [menu, setMenu] = useState(false), [sid, setSid] = useState(localStorage.getItem('station') ?? ''), [area, setArea] = useState(localStorage.getItem('pa') ?? '');
   useEffect(() => { const f = () => { setHash(location.hash); setMenu(false); scrollTo(0, 0); }; addEventListener('hashchange', f); const t = setInterval(() => document.hidden || reload(), 3e5); return () => { removeEventListener('hashchange', f); clearInterval(t); }; }, []);
-  const want = hash.split('/')[1] ?? '', page = allowed(want) ? want : '', s = ov?.stations.find((x) => x.id === sid) ?? ov?.stations.find((x) => x.ts) ?? ov?.stations[0];
-  const choose = (id: string) => { localStorage.setItem('station', id); setSid(id); };
+  const want = hash.split('/')[1] ?? '', page = allowed(want) ? want : '';
+  // An account of one protected area gets only that area from the server. Administrators choose one here.
+  const pa = ov?.areas.find((p) => p.code === area) ?? ov?.areas.find((p) => ov.stations.some((x) => x.pa === p.code)) ?? ov?.areas[0];
+  session.pa = pa?.code ?? '';
+  const here: Ov | null = !ov || !pa ? null : { ...ov, areas: [pa], stations: ov.stations.filter((x) => x.pa === pa.code), alerts: ov.alerts.filter((x) => x.pa === pa.code) };
+  const s = here?.stations.find((x) => x.id === sid) ?? here?.stations.find((x) => x.ts) ?? here?.stations[0], k = `${pa?.code} ${s?.id}`;
+  const choose = (code: string, id = '') => { localStorage.setItem('pa', code); localStorage.setItem('station', id); setArea(code); setSid(id); };
   return <div className={menu ? 'app open' : 'app'}>
     <aside id="menu"><div className="brand"><Logo size={56} /><b>{APP}</b><small>{DEV}</small></div>
       <nav>{NAV.filter(([p]) => allowed(p)).map(([p, l, d]) => <a key={p} href={`#/${p}`} aria-current={page === p ? 'page' : undefined}><Icon d={d} />{l}{p === 'alerts' && ov?.alerts.length ? <span className="count">{ov.alerts.length}</span> : null}</a>)}</nav></aside>
     <div className="shade" onClick={() => setMenu(false)} />
     <div className="body"><header><button className="burger" aria-label="Menu" aria-expanded={menu} aria-controls="menu" onClick={() => setMenu(!menu)}><Icon d="M4 7h16M4 12h16M4 17h16" /></button>
-      {ov && s && <select className="pa" aria-label="Protected area" value={s.id} onChange={(e) => choose(e.target.value)}>{ov.stations.map((x) => <option key={x.id} value={x.id}>{x.protected_area || x.name}</option>)}</select>}
+      {ov && pa && (ov.areas.length > 1 ? <select className="pa" aria-label="Protected area" value={pa.code} onChange={(e) => choose(e.target.value)}>{ov.areas.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select> : <b>{pa.name}</b>)}{here && s && here.stations.length > 1 && <select aria-label="Station" value={s.id} onChange={(e) => choose(pa!.code, e.target.value)}>{here.stations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
       <details className="me"><summary>{me.name || me.username}</summary><div><p><b>{me.username}</b><br /><span className="soft">{ROLE_NAME[me.role]}</span></p><button onClick={() => { setNote(''); setPw(true); }}>Change password</button><button onClick={out}>Sign out</button></div></details></header>
       {pw && <Modal title="Change password" close={() => setPw(false)}>{note ? <p role="status">{note}</p> : <PasswordForm done={() => setNote('Password changed. Other devices were signed out.')} />}</Modal>}
-      <main><Err e={error} />{ov && s && (page === 'analysis' ? <StationPage key={s.id} s={s} /> : page === 'report' ? <ReportPage key={s.id} s={s} stations={ov.stations} /> : page === 'alerts' ? <Alerts ov={ov} /> : page === 'records' ? <Records s={s} /> : page === 'import' ? <Import ov={ov} reload={reload} /> : page === 'settings' ? <Settings ov={ov} reload={reload} /> : <Overview ov={ov} choose={choose} />)}{!ov && !error && <p>Loading…</p>}</main></div></div>;
+      <main><Err e={error} />{ov && !pa && <p className="note">Your account has no protected area yet. Ask an administrator to choose one.</p>}
+        {ov && here && (page === '' ? <Overview ov={ov} choose={choose} /> : page === 'settings' ? <Settings key={k} ov={here} areas={ov.areas} reload={reload} /> : !s ? <p className="note">{pa!.name} has no weather station yet.{mayEdit('stations') && <> <a href="#/settings">Add one in Settings</a>.</>}</p> : page === 'analysis' ? <StationPage key={k} s={s} /> : page === 'report' ? <ReportPage key={k} s={s} stations={here.stations} /> : page === 'alerts' ? <Alerts key={k} ov={here} /> : page === 'records' ? <Records key={k} s={s} /> : <Import key={k} ov={here} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div></div>;
 }
 function Root() {
   const [st, setSt] = useState<{ setup_needed: boolean; user: Me | null } | null>(null), [err, setErr] = useState<string | null>(null);

@@ -2,7 +2,7 @@ import type { Env } from './env.ts';
 import { Bad } from './errors.ts';
 import { MIN_PASSWORD, type Role } from '../shared/roles.ts';
 
-export interface User { id: number; username: string; name: string | null; role: Role; must_change: number; sid: string }
+export interface User { id: number; username: string; name: string | null; role: Role; must_change: number; pa: string | null; sid: string }
 const COOKIE = 'aws_session', DAYS = 30, WINDOW = 900, enc = new TextEncoder();
 const now = () => Math.floor(Date.now() / 1000);
 const b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -16,12 +16,12 @@ async function hash(password: string, salt: string) {
 }
 const cookie = (token: string, age: number) => `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
 const tokenOf = (req: Request) => /(?:^|;\s*)aws_session=([\w-]+)/.exec(req.headers.get('Cookie') ?? '')?.[1];
-const shown = (u: { id: number; username: string; name: string | null; role: Role; must_change: number }) => ({ id: u.id, username: u.username, name: u.name, role: u.role, must_change: !!u.must_change });
+const shown = (u: { id: number; username: string; name: string | null; role: Role; must_change: number; pa?: string | null }) => ({ id: u.id, username: u.username, name: u.name, role: u.role, must_change: !!u.must_change, pa: u.role === 'admin' ? null : u.pa ?? null });
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 export async function currentUser(req: Request, env: Env): Promise<User | null> {
   const t = tokenOf(req);
-  return t ? env.DB.prepare('SELECT u.id, u.username, u.name, u.role, u.must_change, s.id sid FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.disabled=0').bind(await sha(t), now()).first<User>() : null;
+  return t ? env.DB.prepare('SELECT u.id, u.username, u.name, u.role, u.must_change, u.pa, s.id sid FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.disabled=0').bind(await sha(t), now()).first<User>() : null;
 }
 async function signIn(env: Env, u: Parameters<typeof shown>[0]) {
   const t = rand(32);
@@ -83,20 +83,28 @@ export async function authRoute(req: Request, env: Env, action: string): Promise
 /** /api/users : administrators manage accounts. Nobody can remove, disable or demote their own account, so one admin always remains. */
 export async function users(req: Request, env: Env, me: User, id?: string) {
   const db = env.DB;
-  if (req.method === 'GET') return (await db.prepare("SELECT id, username, name, role, must_change, disabled, last_login FROM users ORDER BY role<>'admin', username").all()).results;
+  if (req.method === 'GET') return (await db.prepare("SELECT id, username, name, role, pa, must_change, disabled, last_login FROM users ORDER BY role<>'admin', username").all()).results;
   if (req.method !== 'POST' && Number(id) === me.id) throw new Bad('You cannot change your own account here.');
   if (req.method === 'DELETE') { await db.batch([db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id), db.prepare('DELETE FROM users WHERE id=?').bind(id)]); return { ok: true }; }
   const b = await req.json<Record<string, unknown>>();
   const role = ['admin', 'user', 'viewer'].includes(str(b.role)) ? str(b.role) : null;
+  const pa = str(b.pa) || null;
+  if (pa && !(await db.prepare('SELECT 1 FROM protected_areas WHERE code=?').bind(pa).first())) throw new Bad('Unknown protected area.');
+  const needPa = () => { throw new Bad('Choose the protected area of this account.'); };
   if (req.method === 'POST') {
     const username = checkUsername(b.username), password = checkPassword(b.password), salt = rand(16);
+    if (role && role !== 'admin' && !pa) needPa();
     if (!role) throw new Bad('Choose an account type.');
-    const r = await db.prepare('INSERT INTO users (username,name,role,pass_hash,pass_salt,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(username, str(b.name).trim().slice(0, 120) || null, role, await hash(password, salt), salt, now()).run();
+    const r = await db.prepare('INSERT INTO users (username,name,role,pa,pass_hash,pass_salt,created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(username, str(b.name).trim().slice(0, 120) || null, role, role === 'admin' ? null : pa, await hash(password, salt), salt, now()).run();
     if (!r.meta.changes) throw new Bad('That username is already used.');
     return { ok: true };
   }
   if (b.password !== undefined) { const salt = rand(16); await db.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=1 WHERE id=?').bind(await hash(checkPassword(b.password), salt), salt, id).run(); }
-  else if (role) await db.prepare('UPDATE users SET role=? WHERE id=?').bind(role, id).run();
+  else if (role) {
+    // Administrators see every area; everyone else belongs to exactly one.
+    const r = role === 'admin' ? await db.prepare("UPDATE users SET role='admin', pa=NULL WHERE id=?").bind(id).run() : await db.prepare('UPDATE users SET role=?1, pa=COALESCE(?2, pa) WHERE id=?3 AND COALESCE(?2, pa) IS NOT NULL').bind(role, pa, id).run();
+    if (!r.meta.changes) needPa();
+  }
   else if (typeof b.disabled === 'boolean') await db.prepare('UPDATE users SET disabled=? WHERE id=?').bind(b.disabled ? 1 : 0, id).run();
   else throw new Bad('Nothing to save.');
   if (b.password !== undefined || b.disabled) await db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();

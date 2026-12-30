@@ -11,7 +11,14 @@ Every 15 minutes a Cloudflare Worker gets new readings from ZENTRA Cloud, stores
 | `src/shared` | Units, CSV import, statistics, alert rules. No network or database code. |
 | `src/worker` | API, sync, alerts, accounts and sign-in. All ZENTRA-specific code is in `zentra.ts`. |
 | `src/web` | Web interface and Word report |
-| `migrations` | Database tables and the first two stations |
+| `migrations` | Central database: accounts and the list of protected areas |
+| `migrations-pa` | Database of one protected area. The same tables are made in each of them |
+
+## Protected areas
+
+Each protected area has its own database, bound as `PA_<CODE>` in `wrangler.jsonc` (for example `PA_LBPL` is `aws-lbpl`). It holds the stations, readings, alerts, contacts, records and report texts of that area. Encoders and viewers belong to one area, and the server gives them only that database. Administrators choose the area in the top bar.
+
+To add an area: add a line to `d1_databases` in `wrangler.jsonc`, add its code and name in a new file in `migrations/`, run `npm run db:migrate`, then push.
 
 ## Run on your computer
 
@@ -29,20 +36,20 @@ Tests: `npm test` and `npm run typecheck`.
 
 Cloudflare builds and deploys every push to `main`.
 
-1. After a change in `migrations/`, run `npm run db:migrate` with a Cloudflare token that can edit D1. The build token Cloudflare makes by itself does not list that permission.
+1. After a change in `migrations/` or `migrations-pa/`, run `npm run db:migrate` with a Cloudflare token that can edit D1. The build token Cloudflare makes by itself does not list that permission.
 2. Add a secret named `SETUP_CODE` with a long random value in **Settings > Variables and Secrets**. Open the app, enter the code and create the first administrator. The code stops working after that, and you can delete it.
 3. In the same place add the keys as type **Secret**: `ZENTRA_API_KEY`, and `TELEGRAM_BOT_TOKEN` or `RESEND_API_KEY` (email also needs the variable `ALERT_EMAIL_FROM`). Never write keys in a file.
-4. In the app, import the CSV history, add contacts in Settings and send a test, then switch on automatic sync for each station.
+4. In the app, choose the protected area, add its station in Settings, import the CSV history, add contacts and send a test, then switch on automatic sync for each station.
 
 ## Accounts
 
-Administrators add accounts in **Settings**. A new user gets a temporary password and must choose their own.
+Administrators add accounts in **Settings**. Encoders and viewers need a protected area. A new user gets a temporary password and must choose their own.
 
 | Account type | May do |
 |---|---|
 | Admin | Everything, with accounts, stations and alert contacts |
-| Encoder | Import data, keep records, edit and download reports |
-| Viewer | Look at the data and download reports |
+| Encoder | In their own protected area: import data, keep records, edit and download reports |
+| Viewer | In their own protected area: look at the data and download reports |
 
 ## Alerts
 

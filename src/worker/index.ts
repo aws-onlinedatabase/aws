@@ -1,4 +1,4 @@
-import type { Env } from './env.ts';
+import { inPa, paDb, type Env } from './env.ts';
 import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
 import { Bad } from './errors.ts';
 import { can } from '../shared/roles.ts';
@@ -7,27 +7,44 @@ import { KEYS } from '../shared/params.ts';
 import { runAll, send, type Station } from './monitor.ts';
 
 const TABLES: Record<string, string[]> = {
-  stations: ['id', 'name', 'protected_area', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync'],
+  stations: ['id', 'name', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync'],
   instruments: ['station_id', 'name', 'purpose', 'location', 'installed_on', 'status'],
   events: ['station_id', 'kind', 'name', 'description', 'date_from', 'date_to', 'location', 'affected', 'cost', 'organizer', 'status'],
   data_requests: ['station_id', 'date', 'requester', 'data', 'purpose'],
   contacts: ['station_id', 'name', 'channel', 'address', 'critical_only'],
 };
+/** Every station starts with the standard set; the list can be edited in Records. */
+const INSTRUMENTS = [
+  ['ATMOS 41 G2 All-in-one Weather Station', 'Measures solar radiation, rainfall, lightning, wind, air temperature, relative humidity and atmospheric pressure.'],
+  ['ECRN-100 Rain Gauge', 'Double-spoon tipping bucket that measures rainfall. Serves as a check on the ATMOS 41 G2 rain sensor.'],
+  ['TEROS 12 Soil Sensor', 'Measures soil moisture (volumetric water content), soil temperature and electrical conductivity.'],
+  ['ZL6 Data Logger', 'Records all sensors every 15 minutes and uploads the data to ZENTRA Cloud by cellular network.'],
+];
 const isDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
 async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown> {
   const [, , a, id, sub] = url.pathname.split('/').map(decodeURIComponent);
-  const m = req.method, q = url.searchParams, db = env.DB;
+  const m = req.method, q = url.searchParams;
   if (!can(me.role, m, a, sub)) throw new Bad('Your account cannot do this. Ask an administrator.', 403);
   if (a === 'users') return users(req, env, me, id);
 
   if (a === 'overview') {
-    const [st, al] = await db.batch<Record<string, unknown>>([
+    // Administrators see every protected area. Everyone else sees only their own.
+    const all = (await env.DB.prepare('SELECT code, name FROM protected_areas ORDER BY name').all<{ code: string; name: string }>()).results;
+    const areas = all.filter((p) => (me.role === 'admin' || p.code === me.pa) && paDb(env, p.code));
+    const got = await Promise.all(areas.map(async (p) => { const db = paDb(env, p.code)!; const [st, al] = await db.batch<Record<string, unknown>>([
       db.prepare('SELECT s.*, r.* , s.id id FROM stations s LEFT JOIN readings r ON r.station_id=s.id AND r.ts=(SELECT MAX(ts) FROM readings WHERE station_id=s.id) ORDER BY s.name'),
       db.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY severity, opened_at DESC'),
-    ]);
-    return { stations: st.results, alerts: al.results, configured: { zentra: !!env.ZENTRA_API_KEY, telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
+    ]); const mark = (r: Record<string, unknown>) => ({ ...r, pa: p.code }); return { st: st.results.map(mark), al: al.results.map(mark) }; }));
+    return { areas, stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { zentra: !!env.ZENTRA_API_KEY, telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
   }
+  // Everything below works inside the database of one protected area.
+  const asked = q.get('pa'), code = me.role === 'admin' ? asked : me.pa;
+  if (!code) throw new Bad(me.role === 'admin' ? 'Choose a protected area first.' : 'Your account has no protected area yet. Ask an administrator.', me.role === 'admin' ? 400 : 403);
+  if (asked && asked !== code) throw new Bad('Your account cannot open another protected area.', 403);
+  const area = inPa(env, code), pa = area && (await env.DB.prepare('SELECT name FROM protected_areas WHERE code=?').bind(code).first<{ name: string }>());
+  if (!area || !pa) throw new Bad('Unknown protected area.', 404);
+  const db = area.DB;
   if (a === 'alerts' && m === 'GET') return (await db.prepare('SELECT * FROM alerts ORDER BY opened_at DESC LIMIT 200').all()).results;
   if (a === 'stations' && sub === 'daily') {
     const from = q.get('from'), to = q.get('to');
@@ -76,8 +93,12 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
     const use = cols.filter((c) => c in b && !(m === 'PUT' && c === 'id'));
     const val = use.map((c) => (b[c] === '' || b[c] === undefined ? null : b[c]));
     if (!use.length) throw new Bad('Nothing to save.');
+    if (a !== 'stations' && b.station_id && !(await db.prepare('SELECT 1 FROM stations WHERE id=?').bind(b.station_id).first())) throw new Bad('Unknown station.');
     try {
-      if (m === 'POST') await db.prepare(`INSERT INTO ${a} (${use.join(',')}) VALUES (${use.map(() => '?').join(',')})`).bind(...val).run();
+      if (m === 'POST' && a === 'stations') {
+        if (!/^z6-\d{3,8}$/.test(String(b.id))) throw new Bad('The logger serial looks like z6-29571.');
+        await db.batch([db.prepare(`INSERT INTO stations (${use.join(',')}, protected_area) VALUES (${use.map(() => '?').join(',')}, ?)`).bind(...val, pa.name), db.prepare("INSERT INTO instruments (station_id, name, purpose, status) SELECT ?1, json_extract(value,'$[0]'), json_extract(value,'$[1]'), 'Operational' FROM json_each(?2)").bind(b.id, JSON.stringify(INSTRUMENTS))]);
+      } else if (m === 'POST') await db.prepare(`INSERT INTO ${a} (${use.join(',')}) VALUES (${use.map(() => '?').join(',')})`).bind(...val).run();
       else await db.prepare(`UPDATE ${a} SET ${use.map((c) => `${c}=?`).join(',')} WHERE id=?`).bind(...val, id).run();
     } catch (e) { if (/constraint/i.test(String(e))) throw new Bad('A required field is empty, or this ID already exists.'); throw e; }
     return { ok: true };

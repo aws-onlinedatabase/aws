@@ -58,9 +58,9 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
       <div className="secure"><Ic n="shield" />Secure access to your monitoring workspace</div>
     </form><div className="dev">{DEV}</div>
     {privacy && <Modal title="Privacy Notice" close={() => setPrivacy(false)}><p className="soft">Data Privacy Act of 2012 (Republic Act No. 10173)</p>
-      <h3>What the app keeps about people</h3><ul><li><b>Accounts:</b> username, full name, account type and last sign-in. Passwords are stored scrambled, never as plain text.</li><li><b>Wrong sign-ins:</b> counted for 15 minutes to block guessing. The network address is stored scrambled.</li><li><b>Alert contacts:</b> name and email address or Telegram ID.</li><li><b>Records:</b> names typed in the data request log and in event organizers.</li></ul>
+      <h3>What the app keeps about people</h3><ul><li><b>Accounts:</b> username, full name, account type, protected area and last sign-in. Passwords are stored scrambled, never as plain text.</li><li><b>Wrong sign-ins:</b> counted for 15 minutes to block guessing. The network address is stored scrambled.</li><li><b>Alert contacts:</b> name and email address or Telegram ID.</li><li><b>Records:</b> names typed in the data request log and in event organizers.</li></ul>
       <h3>Why</h3><p>To monitor the weather stations, warn the protected area of problems and prepare the report for DENR.</p>
-      <h3>Who can see it</h3><p>Signed-in users see the records. Only administrators see accounts and alert contacts. The data is stored with Cloudflare.</p>
+      <h3>Who can see it</h3><p>Signed-in users see the records of their own protected area. Only administrators see accounts and alert contacts. The data is stored with Cloudflare.</p>
       <h3>Your rights</h3><p>You may ask your administrator to see, correct or remove your personal data.</p></Modal>}
   </main>;
 }

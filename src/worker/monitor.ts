@@ -1,6 +1,6 @@
 import { DEFAULT_LIMITS, evaluate, type Finding, type Reading } from '../shared/rules.ts';
 import { TZ_SECONDS } from '../shared/params.ts';
-import type { Env } from './env.ts';
+import { inPa, paCodes, type Env, type PaEnv } from './env.ts';
 import { daily, saveRows } from './db.ts';
 import { fetchPage, nextCursor, toRows, type Page } from './zentra.ts';
 
@@ -20,7 +20,7 @@ export async function send(env: Env, c: Pick<Contact, 'channel' | 'address'>, su
 }
 
 /** Returns the sensor faults that ZENTRA itself reports. */
-export async function syncStation(env: Env, s: Station, now: number): Promise<Finding[]> {
+export async function syncStation(env: PaEnv, s: Station, now: number): Promise<Finding[]> {
   if (!env.ZENTRA_API_KEY) throw new Error('ZENTRA_API_KEY is not set');
   const get = (f: Parameters<typeof fetchPage>[3]) => fetchPage(env.ZENTRA_BASE_URL || 'https://api.zentracloud.io/v5', env.ZENTRA_API_KEY!, s.id, f);
   let page: Page;
@@ -44,7 +44,7 @@ export async function syncStation(env: Env, s: Station, now: number): Promise<Fi
 }
 
 /** Compare findings with the open alerts. Notify on open, on escalation and on recovery, never on every check. */
-export async function applyFindings(env: Env, s: Station, found: Finding[], now: number, keep: (rule: string) => boolean = () => false) {
+export async function applyFindings(env: PaEnv, s: Station, found: Finding[], now: number, keep: (rule: string) => boolean = () => false) {
   const open = (await env.DB.prepare('SELECT id, rule, severity, title FROM alerts WHERE station_id=? AND resolved_at IS NULL').bind(s.id).all<{ id: number; rule: string; severity: string; title: string }>()).results;
   const stmts: D1PreparedStatement[] = [], messages: { critical: boolean; subject: string; text: string }[] = [];
   for (const f of found) {
@@ -63,7 +63,7 @@ export async function applyFindings(env: Env, s: Station, found: Finding[], now:
   await Promise.all(contacts.flatMap((c) => messages.filter((m) => m.critical || !c.critical_only).map((m) => send(env, c, m.subject, m.text).catch((e) => console.error('notify failed', c.channel, String(e))))));
 }
 
-export async function checkStation(env: Env, s: Station, now: number, faults: Finding[] | null) {
+export async function checkStation(env: PaEnv, s: Station, now: number, faults: Finding[] | null) {
   const last = (await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? null;
   const recent = (await env.DB.prepare('SELECT * FROM readings WHERE station_id=? AND ts>? ORDER BY ts').bind(s.id, now - 86400).all<Reading>()).results;
   const day = (t: number) => new Date((t + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
@@ -73,6 +73,10 @@ export async function checkStation(env: Env, s: Station, now: number, faults: Fi
 }
 
 export async function runAll(env: Env, now = Math.floor(Date.now() / 1000)) {
+  // One protected area with a problem must not stop the checks of the others.
+  for (const code of paCodes(env)) await runArea(inPa(env, code)!, now).catch((e) => console.error('area', code, String(e)));
+}
+async function runArea(env: PaEnv, now: number) {
   const stations = (await env.DB.prepare('SELECT * FROM stations WHERE auto_sync=1').all<Station>()).results;
   for (const s of stations) {
     let err: string | null = null, faults: Finding[] | null = null;

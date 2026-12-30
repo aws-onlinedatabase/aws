@@ -5,10 +5,18 @@
   "compatibility_date": "2026-12-01",
   "build": { "command": "npm run build", "watch_dir": "src" },
   "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
-  // No database_id: the first deploy creates the database under this name, later deploys find it again.
-  "d1_databases": [{ "binding": "DB", "database_name": "aws-weather", "migrations_dir": "migrations" }],
+  // No database_id: the first deploy creates each database under its name, later deploys find it again.
+  //   DB         central: accounts and the list of protected areas
+  //   PA_<CODE>  one per protected area: its stations, readings, alerts, records and report texts
+  "d1_databases": [
+    { "binding": "DB", "database_name": "aws-weather", "migrations_dir": "migrations" },
+    { "binding": "PA_LBPL", "database_name": "aws-lbpl", "migrations_dir": "migrations-pa" },
+    { "binding": "PA_TPPL", "database_name": "aws-tppl", "migrations_dir": "migrations-pa" },
+    { "binding": "PA_BPNML", "database_name": "aws-bpnml", "migrations_dir": "migrations-pa" },
+    { "binding": "PA_SPL", "database_name": "aws-spl", "migrations_dir": "migrations-pa" }
+  ],
   "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true },
-  // ACCESS_TEAM_DOMAIN, ACCESS_AUD and ALERT_EMAIL_FROM are set in the Cloudflare dashboard; deploys must not erase them.
+  // ALERT_EMAIL_FROM is set in the Cloudflare dashboard; deploys must not erase them.
   "keep_vars": true
 }

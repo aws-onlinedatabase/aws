@@ -3,11 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+    "dev": "npm run db:migrate -- --local && wrangler dev",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "db:migrate": "node scripts/migrate.mjs",
     "deploy": "wrangler deploy && npm run db:migrate"
   },
   "dependencies": {
