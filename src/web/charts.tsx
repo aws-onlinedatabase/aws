@@ -10,9 +10,9 @@ import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
 echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent]);
 
 /** Ink for the main line, blue for rain and the second series, orange for the third. */
-const LIGHT = { surface: '#ffffff', ink: '#10272b', soft: '#586b6f', grid: '#e2e9ea', s: ['#024851', '#0a9ea1', '#c77700'], ramp: ['#cdebec', '#93d3d5', '#3fb3b7', '#048294', '#03606e', '#023740'], rain: '#7ccdcf', band: '#e9ebee', idle: '#dfe3e8', edge: '#c9cdd2', mid: '#8b929b', rim: '#03606e' };
+const LIGHT = { surface: '#ffffff', ink: '#0f2233', soft: '#56687a', grid: '#e1e8ef', s: ['#002a5c', '#1e91d5', '#e06c00'], ramp: ['#d3ecf8', '#8bd2ee', '#39a9e6', '#1079bd', '#015892', '#002a5c'], rain: '#7dc8ec', band: '#e9ebee', idle: '#dfe3e8', edge: '#c9cdd2', mid: '#8b929b', rim: '#015892' };
 /** The same roles on a dark page: more is lighter there. The report always uses the light ones. */
-const DARK: typeof LIGHT = { surface: '#141d20', ink: '#e6eef0', soft: '#9db0b4', grid: '#2a383c', s: ['#8fd9db', '#2b9a9e', '#d98a2b'], ramp: ['#1d4a50', '#1f6a72', '#22929b', '#4bb8bf', '#8ed9dd', '#d9f4f5'], rain: '#2f7f84', band: '#24333a', idle: '#33434a', edge: '#3c4c51', mid: '#7d8d91', rim: '#d9f4f5' };
+const DARK: typeof LIGHT = { surface: '#121b27', ink: '#e6edf4', soft: '#9bacc0', grid: '#263447', s: ['#a9dcf8', '#2f8fd0', '#e0802a'], ramp: ['#17395a', '#1b5a8a', '#2483bf', '#4fb4f0', '#93d3f5', '#dcf1fc'], rain: '#2b6f9c', band: '#1f2e40', idle: '#2f4056', edge: '#3a4a5f', mid: '#7b8a9c', rim: '#dcf1fc' };
 export type Theme = typeof LIGHT;
 export interface Series { name: string; key: keyof Daily; type: 'line' | 'bar'; color?: 0 | 1 | 2 }
 export interface Spec { title: string; unit: string; icon: IconName; series: Series[]; zero?: boolean }
