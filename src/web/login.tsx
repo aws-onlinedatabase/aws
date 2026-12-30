@@ -29,7 +29,12 @@ export function GetApp() {
   return <details className="getapp" ref={box}><summary><Icon n="download" s={20} /><span><b>AWS Database</b><small>Get the app</small></span><Icon n="chev" s={16} /></summary>
     <ul>{APPS.map(([i, name, slot]) => { const href = session.site.apps[slot]; return <li key={name}><Icon n={i} s={18} />{href ? <a href={href} rel="noreferrer">{name}</a> : <span>{name}</span>}{!href && <small>Coming soon</small>}</li>; })}</ul></details>;
 }
-export const ModeButton = ({ dark }: { dark: boolean }) => <button type="button" className="mode" aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>;
+/** Light or dark, kept on this device: the same choice as in Settings, Appearance. */
+export function ModeButton({ cls = 'mode' }: { cls?: string }) {
+  const [, redraw] = useState(0), dark = isDark(), label = dark ? 'Use light mode' : 'Use dark mode';
+  useEffect(() => { const f = () => redraw((n) => n + 1); addEventListener('look', f); return () => removeEventListener('look', f); }, []);
+  return <button type="button" className={cls} aria-label={label} title={label} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>;
+}
 /** The station on its hill, listening: by day in light mode, by night in dark mode. The landing page opens with it too, with `land` under the title. */
 export function Stage({ children, after, land, h1, h2 }: { children: ReactNode; after?: ReactNode; land?: ReactNode; h1?: string; h2?: string }) {
   const [, redraw] = useState(0), dark = isDark();
@@ -47,7 +52,7 @@ export function Stage({ children, after, land, h1, h2 }: { children: ReactNode; 
       <div className="halo" /><div className="hit" /><div className="fly"><div className="fly-y"><div className="orb" /></div></div>
       <div className="near">{GRASS.map((d, i) => <svg key={i} className="grass" viewBox="0 0 5200 240"><path d={d} /></svg>)}<svg viewBox="0 0 5200 240"><path d={NEAR} /></svg></div></div>
     <div className="brand"><img ref={logo} src={session.site.logo || '/logo.png'} alt="" onLoad={(e) => setSun(readSun(e.currentTarget))} onError={() => setSun(null)} style={sun ? { '--sx': `${sun.x * 100}%`, '--sy': `${sun.y * 100}%`, '--sr': `${sun.r * 118}%` } as CSSProperties : undefined} /><Title>{h1 || session.site.subtitle || session.site.name}</Title><span>{h2 || LAND_TEXT.h2}</span>{land ?? <GetApp />}</div>
-    {land ? children : <><div className="gate"><ModeButton dark={dark} />{children}</div><p className="dev">{DEV}</p></>}{after}
+    {land ? children : <><div className="gate"><ModeButton />{children}</div><p className="dev">{DEV}</p></>}{after}
   </Tag>;
 }
 /** With an icon, the label is inside the box. */

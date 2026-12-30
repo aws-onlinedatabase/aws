@@ -40,7 +40,7 @@ export default function Landing({ areas, videos, land = session.site.land, back,
   const go = (id: string) => () => document.getElementById(id)!.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   const enter = still ? <button type="button" className="lp-btn">Sign in</button> : back ? <button type="button" className="lp-btn" onClick={back.go}>{back.label}</button> : <a className="lp-btn" href="#/login">Sign in</a>, cover = <img src={pic(`cover${night}`)} alt="The app on a computer" width="1280" height="720" />;
   return <div className="lp">
-    <nav aria-label="Main"><button type="button" onClick={go('reads')}>What it measures</button><button type="button" onClick={go('does')}>What it does</button><ModeButton dark={dark} />{enter}</nav>
+    <nav aria-label="Main"><button type="button" onClick={go('reads')}>What it measures</button><button type="button" onClick={go('does')}>What it does</button><ModeButton />{enter}</nav>
     <Stage h1={land.h1} h2={land.h2} land={<div className="lp-acts"><GetApp /></div>}>{videos.wide || videos.tall ? <button type="button" className="lp-play" onClick={film.show}>{cover}<span><i />Watch the video</span></button> : <div className="lp-play">{cover}</div>}</Stage>
     <main>
       <section id="reads" className="lp-reads">{READS.map(([where, by, what], k) => <div key={where} className={`lay l${k}`}>

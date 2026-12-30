@@ -6,7 +6,7 @@ import { installed } from './look.ts';
 import { opens } from '../shared/landing.ts';
 import { Database, dbPages } from './database.tsx';
 import { initials, Settings, type Area } from './settings.tsx';
-import { ForcedPassword, Login } from './login.tsx';
+import { ForcedPassword, Login, ModeButton } from './login.tsx';
 const Landing = lazy(() => import('./landing.tsx'));
 import { Analysis } from './analysis.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -77,7 +77,7 @@ function App({ me, out }: { me: Me; out: () => void }) {
       <button title="Settings" onClick={() => openSettings()}><Icon n="cog" s={16} /><span>Settings</span></button></aside>
     <div className="col"><header className="top"><a className="mlogo" href="#/" aria-label="Overview"><Logo s={24} /></a><button className="iconb burger" aria-label="Menu" aria-controls="menu" onClick={toggle}><Icon n="menu" s={18} /></button>
         <div className="where">{ov && pa && (ov.areas.length > 1 ? <select className="pa" aria-label="Protected area" value={pa.code} onChange={(e) => choose(e.target.value)}>{ov.areas.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select> : <b>{pa.name}</b>)}{here && s && here.stations.length > 1 && <select aria-label="Station" value={s.id} onChange={(e) => choose(pa!.code, e.target.value)}>{here.stations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</div>
-        <a className="iconb" href="#/alerts" aria-label={`Alerts: ${notices} open`}><Icon n="bell" s={18} />{notices > 0 && <b className="count">{notices}</b>}</a>
+        <ModeButton cls="iconb" /><a className="iconb" href="#/alerts" aria-label={`Alerts: ${notices} open`}><Icon n="bell" s={18} />{notices > 0 && <b className="count">{notices}</b>}</a>
         <details className="me" key={hash + set}><summary aria-label={`Account: ${me.name || me.username}`}>{initials(me.name || me.username)}</summary><div><p><b>{me.name || me.username}</b><br /><span className="soft">{me.username}, {ROLE_NAME[me.role]}</span></p><button onClick={() => openSettings('account')}>Account</button><button onClick={() => { location.hash = '#/welcome'; }}>Landing page</button><button onClick={out}>Sign out</button></div></details></header>
       <main className={page === 'database' ? 'dbm' : undefined}><Err e={error} />{ov && !pa && <p className="note">Your account has no protected area yet. Ask an administrator to choose one.</p>}
         {ov && here && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <><AskPush /><Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={ov.stations} choose={choose} /></> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'report' ? <ReportPage key={k} s={s} stations={here.stations} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div>
