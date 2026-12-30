@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { periodRange, type Daily } from '../shared/analysis.ts';
-import { api, type Row } from './api.ts';
+import { api, mayEdit, type Row } from './api.ts';
 import { toDataUrl } from './charts.tsx';
 import { build, type Input } from './content.ts';
 import { cover, FILL, parts, PERMANENT, type Block, type Item } from './report.ts';
-import { Err, RECORD_TITLES, RecordEditor, type RecordKind } from './ui.tsx';
+import { Err, Modal, RECORD_TITLES, RecordEditor, type RecordKind } from './ui.tsx';
 
 const Fill = ({ t }: { t: string }) => <>{t.split(/(\[TO FILL IN\])/).map((x, i) => (x === FILL ? <mark key={i}>{x}</mark> : x))}</>;
 /** Graphs are drawn only when they come near the visible area. */
@@ -24,11 +24,6 @@ function Draw({ b }: { b: Block }) {
     case 'chart': return <Figure b={b} />;
     case 'image': return <div className="fig"><img src={b.url} alt={b.title} /></div>;
   }
-}
-function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  const el = useRef<HTMLDialogElement>(null);
-  useEffect(() => { el.current!.showModal(); }, []);
-  return <dialog ref={el} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }}><div className="row"><h2>{title}</h2><button onClick={close}>Close</button></div>{children}</dialog>;
 }
 function TextEdit({ value, auto, permanent, save }: { value: string; auto: string; permanent: boolean; save: (v: string) => Promise<void> }) {
   const [v, set] = useState(value), [err, setErr] = useState<string | null>(null);
@@ -79,7 +74,7 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
     {data?.period === period && !ready && <p className="note">There is no data for {r.label}. Choose another period or <a href="#/import">import data</a>.</p>}
     {ready && c && <div className="report"><section className="card parts"><div className="row"><h2>Report parts</h2><span><button onClick={() => setOn(new Set(ALL))}>Select all</button> <button onClick={() => setOn(new Set())}>Clear all</button></span></div>
       {ps.map((p) => <div className="part" key={p.id}><label><input type="checkbox" checked={on.has(p.id)} onChange={() => flip(p.id)} /> <b>{p.title}</b></label>
-        <ul>{p.items.map((x) => <li key={x.id} className={x.ok ? '' : 'todo'}><button className="link" disabled={!on.has(p.id)} onClick={() => document.getElementById(`r-${x.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{x.label}</button><span className="soft">{x.status}</span>{x.edit ? <button className="pen" aria-label={`Edit ${x.label}`} title="Edit" onClick={() => setEdit(x)}>✎</button> : <span className="pen" />}</li>)}</ul></div>)}
+        <ul>{p.items.map((x) => <li key={x.id} className={x.ok ? '' : 'todo'}><button className="link" disabled={!on.has(p.id)} onClick={() => document.getElementById(`r-${x.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{x.label}</button><span className="soft">{x.status}</span>{x.edit && mayEdit('report-texts') ? <button className="pen" aria-label={`Edit ${x.label}`} title="Edit" onClick={() => setEdit(x)}>✎</button> : <span className="pen" />}</li>)}</ul></div>)}
       <p className="soft">Figures, tables and draft text come from the station data. Event tables come from Records.</p></section>
       <section className="card preview"><div className="row bar"><span><b>Preview</b> <span className="soft">{s.protected_area || s.name} · {c.label} · {ready.input.daily.reduce((a, d) => a + d.n, 0).toLocaleString()} readings{todo ? ` · ${todo} to fill in` : ''}</span></span><span className="badge">DENR prescribed format</span></div>
         <div className="desk" tabIndex={0} aria-label="Report preview">{shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></section></div>}

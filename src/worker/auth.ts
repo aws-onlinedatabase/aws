@@ -1,24 +1,105 @@
 import type { Env } from './env.ts';
+import { Bad } from './errors.ts';
+import { MIN_PASSWORD, type Role } from '../shared/roles.ts';
 
-const b64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-const json = (s: string) => JSON.parse(new TextDecoder().decode(b64(s)));
-let cache: { at: number; keys: (JsonWebKey & { kid: string })[] } | null = null;
-
-/** Verify the Cloudflare Access token. Returns the user's email, or null. Fails closed when Access is not configured. */
-export async function authenticate(req: Request, env: Env): Promise<string | null> {
-  if (env.DEV_NO_AUTH === 'true' && ['localhost', '127.0.0.1'].includes(new URL(req.url).hostname)) return 'local developer';
-  const token = req.headers.get('Cf-Access-Jwt-Assertion');
-  if (!token || !env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD) return null;
-  try {
-    const [h, p, s] = token.split('.');
-    const head = json(h), body = json(p), iss = `https://${env.ACCESS_TEAM_DOMAIN.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
-    if (head.alg !== 'RS256' || body.iss !== iss || ![body.aud].flat().includes(env.ACCESS_AUD.trim()) || body.exp * 1000 < Date.now()) return null;
-    if (!cache || Date.now() - cache.at > 36e5 || !cache.keys.some((k) => k.kid === head.kid))
-      cache = { at: Date.now(), keys: ((await (await fetch(`${iss}/cdn-cgi/access/certs`)).json()) as { keys: (JsonWebKey & { kid: string })[] }).keys };
-    const jwk = cache.keys.find((k) => k.kid === head.kid);
-    if (!jwk) return null;
-    const alg = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
-    const key = await crypto.subtle.importKey('jwk', jwk, alg, false, ['verify']);
-    return (await crypto.subtle.verify(alg, key, b64(s), new TextEncoder().encode(`${h}.${p}`))) ? body.email ?? 'service' : null;
-  } catch { return null; }
+export interface User { id: number; username: string; name: string | null; role: Role; must_change: number; sid: string }
+const COOKIE = 'aws_session', DAYS = 30, WINDOW = 900, enc = new TextEncoder();
+const now = () => Math.floor(Date.now() / 1000);
+const b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const rand = (n: number) => b64(crypto.getRandomValues(new Uint8Array(n)));
+const sha = async (s: string) => b64(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+const same = (a: string, b: string) => { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+/** 100,000 rounds is the most that Cloudflare Workers allow. */
+async function hash(password: string, salt: string) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: 100_000 }, key, 256));
 }
+const cookie = (token: string, age: number) => `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
+const tokenOf = (req: Request) => /(?:^|;\s*)aws_session=([\w-]+)/.exec(req.headers.get('Cookie') ?? '')?.[1];
+const shown = (u: { id: number; username: string; name: string | null; role: Role; must_change: number }) => ({ id: u.id, username: u.username, name: u.name, role: u.role, must_change: !!u.must_change });
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+
+export async function currentUser(req: Request, env: Env): Promise<User | null> {
+  const t = tokenOf(req);
+  return t ? env.DB.prepare('SELECT u.id, u.username, u.name, u.role, u.must_change, s.id sid FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.disabled=0').bind(await sha(t), now()).first<User>() : null;
+}
+async function signIn(env: Env, u: Parameters<typeof shown>[0]) {
+  const t = rand(32);
+  await env.DB.batch([env.DB.prepare('INSERT INTO sessions VALUES (?,?,?)').bind(await sha(t), u.id, now() + DAYS * 86400), env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(now(), u.id)]);
+  return Response.json({ user: shown(u) }, { headers: { 'Set-Cookie': cookie(t, DAYS * 86400), 'Cache-Control': 'no-store' } });
+}
+function checkUsername(v: unknown) { const s = str(v).trim(); if (!/^[A-Za-z0-9._-]{3,50}$/.test(s)) throw new Bad('Username: 3 to 50 letters, numbers, periods, underscores or hyphens.'); return s; }
+function checkPassword(v: unknown) { const s = str(v); if (s.length < MIN_PASSWORD || s.length > 200) throw new Bad(`The password needs at least ${MIN_PASSWORD} characters.`); return s; }
+
+/** Wrong passwords (or setup codes) are limited per account and address, and per address. */
+async function limited<T>(req: Request, env: Env, name: string, check: () => Promise<T | null>, wrong: string): Promise<T> {
+  const ip = await sha(req.headers.get('CF-Connecting-IP') ?? 'local'), keys = [`${name.toLowerCase().slice(0, 60)}|${ip}`, ip], since = now() - WINDOW;
+  const [a, b] = await env.DB.batch<{ n: number }>(keys.map((k) => env.DB.prepare('SELECT COUNT(*) n FROM login_failures WHERE key=? AND at>?').bind(k, since)));
+  if (a.results[0].n >= 8 || b.results[0].n >= 40) throw new Bad('Too many wrong tries. Wait 15 minutes, then try again.', 429);
+  const ok = await check();
+  if (!ok) { await env.DB.batch(keys.map((k) => env.DB.prepare('INSERT INTO login_failures VALUES (?,?)').bind(k, now()))); throw new Bad(wrong, 401); }
+  return ok;
+}
+
+/** /api/auth/... : the only routes that work before signing in. */
+export async function authRoute(req: Request, env: Env, action: string): Promise<Response> {
+  const user = await currentUser(req, env);
+  if (action === 'state' && req.method === 'GET') return Response.json({ setup_needed: !user && !(await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first()), user: user && shown(user) }, { headers: { 'Cache-Control': 'no-store' } });
+  if (req.method !== 'POST') throw new Bad('Not found', 404);
+  const b = await req.json<Record<string, unknown>>();
+  if (action === 'setup') {
+    // The address is public, so the first administrator also needs the one-time code saved as a Worker secret.
+    await limited(req, env, 'setup', async () => !!env.SETUP_CODE && same(await sha(str(b.code).trim()), await sha(env.SETUP_CODE)), 'The setup code is not correct.');
+    const username = checkUsername(b.username), password = checkPassword(b.password), salt = rand(16);
+    const u = await env.DB.prepare("INSERT INTO users (username,name,role,pass_hash,pass_salt,must_change,created_at) SELECT ?,?,'admin',?,?,0,? WHERE NOT EXISTS (SELECT 1 FROM users) RETURNING *").bind(username, str(b.name).trim().slice(0, 120) || null, await hash(password, salt), salt, now()).first<User>();
+    if (!u) throw new Bad('Setup is already done. Sign in instead.', 409);
+    return signIn(env, u);
+  }
+  if (action === 'login') {
+    const name = str(b.username).trim();
+    const u = await limited(req, env, name, async () => {
+      const x = await env.DB.prepare('SELECT * FROM users WHERE username=? AND disabled=0').bind(name).first<User & { pass_hash: string; pass_salt: string }>();
+      const h = await hash(str(b.password).slice(0, 200), x?.pass_salt ?? 'unknown'); // same work for unknown names
+      return x && same(h, x.pass_hash) ? x : null;
+    }, 'Wrong username or password.');
+    return signIn(env, u);
+  }
+  if (action === 'logout') {
+    if (user) await env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(user.sid).run();
+    return Response.json({ ok: true }, { headers: { 'Set-Cookie': cookie('', 0) } });
+  }
+  if (action === 'password') {
+    if (!user) throw new Bad('Please sign in.', 401);
+    const x = (await env.DB.prepare('SELECT pass_hash, pass_salt FROM users WHERE id=?').bind(user.id).first<{ pass_hash: string; pass_salt: string }>())!;
+    await limited(req, env, user.username, async () => same(await hash(str(b.current).slice(0, 200), x.pass_salt), x.pass_hash), 'The current password is not correct.');
+    const password = checkPassword(b.password), salt = rand(16);
+    if (password === b.current) throw new Bad('Choose a password different from the current one.');
+    await env.DB.batch([env.DB.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=0 WHERE id=?').bind(await hash(password, salt), salt, user.id), env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND id<>?').bind(user.id, user.sid)]);
+    return Response.json({ user: shown({ ...user, must_change: 0 }) });
+  }
+  throw new Bad('Not found', 404);
+}
+
+/** /api/users : administrators manage accounts. Nobody can remove, disable or demote their own account, so one admin always remains. */
+export async function users(req: Request, env: Env, me: User, id?: string) {
+  const db = env.DB;
+  if (req.method === 'GET') return (await db.prepare("SELECT id, username, name, role, must_change, disabled, last_login FROM users ORDER BY role<>'admin', username").all()).results;
+  if (req.method !== 'POST' && Number(id) === me.id) throw new Bad('You cannot change your own account here.');
+  if (req.method === 'DELETE') { await db.batch([db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id), db.prepare('DELETE FROM users WHERE id=?').bind(id)]); return { ok: true }; }
+  const b = await req.json<Record<string, unknown>>();
+  const role = ['admin', 'user', 'viewer'].includes(str(b.role)) ? str(b.role) : null;
+  if (req.method === 'POST') {
+    const username = checkUsername(b.username), password = checkPassword(b.password), salt = rand(16);
+    if (!role) throw new Bad('Choose an account type.');
+    const r = await db.prepare('INSERT INTO users (username,name,role,pass_hash,pass_salt,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(username, str(b.name).trim().slice(0, 120) || null, role, await hash(password, salt), salt, now()).run();
+    if (!r.meta.changes) throw new Bad('That username is already used.');
+    return { ok: true };
+  }
+  if (b.password !== undefined) { const salt = rand(16); await db.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=1 WHERE id=?').bind(await hash(checkPassword(b.password), salt), salt, id).run(); }
+  else if (role) await db.prepare('UPDATE users SET role=? WHERE id=?').bind(role, id).run();
+  else if (typeof b.disabled === 'boolean') await db.prepare('UPDATE users SET disabled=? WHERE id=?').bind(b.disabled ? 1 : 0, id).run();
+  else throw new Bad('Nothing to save.');
+  if (b.password !== undefined || b.disabled) await db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();
+  return { ok: true };
+}
+export const cleanUp = (env: Env) => env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(now()), env.DB.prepare('DELETE FROM login_failures WHERE at<?').bind(now() - WINDOW)]);

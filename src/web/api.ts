@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
+import { can, type Role } from '../shared/roles.ts';
+export interface Me { id: number; username: string; name: string | null; role: Role; must_change: boolean }
+/** The signed-in account. Set before any page is drawn; the server checks every request again. */
+export const session: { me: Me | null } = { me: null };
+export const mayEdit = (table: string, sub?: string) => !!session.me && can(session.me.role, 'POST', table, sub);
 export type Row = Record<string, any>;
 export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const r = await fetch('/api/' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: `The server answered HTTP ${r.status}.` })) as any;
+  if (r.status === 401 && !path.startsWith('auth/')) dispatchEvent(new Event('signed-out'));
   if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
   return j;
 }

@@ -1,5 +1,7 @@
 import type { Env } from './env.ts';
-import { authenticate } from './auth.ts';
+import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
+import { Bad } from './errors.ts';
+import { can } from '../shared/roles.ts';
 import { daily, dayStart, saveRows } from './db.ts';
 import { KEYS } from '../shared/params.ts';
 import { runAll, send, type Station } from './monitor.ts';
@@ -11,14 +13,13 @@ const TABLES: Record<string, string[]> = {
   data_requests: ['station_id', 'date', 'requester', 'data', 'purpose'],
   contacts: ['station_id', 'name', 'channel', 'address', 'critical_only'],
 };
-class Bad extends Error {}
 const isDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
-async function api(req: Request, env: Env, url: URL): Promise<unknown> {
+async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown> {
   const [, , a, id, sub] = url.pathname.split('/').map(decodeURIComponent);
   const m = req.method, q = url.searchParams, db = env.DB;
-  // Browsers cannot send this content type cross-site without a preflight, which is never allowed here.
-  if (m !== 'GET' && m !== 'DELETE' && !req.headers.get('Content-Type')?.startsWith('application/json')) throw new Bad('Send JSON.');
+  if (!can(me.role, m, a, sub)) throw new Bad('Your account cannot do this. Ask an administrator.', 403);
+  if (a === 'users') return users(req, env, me, id);
 
   if (a === 'overview') {
     const [st, al] = await db.batch<Record<string, unknown>>([
@@ -88,16 +89,21 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
-    if (!(await authenticate(req, env))) return Response.json({ error: 'Not signed in, or Cloudflare Access is not configured.' }, { status: 401 });
     try {
-      const out = await api(req, env, url);
+      // Browsers cannot send this content type cross-site without a preflight, which is never allowed here.
+      if (!['GET', 'DELETE'].includes(req.method) && !req.headers.get('Content-Type')?.startsWith('application/json')) throw new Bad('Send JSON.');
+      if (url.pathname.startsWith('/api/auth/')) return await authRoute(req, env, url.pathname.slice(10));
+      const me = await currentUser(req, env);
+      if (!me) throw new Bad('Please sign in.', 401);
+      if (me.must_change) throw new Bad('Set a new password first.', 403);
+      const out = await api(req, env, url, me);
       return out === undefined ? Response.json({ error: 'Not found' }, { status: 404 }) : Response.json(out, { headers: { 'Cache-Control': 'no-store' } });
     } catch (e) {
-      if (e instanceof Bad) return Response.json({ error: e.message }, { status: 400 });
+      if (e instanceof Bad) return Response.json({ error: e.message }, { status: e.status });
       console.error(e);
       return Response.json({ error: 'Something went wrong on the server.' }, { status: 500 });
     }
   },
-  async scheduled(_c, env, ctx) { ctx.waitUntil(runAll(env)); },
+  async scheduled(_c, env, ctx) { ctx.waitUntil(Promise.all([runAll(env), cleanUp(env)])); },
 } satisfies ExportedHandler<Env>;
 export type { Station };

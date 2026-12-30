@@ -9,7 +9,7 @@ Every 15 minutes a Cloudflare Worker gets new readings from ZENTRA Cloud, stores
 | Folder | Content |
 |---|---|
 | `src/shared` | Units, CSV import, statistics, alert rules. No network or database code. |
-| `src/worker` | API, sync, alerts, sign-in check. All ZENTRA-specific code is in `zentra.ts`. |
+| `src/worker` | API, sync, alerts, accounts and sign-in. All ZENTRA-specific code is in `zentra.ts`. |
 | `src/web` | Web interface and Word report |
 | `migrations` | Database tables and the first two stations |
 
@@ -21,6 +21,8 @@ cp .dev.vars.example .dev.vars
 npm run dev
 ```
 
+The setup code on your computer is `local-setup`.
+
 Tests: `npm test` and `npm run typecheck`.
 
 ## Put it online
@@ -28,9 +30,19 @@ Tests: `npm test` and `npm run typecheck`.
 Cloudflare builds and deploys every push to `main`.
 
 1. After a change in `migrations/`, run `npm run db:migrate` with a Cloudflare token that can edit D1. The build token Cloudflare makes by itself does not list that permission.
-2. Set up Zero Trust once for the account. Then open the Worker's **Access** tab, choose **Protect this Worker behind Access** for all traffic, and list who may sign in. Add two variables in **Settings > Variables and Secrets**: `ACCESS_TEAM_DOMAIN` (`name.cloudflareaccess.com`) and `ACCESS_AUD` (the application's AUD tag). **Until this is done the API refuses every request.**
+2. Add a secret named `SETUP_CODE` with a long random value in **Settings > Variables and Secrets**. Open the app, enter the code and create the first administrator. The code stops working after that, and you can delete it.
 3. In the same place add the keys as type **Secret**: `ZENTRA_API_KEY`, and `TELEGRAM_BOT_TOKEN` or `RESEND_API_KEY` (email also needs the variable `ALERT_EMAIL_FROM`). Never write keys in a file.
 4. In the app, import the CSV history, add contacts in Settings and send a test, then switch on automatic sync for each station.
+
+## Accounts
+
+Administrators add accounts in **Settings**. A new user gets a temporary password and must choose their own.
+
+| Account type | May do |
+|---|---|
+| Admin | Everything, with accounts, stations and alert contacts |
+| Encoder | Import data, keep records, edit and download reports |
+| Viewer | Look at the data and download reports |
 
 ## Alerts
 

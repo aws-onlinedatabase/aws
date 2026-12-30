@@ -1,3 +1,4 @@
+import { can } from '../src/shared/roles.ts';
 import { describe, expect, it } from 'vitest';
 import { parseCsv, toTs } from '../src/shared/csv.ts';
 import { KEYS, convert } from '../src/shared/params.ts';
@@ -78,4 +79,17 @@ it('maps API values into rows', () => {
   const { rows, unknown } = toRows(page);
   expect(at(rows[0], 'temp')).toBeNull(); expect(nextCursor(page)).toBe(41);
   expect(at(rows[0], 'wspd')).toBe(7.2); expect(at(rows[0], 'vwc')).toBe(25.7); expect(unknown).toEqual(['X/Mystery']);
+});
+
+describe('account types', () => {
+  it('limits encoders and viewers', () => {
+    expect(can('viewer', 'GET', 'overview')).toBe(true);
+    expect(can('viewer', 'POST', 'events')).toBe(false);
+    expect(can('viewer', 'GET', 'contacts')).toBe(false);
+    expect(can('user', 'POST', 'stations', 'readings')).toBe(true);
+    expect(can('user', 'PUT', 'stations')).toBe(false);
+    expect(can('user', 'GET', 'users')).toBe(false);
+    expect(can('user', 'POST', 'anything-new')).toBe(false);
+    expect(can('admin', 'DELETE', 'users')).toBe(true);
+  });
 });
