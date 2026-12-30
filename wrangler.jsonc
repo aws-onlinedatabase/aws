@@ -23,7 +23,7 @@
   ],
   // The account whose use is shown in Settings > Usage. An ID, not a secret.
   "vars": { "CF_ACCOUNT_ID": "7506a19c2bead857c99cce70bb112f6d" },
-  "triggers": { "crons": ["*/15 * * * *"] },
+  "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "enabled": true },
   // ALERT_EMAIL_FROM is set in the Cloudflare dashboard; deploys must not erase them.
   "keep_vars": true

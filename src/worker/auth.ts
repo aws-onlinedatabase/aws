@@ -1,7 +1,8 @@
 import type { Env } from './env.ts';
 import { Bad } from './errors.ts';
 import { site } from './admin.ts';
-import { cleanRoles, MIN_PASSWORD, type Perms, type Role } from '../shared/roles.ts';
+import { log, type Note } from './audit.ts';
+import { cleanRoles, MIN_PASSWORD, ROLE_NAME, type Perms, type Role } from '../shared/roles.ts';
 
 export interface User { id: number; username: string; name: string | null; role: Role; must_change: number; pa: string | null; sid: string; perm?: Perms }
 const COOKIE = 'aws_session', DAYS = 30, WINDOW = 900, enc = new TextEncoder();
@@ -28,10 +29,11 @@ export async function currentUser(req: Request, env: Env): Promise<User | null> 
   const { roles, ...me } = u;
   return withPerms(me, roles);
 }
-async function signIn(env: Env, who: User) {
+async function signIn(env: Env, who: User, action = 'login') {
   const u = withPerms(who, (await env.DB.prepare("SELECT value FROM site_settings WHERE key='roles'").first<{ value: string }>())?.value);
   const t = rand(32);
   await env.DB.batch([env.DB.prepare('INSERT INTO sessions VALUES (?,?,?)').bind(await sha(t), u.id, now() + DAYS * 86400), env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(now(), u.id)]);
+  await log(env, { action, who: u.name || u.username, pa: u.role === 'admin' ? null : u.pa });
   return Response.json({ user: shown(u) }, { headers: { 'Set-Cookie': cookie(t, DAYS * 86400), 'Cache-Control': 'no-store' } });
 }
 function checkUsername(v: unknown) { const s = str(v).trim(); if (!/^[A-Za-z0-9._-]{3,50}$/.test(s)) throw new Bad('Username: 3 to 50 letters, numbers, periods, underscores or hyphens.'); return s; }
@@ -59,14 +61,17 @@ export async function authRoute(req: Request, env: Env, action: string): Promise
     const username = checkUsername(b.username), password = checkPassword(b.password), salt = rand(16);
     const u = await env.DB.prepare("INSERT INTO users (username,name,role,pass_hash,pass_salt,must_change,created_at) SELECT ?,?,'admin',?,?,0,? WHERE NOT EXISTS (SELECT 1 FROM users) RETURNING *").bind(username, str(b.name).trim().slice(0, 120) || null, await hash(password, salt), salt, now()).first<User>();
     if (!u) throw new Bad('Setup is already done. Sign in instead.', 409);
-    return signIn(env, u);
+    return signIn(env, u, 'setup');
   }
   if (action === 'login') {
     const name = str(b.username).trim();
     const u = await limited(req, env, name, async () => {
       const x = await env.DB.prepare('SELECT * FROM users WHERE username=? AND disabled=0').bind(name).first<User & { pass_hash: string; pass_salt: string }>();
       const h = await hash(str(b.password).slice(0, 200), x?.pass_salt ?? 'unknown'); // same work for unknown names
-      return x && same(h, x.pass_hash) ? x : null;
+      if (x && same(h, x.pass_hash)) return x;
+      // An unknown name is not written down: people sometimes type their password there.
+      await log(env, { action: 'login_failed', who: x ? x.name || x.username : 'Unknown username' });
+      return null;
     }, 'Wrong username or password.');
     return signIn(env, u);
   }
@@ -81,17 +86,21 @@ export async function authRoute(req: Request, env: Env, action: string): Promise
     const password = checkPassword(b.password), salt = rand(16);
     if (password === b.current) throw new Bad('Choose a password different from the current one.');
     await env.DB.batch([env.DB.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=0 WHERE id=?').bind(await hash(password, salt), salt, user.id), env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND id<>?').bind(user.id, user.sid)]);
+    await log(env, { action: 'password_change', who: user.name || user.username, pa: user.pa });
     return Response.json({ user: shown({ ...user, must_change: 0 }) });
   }
   throw new Bad('Not found', 404);
 }
 
 /** /api/users : administrators manage accounts. Nobody can remove, disable or demote their own account, so one admin always remains. */
-export async function users(req: Request, env: Env, me: User, id?: string) {
+export async function users(req: Request, env: Env, me: User, id: string | undefined, note: Note) {
   const db = env.DB;
   if (req.method === 'GET') return (await db.prepare("SELECT id, username, name, role, pa, must_change, disabled, last_login FROM users ORDER BY role<>'admin', username").all()).results;
   if (req.method !== 'POST' && Number(id) === me.id) throw new Bad('You cannot change your own account here.');
-  if (req.method === 'DELETE') { await db.batch([db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id), db.prepare('DELETE FROM users WHERE id=?').bind(id)]); return { ok: true }; }
+  const target = id ? await db.prepare('SELECT username, pa FROM users WHERE id=?').bind(id).first<{ username: string; pa: string | null }>() : null;
+  if (id && !target) throw new Bad('Unknown account.', 404);
+  note.record = id; note.detail = target?.username; note.pa = target?.pa;
+  if (req.method === 'DELETE') { note.action = 'user_delete'; await db.batch([db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id), db.prepare('DELETE FROM users WHERE id=?').bind(id)]); return { ok: true }; }
   const b = await req.json<Record<string, unknown>>();
   const role = ['admin', 'user', 'viewer'].includes(str(b.role)) ? str(b.role) : null;
   const pa = str(b.pa) || null;
@@ -103,6 +112,7 @@ export async function users(req: Request, env: Env, me: User, id?: string) {
     if (!role) throw new Bad('Choose an account type.');
     const r = await db.prepare('INSERT INTO users (username,name,role,pa,pass_hash,pass_salt,created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(username, str(b.name).trim().slice(0, 120) || null, role, role === 'admin' ? null : pa, await hash(password, salt), salt, now()).run();
     if (!r.meta.changes) throw new Bad('That username is already used.');
+    Object.assign(note, { action: 'user_create', detail: `${username}, ${ROLE_NAME[role as Role]}`, pa: role === 'admin' ? null : pa });
     return { ok: true };
   }
   if (b.password !== undefined) { const salt = rand(16); await db.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=1 WHERE id=?').bind(await hash(checkPassword(b.password), salt), salt, id).run(); }
@@ -113,6 +123,8 @@ export async function users(req: Request, env: Env, me: User, id?: string) {
   }
   else if (typeof b.disabled === 'boolean') await db.prepare('UPDATE users SET disabled=? WHERE id=?').bind(b.disabled ? 1 : 0, id).run();
   else throw new Bad('Nothing to save.');
+  note.action = b.password !== undefined ? 'password_reset' : 'user_update';
+  if (b.password === undefined) note.detail = `${target!.username}, ${role ? ROLE_NAME[role as Role] : b.disabled ? 'turned off' : 'turned on'}`;
   if (b.password !== undefined || b.disabled) await db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();
   return { ok: true };
 }

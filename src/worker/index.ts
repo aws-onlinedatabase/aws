@@ -1,12 +1,14 @@
 import { inPa, paDb, type Env } from './env.ts';
 import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
 import { Bad } from './errors.ts';
-import { adminRoute, backupRoute, binRoute, emptyBins, toBin } from './admin.ts';
+import { adminRoute, backupRoute, binRoute, emptyBins, nameOf, toBin } from './admin.ts';
+import { log, logError, logRoute, pruneLogs, type Note } from './audit.ts';
+import { usageRoute, usageTick, usageWarn } from './usage.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
 import { addInstruments, daily, dayStart, readingPage, saveRows } from './db.ts';
 import { KEYS, TZ_SECONDS } from '../shared/params.ts';
-import { notifyTeam, runAll, runArea, send, type Station } from './monitor.ts';
+import { notifyTeam, runAll, runNow, send, type Station } from './monitor.ts';
 
 const TABLES: Record<string, string[]> = {
   stations: ['id', 'name', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync'],
@@ -17,12 +19,14 @@ const TABLES: Record<string, string[]> = {
 };
 const isDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
-async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown> {
+async function api(req: Request, env: Env, url: URL, me: User, note: Note): Promise<unknown> {
   const [, , a, id, sub] = url.pathname.split('/').map(decodeURIComponent);
   const m = req.method, q = url.searchParams;
   if (!can(me, m, a, sub)) throw new Bad('Your account cannot do this. Ask an administrator to allow it in Role Manager.', 403);
-  if (a === 'users') return users(req, env, me, id);
-  if (['site', 'roles', 'storage', 'usage', 'area-name', 'zentra-add'].includes(a)) return adminRoute(req, env, a, id);
+  if (a === 'users') return users(req, env, me, id, note);
+  if (['site', 'roles', 'storage', 'area-name', 'zentra-add'].includes(a)) return adminRoute(req, env, a, id, note);
+  if (a === 'usage') return usageRoute(req, env, q, note);
+  if (a === 'activity') return logRoute(req, env, q, note);
 
   if (a === 'overview') {
     // Administrators see every protected area. Everyone else sees only their own.
@@ -33,7 +37,7 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
       db.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY severity, opened_at DESC'),
       db.prepare("SELECT 1 FROM area_settings WHERE key='zentra_key'"),
     ]); const mark = (r: Record<string, unknown>) => ({ ...r, pa: p.code }); return { area: { ...p, zentra: k.results.length > 0 || !!env.ZENTRA_API_KEY }, st: st.results.map(mark), al: al.results.map(mark) }; }));
-    return { areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
+    return { usage: me.role === 'admin' ? await usageWarn(env) : [], areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
   }
   // Everything below works inside the database of one protected area.
   const asked = q.get('pa'), code = me.role === 'admin' ? asked : me.pa;
@@ -41,16 +45,21 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
   if (asked && asked !== code) throw new Bad('Your account cannot open another protected area.', 403);
   const area = inPa(env, code), pa = area && (await env.DB.prepare('SELECT name FROM protected_areas WHERE code=?').bind(code).first<{ name: string }>());
   if (!area || !pa) throw new Bad('Unknown protected area.', 404);
-  const db = area.DB;
-  if (a === 'bin') return binRoute(req, area, id);
-  if (a === 'backup') return backupRoute(req, area, q);
-  if (a === 'zentra') return zentraRoute(req, area, id, (st) => runArea(area, Math.floor(Date.now() / 1000), st));
+  const db = area.DB, by = me.name || me.username;
+  note.pa = code;
+  if (a === 'bin') return binRoute(req, area, id, note);
+  if (a === 'backup') return backupRoute(req, area, q, by, note);
+  if (a === 'zentra') {
+    note.action = m === 'PUT' ? 'zentra_key' : m === 'DELETE' ? 'zentra_key_delete' : undefined;
+    return zentraRoute(req, area, id, async (st) => { await runNow(area, Math.floor(Date.now() / 1000), st); note.action = 'sync'; note.record = st; });
+  }
   if (a === 'area') {
     if (m === 'GET') return Object.fromEntries((await db.prepare("SELECT key, value FROM area_settings WHERE key IN ('base','boundary')").all<{ key: string; value: string }>()).results.map((r) => [r.key, r.value]));
     const b = await req.json<Record<string, unknown>>(), put = Object.entries(b).filter(([k, v]) => ['base', 'boundary'].includes(k) && typeof v === 'string') as [string, string][];
     if (!put.length) throw new Bad('Nothing to save.');
     for (const [k, v] of put) if (v && (v.length > 900_000 || (k === 'base' ? !['satellite', 'street'].includes(v) : !/^\{"type":"FeatureCollection"/.test(v)))) throw new Bad(v.length > 900_000 ? 'The boundary has too many points. Simplify it and try again.' : 'The map setting is not valid.');
     await db.batch(put.map(([k, v]) => (v ? db.prepare('INSERT INTO area_settings VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value').bind(k, v) : db.prepare('DELETE FROM area_settings WHERE key=?').bind(k))));
+    note.action = 'map'; note.detail = put.map(([k, v]) => (k === 'base' ? `${v} background` : v ? 'boundary uploaded' : 'boundary removed')).join(', ');
     return { ok: true };
   }
   if (a === 'alerts' && m === 'GET') return (await db.prepare('SELECT * FROM alerts ORDER BY opened_at DESC LIMIT 200').all()).results;
@@ -62,7 +71,7 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
   if (a === 'stations' && sub === 'table' && m === 'GET') {
     const num = (k: string, lo: number, hi: number) => { const v = q.get(k); if (!v) return undefined; const n = Number(v); if (!Number.isInteger(n) || n < lo || n > hi) throw new Bad('The filter is not valid.'); return n; };
     const day = q.get('day'); if (day && !isDay(day)) throw new Bad('The date is not valid.');
-    return readingPage(db, id, { year: num('year', 2000, 2100), quarter: num('quarter', 1, 4), month: num('month', 1, 12), day: day || undefined }, { page: num('page', 0, 1e6) ?? 0, size: num('size', 1, 2000) ?? 200, asc: q.get('dir') === 'asc', count: q.get('count') !== '0' });
+    return readingPage(db, id, { year: num('year', 2000, 2100), quarter: num('quarter', 1, 4), month: num('month', 1, 12), day: day || undefined }, { page: num('page', 0, 1e6) ?? 0, size: num('size', 1, 2000) ?? 200, asc: q.get('dir') === 'asc' });
   }
   if (a === 'stations' && sub === 'readings' && m === 'GET') {
     const from = q.get('from'), to = q.get('to');
@@ -74,11 +83,13 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
     if (!Array.isArray(rows) || rows.length > 2000 || !rows.every((r) => Array.isArray(r) && r.length === KEYS.length + 1 && Number.isInteger(r[0]) && r.every((v: unknown) => v === null || typeof v === 'number'))) throw new Bad('Rows are not in the expected layout.');
     if (!(await db.prepare('SELECT 1 FROM stations WHERE id=?').bind(id).first())) throw new Bad('Unknown station.');
     await saveRows(db, id, rows as (number | null)[][]);
+    Object.assign(note, { action: 'import', record: id, n: rows.length });
     return { saved: rows.length };
   }
   if (a === 'stations' && m === 'POST' && (sub === 'notify' || sub === 'gauge-cleaned')) {
     const s = await db.prepare('SELECT * FROM stations WHERE id=?').bind(id).first<Station>();
     if (!s) throw new Bad('Unknown station.');
+    note.action = sub === 'notify' ? 'notify' : 'gauge'; note.record = id; note.detail = s.name;
     if (sub === 'notify') return notifyTeam(area, s);
     const now = Math.floor(Date.now() / 1000), day = new Date((now + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
     await db.batch([db.prepare('UPDATE stations SET gauge_cleaned_on=? WHERE id=?').bind(day, id), db.prepare("UPDATE alerts SET resolved_at=? WHERE station_id=? AND rule='rain_gauge' AND resolved_at IS NULL").bind(now, id)]);
@@ -90,6 +101,7 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
     if (![b.station, b.period, b.section].every((x) => typeof x === 'string' && x) || (b.body && (typeof b.body !== 'string' || b.body.length > 1_500_000))) throw new Bad('The text or image is missing or too large.');
     if (!b.body) await db.prepare('DELETE FROM report_texts WHERE station_id=? AND period=? AND section=?').bind(b.station, b.period, b.section).run();
     else await db.prepare('INSERT INTO report_texts VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET body=excluded.body').bind(b.station, b.period, b.section, b.body).run();
+    Object.assign(note, { action: 'report', record: `${b.station} ${b.period}` });
     return { ok: true };
   }
   if (a === 'test-contact' && m === 'POST') {
@@ -110,9 +122,11 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
         const n = await db.prepare('SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM readings WHERE station_id=?1 LIMIT 1)) + (SELECT COUNT(*) FROM events WHERE station_id=?1) + (SELECT COUNT(*) FROM data_requests WHERE station_id=?1) + (SELECT COUNT(*) FROM report_texts WHERE station_id=?1) n').bind(id).first<{ n: number }>();
         if (n!.n) throw new Bad('This station already holds readings, records or report texts, so it cannot be removed.');
         await db.batch(['instruments', 'alerts', 'contacts'].map((t) => db.prepare(`DELETE FROM ${t} WHERE station_id=?`).bind(id)).concat(db.prepare('DELETE FROM stations WHERE id=?').bind(id)));
+        note.action = 'station_delete'; note.record = id;
         return { ok: true };
       }
-      await toBin(area, a, id, me.name || me.username);
+      const gone = await toBin(area, a, id, by);
+      if (gone) Object.assign(note, { action: 'delete', tbl: a, record: id, detail: nameOf(gone) });
       return { ok: true };
     }
     const b = await req.json<Record<string, unknown>>();
@@ -129,6 +143,8 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
       } else if (m === 'POST') await db.prepare(`INSERT INTO ${a} (${use.join(',')}) VALUES (${use.map(() => '?').join(',')})`).bind(...val).run();
       else await db.prepare(`UPDATE ${a} SET ${use.map((c) => `${c}=?`).join(',')} WHERE id=?`).bind(...val, id).run();
     } catch (e) { if (/constraint/i.test(String(e))) throw new Bad('A required field is empty, or this ID already exists.'); throw e; }
+    if (a === 'stations') Object.assign(note, { action: m === 'POST' ? 'station_create' : 'station_update', record: m === 'POST' ? String(b.id) : id, detail: nameOf(b) });
+    else Object.assign(note, { action: m === 'POST' ? 'create' : 'update', tbl: a, record: id, detail: nameOf(b) });
     return { ok: true };
   }
   return undefined;
@@ -145,14 +161,21 @@ export default {
       const me = await currentUser(req, env);
       if (!me) throw new Bad('Please sign in.', 401);
       if (me.must_change) throw new Bad('Set a new password first.', 403);
-      const out = await api(req, env, url, me);
+      const note: Note = {}, out = await api(req, env, url, me, note);
+      await log(env, { who: me.name || me.username, ...note });
       return out === undefined ? Response.json({ error: 'Not found' }, { status: 404 }) : Response.json(out, { headers: { 'Cache-Control': 'no-store' } });
     } catch (e) {
       if (e instanceof Bad) return Response.json({ error: e.message }, { status: e.status });
       console.error(e);
+      if (/D1_ERROR/.test(String(e)) && /(daily|exceeded).*(limit|quota)|(limit|quota).*exceeded/i.test(String(e)) && !/storage/i.test(String(e))) return Response.json({ error: 'The free daily limit of the database is used up. It starts again at 8:00 AM, Philippine time. Saved data is safe.' }, { status: 503 });
+      await logError(env, req.method, url.pathname, e);
       return Response.json({ error: 'Something went wrong on the server.' }, { status: 500 });
     }
   },
-  async scheduled(_c, env, ctx) { ctx.waitUntil(Promise.all([runAll(env), cleanUp(env), emptyBins(env)])); },
+  async scheduled(c, env, ctx) {
+    const at = new Date(c.scheduledTime), min = at.getUTCMinutes();
+    // Cleaning reads whole tables, so it is done once a day, at 1:05 AM Philippine time. The usage is checked once an hour.
+    ctx.waitUntil(at.getUTCHours() === 17 && min === 5 ? Promise.all([cleanUp(env), emptyBins(env), pruneLogs(env)]) : min === 35 ? usageTick(env).catch((e) => console.error('usage', String(e))) : runAll(env));
+  },
 } satisfies ExportedHandler<Env>;
 export type { Station };

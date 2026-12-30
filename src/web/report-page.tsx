@@ -54,7 +54,7 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
       const st = `station=${s.id}`, rest = stations.filter((x) => x.id !== s.id && x.ts);
       const [all, instruments, ev, rq, own, perm, ...oth] = await Promise.all([api<Daily[]>(`stations/${s.id}/daily?from=2020-01-01&to=${r.to}`), api<Row[]>(`instruments?${st}`), api<Row[]>(`events?${st}`), api<Row[]>(`data_requests?${st}`), api<Row[]>(`report-texts?${st}&period=${period}`), api<Row[]>(`report-texts?${st}&period=all`), ...rest.map((x) => api<Daily[]>(`stations/${x.id}/daily?from=${r.from}&to=${r.to}`))]);
       if (live) setData({ period, saved: Object.fromEntries([...own, ...perm].map((t) => [t.section, t.body])), input: { station: s, period, all, daily: all.filter((d) => d.day >= r.from), instruments, events: ev.filter((e) => e.date_from <= r.to && (e.date_to || e.date_from) >= r.from), requests: rq.filter((x) => x.date >= r.from && x.date <= r.to), others: rest.map((x, i) => ({ name: x.name, daily: oth[i] })) } });
-    })().catch((e) => live && setErr(e.message)); return () => { live = false; }; }, [s, period, n]);
+    })().catch((e) => live && setErr(e.message)); return () => { live = false; }; }, [JSON.stringify(s), period, n]); // not on every refresh of the overview
   const ready = data?.period === period && data.input.daily.length > 0 ? data : null;
   const c = useMemo(() => (ready ? build(ready.input) : null), [ready]);
   const ps = useMemo(() => (ready && c ? parts(ready.input, c, ready.saved, on) : []), [ready, c, on]), shown = ps.filter((p) => on.has(p.id));

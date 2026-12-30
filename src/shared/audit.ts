@@ -1,0 +1,16 @@
+/** The words of the activity log. The server uses them too, so a search finds what people see. */
+export const ACTIONS: Record<string, string> = {
+  login: 'signed in', login_failed: 'entered a wrong password', setup: 'set up the system', password_change: 'changed their password', password_reset: 'reset the password of',
+  user_create: 'created the account', user_update: 'changed the account', user_delete: 'deleted the account',
+  create: 'added a record to', update: 'edited a record in', delete: 'deleted a record from', restore: 'restored a deleted record in', purge: 'permanently deleted a record from',
+  import: 'imported readings into', sync: 'read new data from ZENTRA for', notify: 'notified the team about', gauge: 'marked the rain gauge as cleaned at',
+  station_create: 'added the station', station_update: 'changed the station', station_delete: 'removed the station',
+  pa_create: 'added the protected area', pa_update: 'renamed the protected area', pa_delete: 'removed the protected area',
+  zentra_key: 'saved the ZENTRA key', zentra_key_delete: 'removed the ZENTRA key', map: 'changed the map', report: 'edited the report', settings: 'changed the settings', roles: 'changed the role permissions',
+  backup: 'made a backup', backup_restore: 'restored from a backup', audit_clear: 'deleted the whole activity log',
+};
+export const TABLE_NAMES: Record<string, string> = {
+  events: 'Disasters and programs', data_requests: 'Data requests', instruments: 'Instruments', contacts: 'Alert contacts', stations: 'Stations', readings: 'Zentra readings', days: 'Daily summaries', alerts: 'Alerts', report_texts: 'Report texts',
+  recycle: 'Recycle bin', area_settings: 'Protected area settings', users: 'Accounts', sessions: 'Sign-in check', login_failures: 'Sign-in check', protected_areas: 'Protected areas', site_settings: 'Settings', audit_log: 'Activity log', server_errors: 'Error log', d1_migrations: 'Database update check',
+};
+export interface LogRow { id: number; at: number; who: string | null; action: string; tbl: string | null; record: string | null; pa: string | null; detail: string | null; n: number }

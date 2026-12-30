@@ -6,7 +6,7 @@ import { daily, saveRows } from './db.ts';
 import { zentraKey } from './zentra-settings.ts';
 import { fetchPage, nextCursor, toRows, type Page } from './zentra.ts';
 
-export interface Station { id: string; name: string; limits: string; auto_sync: number; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null }
+export interface Station { id: string; name: string; limits: string; auto_sync: number; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
 interface Contact { station_id: string | null; channel: string; address: string; critical_only: number }
 
 export async function send(env: Env, c: Pick<Contact, 'channel' | 'address'>, subject: string, text: string): Promise<void> {
@@ -47,12 +47,12 @@ export async function syncStation(env: PaEnv, s: Station, now: number): Promise<
 
 /** Compare findings with the open alerts. Notify on open, on escalation and on recovery, never on every check. */
 export async function applyFindings(env: PaEnv, s: Station, found: Finding[], now: number, keep: (rule: string) => boolean = () => false) {
-  const open = (await env.DB.prepare('SELECT id, rule, severity, title FROM alerts WHERE station_id=? AND resolved_at IS NULL').bind(s.id).all<{ id: number; rule: string; severity: string; title: string }>()).results;
+  const open = (await env.DB.prepare('SELECT id, rule, severity, title, detail FROM alerts WHERE station_id=? AND resolved_at IS NULL').bind(s.id).all<{ id: number; rule: string; severity: string; title: string; detail: string }>()).results;
   const stmts: D1PreparedStatement[] = [], messages: { critical: boolean; subject: string; text: string }[] = [];
   for (const f of found) {
     const o = open.find((x) => x.rule === f.rule);
     if (!o) stmts.push(env.DB.prepare('INSERT INTO alerts (station_id, rule, severity, title, detail, opened_at) VALUES (?,?,?,?,?,?)').bind(s.id, f.rule, f.severity, f.title, f.detail, now));
-    else stmts.push(env.DB.prepare('UPDATE alerts SET severity=?, title=?, detail=? WHERE id=?').bind(f.severity, f.title, f.detail, o.id));
+    else if (o.severity !== f.severity || o.title !== f.title || o.detail !== f.detail) stmts.push(env.DB.prepare('UPDATE alerts SET severity=?, title=?, detail=? WHERE id=?').bind(f.severity, f.title, f.detail, o.id));
     if (!o || (o.severity !== 'critical' && f.severity === 'critical')) messages.push({ critical: f.severity === 'critical', subject: `[${f.severity.toUpperCase()}] ${s.name}: ${f.title}`, text: f.detail });
   }
   for (const o of open) if (!keep(o.rule) && !found.some((f) => f.rule === o.rule)) {
@@ -86,26 +86,34 @@ export async function notifyTeam(env: PaEnv, s: Station): Promise<{ sent: number
 }
 
 export async function checkStation(env: PaEnv, s: Station, now: number, faults: Finding[] | null) {
-  const last = (await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? null;
   const recent = (await env.DB.prepare('SELECT * FROM readings WHERE station_id=? AND ts>? ORDER BY ts').bind(s.id, now - 86400).all<Reading>()).results;
+  const last = recent.at(-1)?.ts ?? (await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? null;
   const d = await daily(env.DB, s.id, localDay(now - 13 * 86400), localDay(now));
   // When the sync failed, the state of ZENTRA's own fault list is unknown: leave those alerts as they are.
   await applyFindings(env, s, [...(faults ?? []), ...evaluate(recent, d, now, { ...DEFAULT_LIMITS, ...JSON.parse(s.limits) }, last, s.subscription_ends, s.gauge_cleaned_on)], now, (rule) => faults === null && rule.startsWith('zentra_'));
 }
 
+/** Runs every 5 minutes. Each station is read every 15 minutes, a few per run: the free plan allows 50 database calls and little processing time in one run. */
+const PER_RUN = 3;
 export async function runAll(env: Env, now = Math.floor(Date.now() / 1000)) {
-  // One protected area with a problem must not stop the checks of the others.
-  for (const code of await usedCodes(env)) await runArea(inPa(env, code)!, now).catch((e) => console.error('area', code, String(e)));
+  const due: { area: PaEnv; s: Station }[] = [];
+  await Promise.all((await usedCodes(env)).map(async (code) => {
+    const area = inPa(env, code)!;
+    // One protected area with a problem must not stop the checks of the others.
+    try { for (const s of (await area.DB.prepare('SELECT * FROM stations WHERE auto_sync=1 AND COALESCE(last_sync_at,0)<=?').bind(now - 840).all<Station>()).results) due.push({ area, s }); } catch (e) { console.error('area', code, String(e)); }
+  }));
+  due.sort((a, b) => (a.s.last_sync_at ?? 0) - (b.s.last_sync_at ?? 0));
+  for (const { area, s } of due.slice(0, PER_RUN)) await runStation(area, s, now).catch((e) => console.error('station', s.id, String(e)));
 }
-/** Read new data and check it: every station with automatic sync, or the one asked for in Settings. */
-export async function runArea(area: PaEnv, now: number, only?: string) {
-  const stations = (await (only ? area.DB.prepare('SELECT * FROM stations WHERE id=?').bind(only) : area.DB.prepare('SELECT * FROM stations WHERE auto_sync=1')).all<Station>()).results;
-  if (!stations.length) return;
+async function runStation(area: PaEnv, s: Station, now: number) {
   const env = { ...area, ZENTRA_API_KEY: await zentraKey(area).catch((e) => { console.error('key', area.pa, String(e)); return undefined; }) };
-  for (const s of stations) {
-    let err: string | null = null, faults: Finding[] | null = null;
-    try { faults = await syncStation(env, s, now); } catch (e) { err = e instanceof Error ? e.message : String(e); console.error('sync', s.id, err); }
-    await env.DB.prepare('UPDATE stations SET last_sync_at=?, last_sync_error=? WHERE id=?').bind(now, err, s.id).run();
-    await checkStation(env, s, now, faults);
-  }
+  let err: string | null = null, faults: Finding[] | null = null;
+  try { faults = await syncStation(env, s, now); } catch (e) { err = e instanceof Error ? e.message : String(e); console.error('sync', s.id, err); }
+  await env.DB.prepare('UPDATE stations SET last_sync_at=?, last_sync_error=? WHERE id=?').bind(now, err, s.id).run();
+  await checkStation(env, s, now, faults);
+}
+/** Read new data and check it now, for the station asked for in Settings. */
+export async function runNow(area: PaEnv, now: number, id: string) {
+  const s = await area.DB.prepare('SELECT * FROM stations WHERE id=?').bind(id).first<Station>();
+  if (s) await runStation(area, s, now);
 }

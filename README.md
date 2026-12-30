@@ -65,3 +65,12 @@ These alerts support, and do not replace, official PAGASA warnings.
 - Heat index uses the Rothfusz equation in °C, from 27 °C and 40 % humidity.
 - Days with a failed solar sensor are left out of solar averages, graphs and correlations.
 - The report uses the rain gauge that under-read on fewer days, and says so.
+
+## Staying inside the free plan
+
+Cloudflare's free plan allows 5 million database rows read and 100,000 written a day.
+
+- `days` keeps one summary row per station and day, saved together with the readings. Pages, reports and checks read it instead of the 96 readings of each day. Every change to `readings` must also run `summarise()` in `src/worker/db.ts`.
+- A reading that is already stored with the same values is not written again.
+- The Worker wakes every 5 minutes and reads up to 3 stations that are due, so each station is read about every 15 minutes. Cleaning runs once a day.
+- **Settings > Usage** shows today's use and the look-ups that read the most.

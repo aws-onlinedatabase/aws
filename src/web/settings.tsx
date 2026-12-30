@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'rea
 import { Accounts } from './accounts.tsx';
 import { api, manila, may, session, today, useApi, type Row, type Site } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
+import { Activity, Backup, Storage, Usage } from './system.tsx';
 import { Err, Form, List, RecordEditor, type Field } from './ui.tsx';
 import { MODELS } from '../shared/instruments.ts';
 import { allow, MIN_PASSWORD, ROLE_NAME, type Perm, type Roles } from '../shared/roles.ts';
@@ -12,16 +13,16 @@ export interface Area { code: string; name: string; short: string | null; zentra
 export interface Ctx { areas: Area[]; area?: Area; /** of the chosen area */ stations: Row[]; /** of every area this account may see */ all: Row[]; configured: Record<string, boolean>; reload: () => void; choose: (pa: string) => void; setSite: (s: Site) => void }
 export const initials = (n: string) => (n.trim().split(/[\s.]+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('') || '?').toUpperCase();
 const admin = () => session.me?.role === 'admin', has = (...p: Perm[]) => !!session.me && allow(session.me, ...p);
-const count = (n: number, one: string, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /** Runs a save and shows its result beside the button. */
-function useRun() {
+export function useRun() {
   const [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
   const run = async (f: () => Promise<string | void>) => { setErr(null); setMsg(''); setBusy(true); try { setMsg((await f()) || 'Saved'); } catch (e: any) { setErr(e.message); } setBusy(false); };
   return { err, msg, busy, run, note: <><Err e={err} />{msg && <p role="status">{msg}</p>}</> };
 }
 const Text = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => <label className="f"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
-function Secret({ label, value, set, auto, hint }: { label: string; value: string; set: (v: string) => void; auto: string; hint?: string }) {
+export function Secret({ label, value, set, auto, hint }: { label: string; value: string; set: (v: string) => void; auto: string; hint?: string }) {
   const [show, setShow] = useState(false);
   return <div className="f"><label htmlFor={`s-${label}`}>{label}</label><span className="pw"><input id={`s-${label}`} type={show ? 'text' : 'password'} autoComplete={auto} value={value} onChange={(e) => set(e.target.value)} /><button type="button" className="eye" aria-label={show ? 'Hide' : 'Show'} onClick={() => setShow(!show)}><Icon n={show ? 'eye' : 'eyeoff'} s={16} /></button></span>{hint && <small>{hint}</small>}</div>;
 }
@@ -128,56 +129,13 @@ function RoleManager() {
     <Err e={err} /><div className="end"><button className="tbtn" disabled={busy} onClick={() => confirm('Put every role back to the default permissions?') && run(async () => setMine(await api('roles', 'PUT', { reset: true })))}>Reset to defaults</button><span className="grow" />{msg && <span role="status">{msg}</span>}<button className="primary" disabled={busy || !mine} onClick={() => run(async () => setMine(await api('roles', 'PUT', { roles: v })))}>Save roles</button></div></>;
 }
 
-const size = (b: number) => (b < 1e6 ? `${(b / 1e3).toFixed(0)} KB` : `${(b / 1e6).toFixed(1)} MB`), pct = (a: number, b: number) => (a / b) * 100;
-const Meter = ({ v, of, sm, label }: { v: number; of: number; sm?: boolean; label: string }) => <div className={`meter${sm ? ' sm' : ''}${pct(v, of) >= 90 ? ' bad' : pct(v, of) >= 70 ? ' warn' : ''}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={of} aria-valuenow={v}><i style={{ width: `${Math.max(v ? 1 : 0, Math.min(100, pct(v, of)))}%` }} /></div>;
-const share = (v: number, of: number) => { const p = pct(v, of); return p > 0 && p < 1 ? 'under 1%' : `${p.toFixed(0)}%`; };
-const NAMES: Record<string, string> = { readings: 'readings', events: 'disasters and programs', data_requests: 'data requests', instruments: 'instruments', alerts: 'alerts', report_texts: 'report texts', users: 'accounts', sessions: 'sign-ins', protected_areas: 'protected areas', site_settings: 'settings' };
-function Storage() {
-  const { data, error, reload } = useApi<{ checked: number; databases: { code: string | null; name: string; bytes: number; tables: Record<string, number> }[] }>('storage');
-  if (!data) return error ? <Err e={error} /> : <p className="soft">Counting records…</p>;
-  const all = data.databases.reduce((a, d) => a + d.bytes, 0);
-  return <><div className="card2"><span className="soft">Used by this system</span><strong>{size(all)}<small> of 5 GB</small></strong><Meter v={all} of={5e9} label="Total storage" /><small>{share(all, 5e9)} of the free storage of the Cloudflare account.</small></div><h3>Databases</h3>
-    {data.databases.map((d) => <div className="card2" key={d.name}><div className="line-r"><b>{d.name}</b><span>{size(d.bytes)} of 500 MB</span></div><Meter sm v={d.bytes} of={5e8} label={`Storage of ${d.name}`} /><small>{Object.entries(d.tables).filter(([, n]) => n).map(([t, n]) => `${NAMES[t] ?? t}: ${n.toLocaleString()}`).join(', ').replace(/^./, (x) => x.toUpperCase()) || 'No records yet'}</small></div>)}
-    <div className="end"><span className="soft">Checked {manila(data.checked)}</span><button onClick={reload}>Refresh</button></div></>;
-}
-interface Use { connected: boolean; hint?: string; today: string; free: Record<'requests' | 'rowsRead' | 'rowsWritten', number>; days: Record<string, Record<'requests' | 'errors' | 'rowsRead' | 'rowsWritten', number>> }
-function Usage() {
-  const { data, error, reload } = useApi<Use>('usage'), [token, setToken] = useState(''), { err, msg, busy, run } = useRun();
-  const form = <form onSubmit={(e) => { e.preventDefault(); run(async () => { await api('usage', 'PUT', { token }); setToken(''); reload(); return 'Connected'; }); }}><Secret label="Cloudflare API token" auto="off" value={token} set={setToken} hint="Stored encrypted and never shown again." /><Err e={err} /><div className="end">{msg && <span role="status">{msg}</span>}<button className="primary" disabled={busy || !token.trim()}>{busy ? 'Checking…' : 'Connect'}</button></div></form>;
-  if (!data) return error ? <><Err e={error} />{form}</> : <p className="soft">Asking Cloudflare…</p>;
-  if (!data.connected) return <><p>Usage comes from Cloudflare and needs a token that can only read statistics.</p><ol><li>In Cloudflare, open <b>My Profile</b>, then <b>API Tokens</b>, then <b>Create Token</b>.</li><li>Choose <b>Create Custom Token</b>.</li><li>Permission: <b>Account</b>, <b>Account Analytics</b>, <b>Read</b>.</li><li>Create it, copy the token and save it here.</li></ol>{form}</>;
-  const t = data.days[data.today], L = { requests: 'Requests', rowsRead: 'Database rows read', rowsWritten: 'Database rows written' } as const;
-  return <><p className="soft">Whole Cloudflare account, today. The counts start again at 8:00 AM.</p>{(Object.keys(L) as (keyof typeof L)[]).map((k) => <div className="card2" key={k}><span className="soft">{L[k]}</span><strong>{t[k].toLocaleString()}<small> of {data.free[k].toLocaleString()}</small></strong><Meter v={t[k]} of={data.free[k]} label={L[k]} /><small>{share(t[k], data.free[k])} of the free daily limit</small></div>)}
-    <h3>Last 7 days</h3><div className="scroll"><table><thead><tr>{['Day', 'Requests', 'Errors', 'Rows read', 'Rows written'].map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{Object.entries(data.days).sort(([a], [b]) => (a < b ? 1 : -1)).map(([d, x]) => <tr key={d}><td>{d}</td><td>{x.requests.toLocaleString()}</td><td>{x.errors.toLocaleString()}</td><td>{x.rowsRead.toLocaleString()}</td><td>{x.rowsWritten.toLocaleString()}</td></tr>)}</tbody></table></div>
-    <Err e={err} /><div className="end"><button className="tbtn" onClick={() => confirm('Remove the saved Cloudflare token?') && run(async () => { await api('usage', 'DELETE'); reload(); })}>Remove token</button><span className="grow" /><button onClick={reload}>Refresh</button></div></>;
-}
-const RESTORE = ['stations', 'instruments', 'events', 'data_requests', 'contacts', 'alerts', 'report_texts', 'readings'];
-function Backup({ c }: { c: Ctx }) {
-  const bin = useApi<Row[]>('bin'), b = useRun(), r = useRun(), [step, setStep] = useState(''), [file, setFile] = useState<{ name: string; pa: string; made: string; tables: Record<string, Row[]> } | null>(null);
-  const down = () => b.run(async () => {
-    const plan = await api<{ pa: string; tables: Record<string, number>; page: Record<string, number> }>('backup'), tables: Record<string, Row[]> = {}; let total = 0;
-    for (const [t, n] of Object.entries(plan.tables)) { tables[t] = []; for (let p = 0; p * plan.page[t] < n; p++) { tables[t].push(...await api<Row[]>(`backup?table=${t}&n=${p}`)); setStep(`Reading ${NAMES[t] ?? t}: ${tables[t].length.toLocaleString()} of ${n.toLocaleString()}`); } total += tables[t].length; }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ kind: 'aws-backup', pa: plan.pa, made: new Date().toISOString(), tables })], { type: 'application/json' })); a.download = `aws-backup-${plan.pa}-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
-    setStep(''); return `Backup downloaded: ${count(total, 'record')}.`;
-  });
-  const pick = (f?: File) => f && r.run(async () => { setFile(null); let j: any; try { j = JSON.parse(await f.text()); } catch { throw new Error('This is not a backup file of this system.'); } if (j?.kind !== 'aws-backup' || !j.tables) throw new Error('This is not a backup file of this system.'); if (j.pa !== c.area?.code) throw new Error(`This backup is of ${j.pa}. Choose that protected area first.`); setFile({ name: f.name, ...j }); return ' '; });
-  const restore = () => confirm(`Restore ${file!.name} into ${c.area?.name}? Records with the same number or time are replaced by those in the file. Records added since then stay.`) && r.run(async () => {
-    let n = 0; for (const t of RESTORE) { const rows = file!.tables[t] ?? [], by = t === 'report_texts' ? 2 : 1000; for (let i = 0; i < rows.length; i += by) { n += (await api<{ restored: number }>('backup', 'POST', { pa: file!.pa, table: t, rows: rows.slice(i, i + by) })).restored; setStep(`Restoring ${NAMES[t] ?? t}: ${Math.min(i + by, rows.length).toLocaleString()} of ${rows.length.toLocaleString()}`); } }
-    setStep(''); setFile(null); c.reload(); return `Restored ${count(n, 'record')}.`;
-  });
-  const what = (x: Row) => { const o = JSON.parse(x.row); return o.name ?? o.requester ?? 'Entry'; }, kind = (x: Row) => { const o = JSON.parse(x.row); return x.tbl === 'events' ? (o.kind === 'disaster' ? 'Disaster' : 'Program') : x.tbl === 'data_requests' ? 'Data request' : x.tbl === 'contacts' ? 'Alert contact' : 'Instrument'; };
-  return <><Sub i="down" t="Back up" /><p className="soft">Saves the readings, records, report texts and contacts of this protected area in one file on your computer. Passwords and keys are not included.</p><div className="end left"><button className="primary" disabled={b.busy} onClick={down}>{b.busy ? 'Working…' : 'Back up now'}</button>{b.busy && <span className="soft">{step}</span>}</div>{b.note}<hr />
-    <Sub i="up" t="Restore from a file" /><div className="end left"><label className="btn">Choose backup file<input type="file" accept=".json" aria-label="Backup file" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} /></label></div>{file && <div className="box"><b>{file.name}</b><p className="soft">Made {manila(Date.parse(file.made) / 1000)}: {Object.entries(file.tables).filter(([, x]) => x.length).map(([t, x]) => `${x.length.toLocaleString()} ${NAMES[t] ?? t}`).join(', ')}</p><button className="primary" disabled={r.busy} onClick={restore}>Restore</button></div>}{r.busy && <p className="soft">{step}</p>}{r.err || r.msg.trim() ? r.note : null}<hr />
-    <Sub i="trash" t="Recycle bin" /><p className="soft">Removed records stay here for 30 days.</p><Err e={bin.error} />{bin.data && !bin.data.length && <p>The recycle bin is empty.</p>}<ul className="list">{bin.data?.map((x) => <li key={x.id}><span><b>{what(x)}</b><br /><span className="soft">{kind(x)}, removed {manila(x.deleted_at)}{x.deleted_by ? ` by ${x.deleted_by}` : ''}</span></span><span className="acts"><button onClick={() => r.run(async () => { await api(`bin/${x.id}`, 'POST', {}); bin.reload(); return 'Record restored.'; })}>Restore</button><button onClick={() => confirm('Delete this record forever?') && r.run(async () => { await api(`bin/${x.id}`, 'DELETE'); bin.reload(); return 'Deleted.'; })}>Delete forever</button></span></li>)}</ul></>;
-}
-
 interface Section { id: string; label: string; icon: IconName; ok: () => boolean; area?: boolean; wide?: boolean; el: (c: Ctx) => ReactNode }
 const GROUPS: Section[][] = [
   [{ id: 'account', label: 'Account', icon: 'user', ok: () => true, el: () => <Account /> }],
   [{ id: 'title', label: 'Title and Logo', icon: 'image', ok: admin, el: (c) => <Title c={c} /> }, { id: 'about', label: 'About', icon: 'info', ok: () => true, el: (c) => <About c={c} /> }],
   [{ id: 'zentra', label: 'ZENTRA', icon: 'cloud', ok: () => has('st_zentra'), el: (c) => <Zentra c={c} /> }, { id: 'stations', label: 'Stations and instruments', icon: 'rain', area: true, ok: () => has('st_station'), el: (c) => <Stations c={c} /> }, { id: 'alerts', label: 'Alerts', icon: 'bell', area: true, ok: () => has('st_alerts'), el: (c) => <AlertSet c={c} /> }, { id: 'map', label: 'Map', icon: 'pin', area: true, ok: () => has('st_map'), el: (c) => <MapSet c={c} /> }],
   [{ id: 'users', label: 'Users', icon: 'users', wide: true, ok: admin, el: (c) => <Accounts areas={c.areas} /> }, { id: 'roles', label: 'Role Manager', icon: 'shield', ok: admin, el: () => <RoleManager /> }],
-  [{ id: 'storage', label: 'Data Storage', icon: 'db', ok: admin, el: () => <Storage /> }, { id: 'usage', label: 'Usage', icon: 'pulse', ok: admin, el: () => <Usage /> }, { id: 'backup', label: 'Backup and Restore', icon: 'box', area: true, ok: admin, el: (c) => <Backup c={c} /> }],
+  [{ id: 'usage', label: 'Usage', icon: 'gauge', ok: admin, el: () => <Usage /> }, { id: 'storage', label: 'Storage', icon: 'db', ok: admin, el: () => <Storage /> }, { id: 'backup', label: 'Backup & Restore', icon: 'box', area: true, ok: admin, el: (c) => <Backup c={c} /> }, { id: 'activity', label: 'Activity log', icon: 'clock', ok: admin, el: (c) => <Activity c={c} /> }],
 ];
 /** The Settings window: 920 × 720 on a computer, full screen with a list first on a phone. */
 export function Settings({ start, close, c }: { start: string; close: () => void; c: Ctx }) {

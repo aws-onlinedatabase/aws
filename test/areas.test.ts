@@ -4,6 +4,8 @@ import { getPlatformProxy } from 'wrangler';
 import worker from '../src/worker/index.ts';
 import { inPa, type Env } from '../src/worker/env.ts';
 import { zentraKey } from '../src/worker/zentra-settings.ts';
+import { DAY_SQL } from '../src/worker/db.ts';
+import { runAll } from '../src/worker/monitor.ts';
 import { KEYS } from '../src/shared/params.ts';
 
 let env: Env, close: () => Promise<void>;
@@ -162,7 +164,7 @@ describe('protected areas', () => {
     await call('admin', 'stations/z6-444/readings?pa=SPL', 'POST', ['2024-12-31T23:45', '2025-01-01T00:00', '2025-03-31T23:45', '2025-04-01T00:00', '2026-01-15T12:00'].map((d, i) => row(at(d), i)));
     const get = async (q: string) => (await call('admin', `stations/z6-444/table?pa=SPL&${q}`)).body, temps = async (q: string) => (await get(q)).rows.map((r: any) => r.temp);
     expect(await get('size=2')).toMatchObject({ total: 5, years: [2026, 2025, 2024], rows: [{ temp: 4 }, { temp: 3 }] });
-    expect(await get('size=2&page=2&count=0')).toMatchObject({ total: null, rows: [{ temp: 0 }] });
+    expect(await get('size=2&page=2')).toMatchObject({ total: 5, rows: [{ temp: 0 }] });
     expect(await temps('year=2025&dir=asc')).toEqual([1, 2, 3]);
     expect(await temps('quarter=1')).toEqual([4, 2, 1]);
     expect(await temps('month=1&year=2025')).toEqual([1]);
@@ -175,7 +177,7 @@ describe('protected areas', () => {
   it('shows storage, and usage only with a token', async () => {
     const s = (await call('admin', 'storage')).body;
     expect(s.databases.length).toBe(5); expect(s.databases.every((d: any) => d.bytes > 0)).toBe(true);
-    expect((await call('admin', 'usage')).body).toEqual({ connected: false });
+    expect((await call('admin', 'usage')).body).toMatchObject({ connected: false, errors: [] });
     expect((await call('lbpl', 'storage')).status).toBe(403);
   });
   it('adds a ZENTRA to a listed or a new protected area', async () => {
@@ -208,5 +210,87 @@ describe('protected areas', () => {
     expect((await call('admin', `area-name/${two}`, 'DELETE')).status).toBe(200);
     for (let i = 0; i < 4; i++) expect((await add({ area: `Extra Park ${i}`, id: `z6-91${i}` })).status).toBe(200);
     expect((await add({ area: 'One Too Many', id: 'z6-920' })).body.error).toMatch(/no spare database/);
+  });
+  it('reads the daily summaries instead of every reading', async () => {
+    const db = (env as any).PA_TPPL as D1Database, T0 = Date.parse('2025-01-01T00:00:00Z') / 1000 - 28800, N = 96 * 365;
+    expect((await call('admin', 'stations?pa=TPPL', 'POST', { id: 'z6-334', name: 'Tirad' })).status).toBe(200);
+    const make = (i: number) => [T0 + i * 900, ...KEYS.map((k, j) => (k === 'wdir' ? (i * 7) % 360 : k === 'rh' ? 60 + (i % 40) : k === 'temp' ? 20 + (i % 13) : j % 5 ? (i % 11) / 4 : null))];
+    for (let i = 0; i < N; i += 2000) expect((await call('admin', 'stations/z6-334/readings?pa=TPPL', 'POST', Array.from({ length: Math.min(2000, N - i) }, (_, k) => make(i + k)))).status).toBe(200);
+    // the same numbers as working them out from the readings
+    const days = (await call('admin', 'stations/z6-334/daily?pa=TPPL&from=2025-01-01&to=2025-12-31')).body;
+    const raw = (await db.prepare("SELECT date(ts+28800,'unixepoch') day, COUNT(*) n, AVG(temp) temp, MIN(rh) rhmin, SUM(rain_atmos) rain_atmos, SUM(cos(radians(wdir))) wy, AVG(vwc) vwc FROM readings WHERE station_id='z6-334' GROUP BY day ORDER BY day").all<any>()).results;
+    expect(days.length).toBe(365);
+    raw.forEach((x, i) => expect(days[i]).toMatchObject(x));
+    // the cost of each page, in rows read
+    let read = 0; const spy = (d: any): any => new Proxy(d, { get: (o, k) => k === 'prepare' ? (q: string) => wrap(o.prepare(q)) : k === 'batch' ? async (l: any[]) => { const x = await o.batch(l.map((y) => y.raw0 ?? y)); x.forEach((y: any) => { read += y.meta.rows_read; }); return x; } : typeof o[k] === 'function' ? o[k].bind(o) : o[k] });
+    const wrap = (s: any): any => ({ raw0: s, bind: (...a: any[]) => wrap(s.bind(...a)), all: async () => { const x = await s.all(); read += x.meta.rows_read; return x; }, run: async () => { const x = await s.run(); read += x.meta.rows_read; return x; }, first: async () => { const x = await s.all(); read += x.meta.rows_read; return x.results[0] ?? null; } });
+    const real = env; env = { ...env, PA_TPPL: spy(db) } as any;
+    const cost = async (path: string, max: number) => { read = 0; const x = await call('admin', path); expect(x.status, path).toBe(200); console.log('rows read', path.slice(0, 60), read); expect(read, path).toBeLessThanOrEqual(max); return x.body; };
+    await cost('stations/z6-334/daily?pa=TPPL&from=2020-01-01&to=2025-12-31', 400);
+    const lastPage = await cost('stations/z6-334/table?pa=TPPL&page=175&size=200', 1000);
+    expect(lastPage.total).toBe(N); expect(lastPage.rows.length).toBe(N - 35000); expect(lastPage.rows.at(-1).ts).toBe(T0);
+    const mid = await cost('stations/z6-334/table?pa=TPPL&page=7&size=200&quarter=2&dir=asc', 1000), q2 = Date.parse('2025-04-01T00:00:00Z') / 1000 - 28800;
+    expect(mid.total).toBe(91 * 96); expect(mid.rows.map((x: any) => x.ts)).toEqual(Array.from({ length: 200 }, (_, i) => q2 + (1400 + i) * 900));
+    await cost('storage', 900); await cost('overview', 60); await cost('backup?pa=TPPL', 900);
+    expect((await cost(`backup?pa=TPPL&table=readings&station=z6-334&ts=${T0 + 30000 * 900}`, 2100)).length).toBe(2000);
+    env = real;
+    // the same file again writes no reading, a changed value does, and its day follows
+    const count = async (rows: unknown[]) => { const before = (await db.prepare('SELECT total_changes() n').first<{ n: number }>())!.n; await call('admin', 'stations/z6-334/readings?pa=TPPL', 'POST', rows); return (await db.prepare('SELECT total_changes() n').first<{ n: number }>())!.n - before; };
+    expect(await count(Array.from({ length: 960 }, (_, k) => make(k)))).toBeLessThanOrEqual(20);
+    await call('admin', 'stations/z6-334/readings?pa=TPPL', 'POST', [row(T0, 99)]);
+    expect((await call('admin', 'stations/z6-334/daily?pa=TPPL&from=2025-01-01&to=2025-01-01')).body[0].hi).toBeGreaterThan(98);
+  }, 60000);
+  it('fills the summaries of data stored before them with the same sums', () => { expect(readFileSync('migrations-pa/0004_days.sql', 'utf8')).toContain(DAY_SQL); });
+  it('keeps an activity log that only administrators see', async () => {
+    const get = async (q = '') => (await call('admin', `activity?${q}`)).body;
+    await call('lbpl', 'auth/login', 'POST', { username: 'lbpl', password: 'my wrong password' });
+    await call('lbpl', 'auth/login', 'POST', { username: 'lbpl', password: 'my wrong password' });
+    await call('lbpl', 'auth/login', 'POST', { username: 'secret typed here', password: 'x' });
+    let l = await get('limit=2');
+    expect(l.rows.map((x: any) => [x.action, x.who, x.n])).toEqual([['login_failed', 'Unknown username', 1], ['login_failed', 'lbpl', 2]]);
+    expect(l.more).toBe(true); expect(JSON.stringify(await get('limit=500'))).not.toMatch(/secret typed|wrong password/);
+    for (let i = 0; i < 3; i++) await call('lbpl', 'stations/z6-111/readings', 'POST', [row(T + 90000 + i * 900, 1), row(T + 95400 + i * 900, 2)]);
+    expect((await get('limit=1')).rows[0]).toMatchObject({ action: 'import', who: 'lbpl', record: 'z6-111', pa: 'LBPL', n: 6 });
+    await call('lbpl', 'events', 'POST', { station_id: 'z6-111', kind: 'program', name: '100% tree_planting', date_from: '2025-05-01' });
+    expect((await get('q=100%25 tree_')).rows.map((x: any) => x.detail)).toEqual(['100% tree_planting']);
+    expect((await get('q=added a record')).rows[0]).toMatchObject({ action: 'create', tbl: 'events' });
+    expect((await get('q=lidlidda')).rows.every((x: any) => x.pa === 'LBPL')).toBe(true);
+    const first = (await get('limit=1')).rows[0].id;
+    expect((await get(`limit=1&before=${first}`)).rows[0].id).toBeLessThan(first);
+    expect((await call('lbpl', 'events', 'POST', { station_id: 'z6-222', name: 'x' })).status).toBe(400);
+    expect((await get('limit=1')).rows[0].id).toBe(first); // what was refused is not listed
+    for (const m of ['GET', 'DELETE']) expect((await call('lbpl', 'activity', m, m === 'GET' ? undefined : { confirm: 'DELETE' })).status).toBe(403);
+    expect((await call('admin', 'activity', 'DELETE', {})).status).toBe(400);
+    expect((await call('admin', 'activity', 'DELETE', { confirm: 'DELETE' })).body.deleted).toBeGreaterThan(5);
+    l = await get(); expect(l.rows.map((x: any) => x.action)).toEqual(['audit_clear']);
+  });
+  it('lists its own errors, and explains a used-up daily limit', async () => {
+    const real = env, fail = (m: string) => { env = { ...real, PA_LBPL: { prepare: () => { throw new Error(m); }, batch: () => { throw new Error(m); } } } as any; };
+    fail('D1_ERROR: boom'); expect((await call('admin', 'events/12?pa=LBPL', 'DELETE')).status).toBe(500); await call('admin', 'events/13?pa=LBPL', 'DELETE');
+    fail("D1_ERROR: Your account has exceeded D1's free tier daily limits: rows read"); expect(await call('admin', 'events?pa=LBPL')).toMatchObject({ status: 503, body: { error: expect.stringContaining('8:00 AM') } });
+    env = real;
+    expect((await call('admin', 'usage')).body.errors).toMatchObject([{ method: 'DELETE', path: '/api/events/:id', n: 2, msg: 'D1_ERROR: boom' }]);
+  });
+  it("shows Cloudflare's count and warns near a limit", async () => {
+    const d = new Date().toISOString().slice(0, 10), real = globalThis.fetch; let asked = 0, bad = false;
+    globalThis.fetch = (async (_u: string, o: any) => { asked++; const q = JSON.parse(o.body).query; return Response.json(bad ? { errors: [{ message: 'not authorized' }] } : { data: { viewer: { accounts: [q.includes('d1Queries') ? { q: [{ count: 4, sum: { rowsRead: 400 }, dimensions: { query: 'SELECT * FROM readings r JOIN days d' } }] } : { d: [{ sum: { rowsRead: 4_100_000, rowsWritten: 5 }, dimensions: { date: d } }], w: [{ sum: { requests: 10, errors: 1 }, quantiles: { cpuTimeP50: 1500, cpuTimeP99: 9000 }, dimensions: { date: d, scriptName: 'aws' } }] }] } } }); }) as any;
+    try {
+      bad = true; expect((await call('admin', 'usage', 'PUT', { token: 'a'.repeat(30) })).status).toBe(400); expect((await call('admin', 'usage')).body.connected).toBe(false);
+      bad = false; expect((await call('admin', 'usage', 'PUT', { token: 'a'.repeat(30) })).status).toBe(200);
+      const u = (await call('admin', 'usage')).body; expect(u.days[d]).toEqual({ requests: 10, stopped: 1, cpu50: 1.5, cpu99: 9, rowsRead: 4_100_000, rowsWritten: 5 });
+      expect(u.top.rows).toEqual([{ what: 'Zentra readings, Daily summaries', q: 'SELECT * FROM readings r JOIN days d', runs: 4, read: 400 }]);
+      const n = asked; await call('admin', 'usage'); expect(asked).toBe(n); await call('admin', 'usage?fresh=1'); expect(asked).toBe(n + 2);
+      expect((await call('admin', 'overview')).body.usage).toEqual([{ what: 'Database rows read', used: 4_100_000, of: 5_000_000, share: 82 }]);
+      expect((await call('lbpl', 'overview')).body.usage).toEqual([]);
+      await call('admin', 'usage', 'DELETE'); expect((await call('admin', 'overview')).body.usage).toEqual([]);
+    } finally { globalThis.fetch = real; }
+  });
+  it('checks a few stations per run, the longest waiting first', async () => {
+    const now = Math.floor(Date.now() / 1000) + 86400, seen = async () => (await Promise.all(['LBPL', 'TPPL', 'BPNML'].map((c) => ((env as any)[`PA_${c}`] as D1Database).prepare('SELECT id, last_sync_at t FROM stations WHERE auto_sync=1').all<any>()))).flatMap((x) => x.results);
+    for (let i = 0; i < 4; i++) await call('admin', 'stations?pa=TPPL', 'POST', { id: `z6-70${i}`, name: `T${i}`, auto_sync: 1 });
+    await runAll(env, now); expect((await seen()).filter((x) => x.t === now).length).toBe(3);
+    await runAll(env, now + 300); const s = await seen(); expect(s.filter((x) => x.t === now + 300).length).toBe(s.length - 3);
+    await runAll(env, now + 600); expect((await seen()).some((x) => x.t === now + 600)).toBe(false);
+    await runAll(env, now + 900); expect((await seen()).filter((x) => x.t === now + 900).length).toBe(3);
   });
 });

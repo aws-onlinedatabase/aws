@@ -2,7 +2,7 @@ export interface Env {
   /** central: accounts and the list of protected areas */ DB: D1Database; ASSETS: Fetcher;
   /** opens the keys saved in Settings */ SETTINGS_KEY?: string; CF_ACCOUNT_ID?: string;
   ALERT_EMAIL_FROM?: string;
-  /** one-time code for creating the first administrator */ SETUP_CODE?: string; ZENTRA_API_KEY?: string; /** tests only */ ZENTRA_BASE_URL?: string; TELEGRAM_BOT_TOKEN?: string; RESEND_API_KEY?: string;
+  /** one-time code for creating the first administrator */ SETUP_CODE?: string; ZENTRA_API_KEY?: string; /** tests only */ ZENTRA_BASE_URL?: string; /** tests only */ CF_API_URL?: string; TELEGRAM_BOT_TOKEN?: string; RESEND_API_KEY?: string;
 }
 /** Each protected area keeps its data in its own database, bound as PA_<CODE> in wrangler.jsonc. */
 export const paDb = (env: Env, code: string | null | undefined): D1Database | null => (/^[A-Z][A-Z0-9]{1,11}$/.test(code ?? '') && (env as unknown as Record<string, D1Database | undefined>)[`PA_${code}`]) || null;
