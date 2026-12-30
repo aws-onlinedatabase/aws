@@ -21,8 +21,8 @@ export function dataFaults(daily: Daily[], cleanedOn?: string | null): Finding[]
   return out;
 }
 
-/** Pure rules. `recent` = readings of the last 24 h, oldest first. `daily` = last 14 days. */
-export function evaluate(recent: Reading[], daily: Daily[], now: number, lim: Limits, lastTs: number | null, subscriptionEnds?: string | null, cleanedOn?: string | null): Finding[] {
+/** Pure rules. `recent` = readings of the last 24 h, oldest first. `daily` = last 14 days. `listed` = names of the working instruments. */
+export function evaluate(recent: Reading[], daily: Daily[], now: number, lim: Limits, lastTs: number | null, subscriptionEnds?: string | null, cleanedOn?: string | null, listed = ''): Finding[] {
   const out: Finding[] = [];
   const add = (rule: string, severity: Severity, title: string, detail: string) => out.push({ rule, severity, title, detail });
   const last = (k: Key, n: number) => recent.slice(-n).map((r) => r[k]);
@@ -43,7 +43,7 @@ export function evaluate(recent: Reading[], daily: Daily[], now: number, lim: Li
 
     const sensors: [string, string, Key][] = [['atmos', 'ATMOS 41 G2', 'temp'], ['wind', 'ATMOS 41 G2 wind sensor', 'wspd'], ['teros', 'TEROS 12', 'vwc'], ['ecrn', 'ECRN-100', 'rain_ecrn']];
     for (const [id, name, k] of sensors) {
-      const seen = recent.some((r) => r[k] != null), v = last(k, 8);
+      const seen = recent.some((r) => r[k] != null) || (k !== 'wspd' && listed.includes(name)), v = last(k, 8);
       if (v.length === 8 && v.every((x) => x == null) && (seen || daily.some((d) => (k === 'wspd' ? d.wspd : k === 'temp' ? d.temp : k === 'vwc' ? d.vwc : d.rain_ecrn) != null)))
         add(`missing_${id}`, 'warning', `${name}: no readings`, `No value for the last 2 hours while the logger is online. ${id === 'wind' ? 'Water, insects or debris in the ultrasonic path is the usual cause.' : 'Check the cable and port.'}`);
     }

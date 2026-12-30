@@ -90,7 +90,7 @@ describe('protected areas', () => {
     expect((await call('', 'overview')).status).toBe(401);
   });
   it('checks every area on schedule', async () => {
-    for (const [pa, id] of [['LBPL', 'z6-111'], ['BPNML', 'z6-222']]) await call('admin', `stations/${id}?pa=${pa}`, 'PUT', { auto_sync: 1 });
+    for (const [pa, id] of [['LBPL', 'z6-111'], ['BPNML', 'z6-222']]) await call('admin', `stations/${id}?pa=${pa}`, 'PUT', { auto_sync: 1, auto_check: 1 });
     const jobs: Promise<unknown>[] = [];
     await (worker.scheduled as any)({}, env, { waitUntil: (p: Promise<unknown>) => jobs.push(p) });
     await Promise.all(jobs);
@@ -290,8 +290,8 @@ describe('protected areas', () => {
     } finally { globalThis.fetch = real; }
   });
   it('checks a few stations per run, the longest waiting first', async () => {
-    const now = Math.floor(Date.now() / 1000) + 86400, seen = async () => (await Promise.all(['LBPL', 'TPPL', 'BPNML'].map((c) => ((env as any)[`PA_${c}`] as D1Database).prepare('SELECT id, last_sync_at t FROM stations WHERE auto_sync=1').all<any>()))).flatMap((x) => x.results);
-    for (let i = 0; i < 4; i++) await call('admin', 'stations?pa=TPPL', 'POST', { id: `z6-70${i}`, name: `T${i}`, auto_sync: 1 });
+    const now = Math.floor(Date.now() / 1000) + 86400, seen = async () => (await Promise.all(['LBPL', 'TPPL', 'BPNML'].map((c) => ((env as any)[`PA_${c}`] as D1Database).prepare('SELECT id, last_check_at t FROM stations WHERE auto_check=1').all<any>()))).flatMap((x) => x.results);
+    for (let i = 0; i < 4; i++) await call('admin', 'stations?pa=TPPL', 'POST', { id: `z6-70${i}`, name: `T${i}`, auto_sync: 1, sync_every: 15, auto_check: 1 });
     await runAll(env, now); expect((await seen()).filter((x) => x.t === now).length).toBe(3);
     await runAll(env, now + 300); const s = await seen(); expect(s.filter((x) => x.t === now + 300).length).toBe(s.length - 3);
     await runAll(env, now + 600); expect((await seen()).filter((x) => x.t === now + 600).length).toBe(3);
@@ -312,17 +312,44 @@ describe('protected areas', () => {
     expect((await call('lbpl', 'stations/z6-555/week?from=2024-03-04')).body).toEqual([]);
   });
   it('sends no false alarm while old readings arrive, and names a refused key', async () => {
-    const now = Math.floor(Date.now() / 1000), area = inPa(env, 'SPL')!, id = 'z6-888', v = (ts: number, batt: number) => ({ timestamp: ts, sensor_name: 'ZL6', measurement: 'Battery Percent', unit: '%', value: batt, error_code: 0, reading_id: ts });
-    await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Late', auto_sync: 1 }); await call('admin', 'zentra?pa=SPL', 'PUT', { key: 'zentra-key-of-spl-12345' });
+    const now = Math.floor(Date.now() / 60000) * 60, area = inPa(env, 'SPL')!, id = 'z6-888', v = (ts: number, batt: number) => ({ timestamp: ts, sensor_name: 'ZL6', measurement: 'Battery Percent', unit: '%', value: batt, error_code: 0, reading_id: ts });
+    await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Late' }); await call('admin', 'zentra?pa=SPL', 'PUT', { key: 'zentra-key-of-spl-12345' });
     const open = async () => (await call('admin', 'overview')).body.alerts.filter((a: any) => a.station_id === id).map((a: any) => [a.rule, a.severity, a.title]);
     const real = globalThis.fetch, answer = (status: number, body: unknown) => { globalThis.fetch = (async () => new Response(JSON.stringify(body), { status })) as any; };
     try {
-      answer(200, { values: [v(now - 40 * 86400, 90)] }); await runNow(area, now, id); expect(await open()).toEqual([]);
+      // The sync gets old readings, the check asks for the last 3 hours.
+      globalThis.fetch = (async (u: string) => { const q = new URL(u).searchParams; return new Response(JSON.stringify({ values: [v(+q.get('end_timestamp')! - +q.get('start_timestamp')! === 10800 ? now - 900 : now - 40 * 86400, 90)] })); }) as any;
+      await runNow(area, now, id); expect(await open()).toEqual([]);
+      expect((await call('admin', 'overview')).body.stations.find((s: any) => s.id === id)).toMatchObject({ behind: 1, live: JSON.stringify({ ts: now - 900, batt: 90, signal: null }) });
       answer(200, { values: [v(now - 600, 15)] }); await runNow(area, now, id); expect(await open()).toEqual([['battery', 'critical', 'Low battery']]);
       answer(200, { values: [v(now - 60, 90)] }); await runNow(area, now, id); expect(await open()).toEqual([]);
       answer(401, {}); await runNow(area, now + 600, id); expect(await open()).toEqual([]);
       await runNow(area, now + 7200, id); expect(await open()).toEqual([['offline', 'warning', 'No connection to ZENTRA']]);
       answer(200, { values: [] }); await runNow(area, now + 7200, id); expect(await open()).toEqual([['offline', 'warning', 'Station offline']]);
+    } finally { globalThis.fetch = real; }
+  });
+  it('checks the state without saving readings, and syncs on its own schedule', async () => {
+    const now = Math.floor(Date.now() / 1000 / 900) * 900, area = inPa(env, 'SPL')!, id = 'z6-999', st = async () => (await call('admin', 'overview')).body.stations.find((s: any) => s.id === id);
+    await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Two', auto_check: 1, check_every: 5, sync_every: 60, instruments: ['TEROS 12 Soil Sensor'] });
+    for (const b of [{ check_every: 1 }, { sync_every: 5 }]) expect((await call('admin', `stations/${id}?pa=SPL`, 'PUT', b)).status).toBe(400);
+    expect((await call('lbpl', 'stations/z6-111', 'PUT', { auto_check: 0 })).status).toBe(403);
+    const real = globalThis.fetch, asked: string[] = [], M: [string, string, number | null][] = [['Battery', 'Battery Percent', 97], ['ZL6', 'Signal Strength', 80], ['TEROS 12', 'Water Content', null]];
+    globalThis.fetch = (async (u: string) => { asked.push(new URL(u).searchParams.has('since_reading_id') ? 'on' : 'window'); return new Response(JSON.stringify({ values: Array.from({ length: 12 }, (_, i) => M.map(([sensor_name, measurement, value]) => ({ timestamp: now - (11 - i) * 900, sensor_name, measurement, unit: '%', value, error_code: 0, reading_id: i + 1 }))).flat() })); }) as any;
+    const count = async () => (await area.DB.prepare('SELECT COUNT(*) n FROM readings WHERE station_id=?').bind(id).first<{ n: number }>())!.n;
+    try {
+      await runNow(area, now, id, { check: true, sync: false });
+      expect(await count()).toBe(0); expect(JSON.parse((await st()).live)).toEqual({ ts: now, batt: 97, signal: 80 });
+      expect((await call('admin', 'overview')).body.alerts.filter((a: any) => a.station_id === id).map((a: any) => a.rule)).toEqual(['missing_teros']);
+      expect((await st()).last_sync_at).toBeNull();
+      await runNow(area, now, id, { check: false, sync: true }); expect(await count()).toBe(12); expect((await st()).last_check_at).toBe(now);
+      asked.length = 0; await runNow(area, now + 60, id); expect(asked).toEqual(['on']); // one question serves both
+      // Only this station: the others rest.
+      for (const c of ['LBPL', 'TPPL', 'BPNML', 'SPL']) await ((env as any)[`PA_${c}`] as D1Database).prepare('UPDATE stations SET auto_check=0, auto_sync=0 WHERE id<>?').bind(id).run();
+      await call('admin', `stations/${id}?pa=SPL`, 'PUT', { auto_sync: 1 });
+      const at = async () => { const s = await st(); return [s.last_check_at - now, s.last_sync_at - now]; };
+      await runAll(env, now + 360); expect(await at()).toEqual([360, 60]);
+      await runAll(env, now + 3660); expect(await at()).toEqual([3660, 3660]);
+      await runAll(env, now + 3700); expect(await at()).toEqual([3660, 3660]);
     } finally { globalThis.fetch = real; }
   });
 });

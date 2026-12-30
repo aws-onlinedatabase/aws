@@ -1,4 +1,4 @@
-import { check, level, state } from '../src/web/station.ts';
+import { check, latest, level, state } from '../src/web/station.ts';
 import { MEASURES, classOf, normalPressure, basisRows, rangeRows } from '../src/shared/ranges.ts';
 import { can, cleanRoles, PERMS, ROLE_DEFAULTS } from '../src/shared/roles.ts';
 import { describe, expect, it } from 'vitest';
@@ -124,10 +124,12 @@ describe('account types', () => {
     expect(MEASURES.every((m) => m.by && m.source)).toBe(true);
   });
   it('state of the station in words', () => {
-    const s = (o: object) => ({ limits: '{}', auto_sync: 1, ts: Date.now() / 1000 - 600, signal: 84, batt: 100, ...o });
+    const s = (o: object) => ({ limits: '{}', auto_check: 1, ts: Date.now() / 1000 - 600, signal: 84, batt: 100, ...o });
     expect([84, 50, 49, 29, null].map((signal) => level(s({ signal }), 'signal').word)).toEqual(['Good', 'Good', 'Weak', 'Very weak', 'No data']);
     expect(level(s({ batt: 60, limits: '{"battWarn":70}' }), 'batt')).toEqual({ word: 'Low', tone: 'warn' });
-    expect([state(s({})), state(s({ ts: Date.now() / 1000 - 6000 })), state(s({ ts: Date.now() / 1000 - 6000, limits: '{"offlineMin":120}' })), state(s({ auto_sync: 0 }))]).toEqual(['online', 'offline', 'online', 'manual']);
+    expect([state(s({})), state(s({ ts: Date.now() / 1000 - 6000 })), state(s({ ts: Date.now() / 1000 - 6000, limits: '{"offlineMin":120}' })), state(s({ auto_check: 0 }))]).toEqual(['online', 'offline', 'online', 'manual']);
+    const live = JSON.stringify({ ts: Date.now() / 1000 - 60, batt: 40, signal: 70 });
+    expect([state(s({ ts: 5, live })), latest(s({ ts: 5, live })).batt, latest(s({ live: '{"ts":5,"batt":1}' })).batt]).toEqual(['online', 40, 100]);
     const p = [{ rule: 'missing_teros', severity: 'warning', title: 'TEROS 12: no readings', detail: '' }];
     expect(['ATMOS 41 G2 All-in-one Weather Station', 'ECRN-100 Rain Gauge', 'TEROS 12 Soil Sensor'].map((n) => check(n, p).problem?.rule)).toEqual([undefined, undefined, 'missing_teros']);
   });

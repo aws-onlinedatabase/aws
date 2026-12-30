@@ -2,13 +2,13 @@ import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { ago, api, longDay, manila, mayEdit, openSettings, today, useApi, addDays, type Row } from './api.ts';
 import { Chart, weatherOption, type Slot } from './charts.tsx';
 import { Icon, type IconName } from './icons.tsx';
-import { check, dayOf, level, state, STATE, type Tone, type Problem } from './station.ts';
+import { check, dayOf, latest, level, state, STATE, type Tone, type Problem } from './station.ts';
 import { Err } from './ui.tsx';
 import { Count } from './motion.tsx';
 import { modelOf } from '../shared/instruments.ts';
 import { compass, heatBand, heatIndex, rhBand, vwcBand, windBand } from '../shared/classify.ts';
 import type { Gauge } from '../shared/analysis.ts';
-import { PARAMS, type Key } from '../shared/params.ts';
+import { CHECK_EVERY, PARAMS, SYNC_EVERY, type Key } from '../shared/params.ts';
 
 const NO_ROWS: Row[] = [];
 const StationMap = lazy(() => import('./map.tsx'));
@@ -39,13 +39,15 @@ function Instruments({ s, problems }: { s: Row; problems: Problem[] }) {
 /** The state of the logger and its instruments, as ZENTRA Cloud shows it, so its website is not needed. */
 function Status({ s, problems, inst }: { s: Row; problems: Problem[]; inst: Row[] }) {
   const st = state(s), Item = ({ l, v, n, tone }: { l: string; v: string; n: string; tone: Tone }) => <div><span className="soft">{l}</span><b className={`st ${tone}`}>{v}</b><span className="soft">{n}</span></div>;
-  if (!s.auto_sync) return <section className="status off"><div><b className="st off">Not live yet</b><span className="soft">Automatic checks and alerts start when this station is connected to ZENTRA.{mayEdit('zentra') ? '' : ' Ask your administrator to connect it.'}</span></div>{mayEdit('zentra') && <button onClick={() => openSettings('zentra')}>Connect ZENTRA</button>}</section>;
-  const bad = problems.some((p) => p.severity === 'critical'), live = st === 'online', sig = level(s, 'signal'), batt = level(s, 'batt'), old = live ? '' : ', last known';
+  if (!s.auto_check) return <section className="status off"><div><b className="st off">Status check is off</b><span className="soft">Alerts for battery, signal and instruments start when it is on.{mayEdit('zentra') ? '' : ' Ask your administrator to switch it on.'}</span></div>{mayEdit('zentra') && <button onClick={() => openSettings('zentra')}>Set up ZENTRA</button>}</section>;
+  const now = latest(s), every = (list: readonly (readonly [number, string])[], n: number) => list.find(([x]) => x === n)?.[1] ?? '';
+  const bad = problems.some((p) => p.severity === 'critical'), live = st === 'online', sig = level(now, 'signal'), batt = level(now, 'batt'), old = live ? '' : ', last known';
   return <section className="status" aria-label="Station status"><div className="sline">
-      <Item l="Logger" v={live ? 'Online' : st === 'none' ? 'Waiting for data' : 'Offline'} n={s.ts ? `Last data ${ago(s.ts)}` : 'No data yet'} tone={live ? 'ok' : st === 'none' ? 'off' : 'bad'} />
+      <Item l="Logger" v={live ? 'Online' : st === 'none' ? 'Waiting for data' : 'Offline'} n={now.ts ? `Last data ${ago(now.ts)}` : 'No data yet'} tone={live ? 'ok' : st === 'none' ? 'off' : 'bad'} />
       <Item l="Condition" v={bad ? 'Critical' : problems.length ? 'Needs attention' : live ? 'Normal' : 'Unknown'} n={problems.length ? `${problems.length} open ${problems.length === 1 ? 'problem' : 'problems'}` : live ? 'No open problems' : 'Waiting for new data'} tone={bad ? 'bad' : problems.length ? 'warn' : live ? 'ok' : 'off'} />
-      <Item l="Battery" v={s.batt == null ? '–' : `${num(s.batt, 'batt')}%`} n={batt.word + old} tone={live ? batt.tone : 'off'} /><Item l="Signal" v={s.signal == null ? '–' : `${num(s.signal, 'signal')}%`} n={sig.word + old} tone={live ? sig.tone : 'off'} />
-      <Item l="Last check" v={s.last_sync_at ? ago(s.last_sync_at) : 'Not yet'} n={s.last_sync_error ? 'Failed, tries again' : 'Every 5 minutes'} tone={s.last_sync_error ? 'warn' : s.last_sync_at ? 'ok' : 'off'} /></div>
+      <Item l="Battery" v={now.batt == null ? '–' : `${num(now.batt, 'batt')}%`} n={batt.word + old} tone={live ? batt.tone : 'off'} /><Item l="Signal" v={now.signal == null ? '–' : `${num(now.signal, 'signal')}%`} n={sig.word + old} tone={live ? sig.tone : 'off'} />
+      <Item l="Status check" v={s.last_check_at ? ago(s.last_check_at) : 'Not yet'} n={s.last_check_error ? 'Failed, tries again' : every(CHECK_EVERY, s.check_every)} tone={s.last_check_error ? 'warn' : s.last_check_at ? 'ok' : 'off'} />
+      <Item l="Data sync" v={!s.auto_sync ? 'Off' : s.last_sync_at ? ago(s.last_sync_at) : 'Not yet'} n={!s.auto_sync ? 'New readings are not saved' : s.last_sync_error ? 'Failed, tries again' : s.behind ? 'Getting older readings' : every(SYNC_EVERY, s.sync_every)} tone={!s.auto_sync || !s.last_sync_at ? 'off' : s.last_sync_error ? 'warn' : 'ok'} /></div>
     <ul>{inst.filter((x) => check(x.name, []).kind !== 'zl6').map((x) => { const { problem: p } = check(x.name, problems); return <li key={x.id}><b className={`st ${p ? (p.severity === 'critical' ? 'bad' : 'warn') : live ? 'ok' : 'off'}`}>{x.name}</b><span className="soft">{p ? p.title : live ? 'No problem found' : 'No new data'}</span></li>; })}</ul></section>;
 }
 
@@ -70,7 +72,7 @@ export function Overview({ s, problems, gauge, reload, all, choose }: { s: Row; 
   const make = useCallback((t: any) => weatherOption(v?.slots ?? [], t, (i) => /^(12|6) /.test(v!.slots[i].label)), [v]);
   const hr = s.ts ? new Date((s.ts + 28800) * 1000).getUTCHours() : 12, night = hr < 6 || hr >= 18, wet = !!v?.hour, on = day === today() ? 'today' : `on ${day ? longDay(day).replace(/, \d+$/, '') : ''}`;
   const hi = s.temp != null && s.rh != null ? heatIndex(s.temp, s.rh) : null, sunBad = problems.some((p) => p.rule === 'solar'), quarter = Math.floor(+day.slice(5, 7) / 3.01) + 1;
-  return <><div className="head"><div><h1>{s.protected_area || s.name}</h1><p className="soft">{STATE[st]}{s.ts ? `. Last reading ${manila(s.ts, { dateStyle: 'long', timeStyle: 'short' })}${st === 'manual' ? '' : ` (${ago(s.ts)})`}` : ''}</p></div>
+  return <><div className="head"><div><h1>{s.protected_area || s.name}</h1><p className="soft">{STATE[st]}{s.ts ? `. Last saved reading ${manila(s.ts, { dateStyle: 'long', timeStyle: 'short' })}${st === 'manual' ? '' : ` (${ago(s.ts)})`}` : ''}</p></div>
       {s.ts ? <a className="btn primary" href="#/report">Open {['1st', '2nd', '3rd', '4th'][quarter - 1]} quarter report<Icon n="arrow" s={18} /></a> : null}</div>
     <Err e={error} />{s.last_sync_error && <p className="err">Sync: {s.last_sync_error}</p>}
     <Status s={s} problems={problems} inst={inst.data ?? NO_ROWS} />

@@ -18,7 +18,7 @@ export function checkKey(v: unknown) {
 }
 export const saveKey = async (env: PaEnv, k: string) => env.DB.prepare("INSERT INTO area_settings VALUES ('zentra_key',?) ON CONFLICT (key) DO UPDATE SET value=excluded.value").bind(await seal(env, `${env.pa}:zentra`, k));
 /** /api/zentra : the connection of one protected area. The key itself is never sent back. */
-export async function zentraRoute(req: Request, env: PaEnv, action: string | undefined, sync: (id: string) => Promise<void>): Promise<unknown> {
+export async function zentraRoute(req: Request, env: PaEnv, action: string | undefined, run: (id: string, job: { check: boolean; sync: boolean }) => Promise<void>): Promise<unknown> {
   const m = req.method;
   if (m === 'GET') { const s = await saved(env); return { key: s ? 'own' : env.ZENTRA_API_KEY ? 'shared' : null, hint: s ? hintOf(s) : null }; }
   if (m === 'DELETE') { await env.DB.prepare("DELETE FROM area_settings WHERE key='zentra_key'").run(); return { ok: true }; }
@@ -29,7 +29,7 @@ export async function zentraRoute(req: Request, env: PaEnv, action: string | und
   const key = await zentraKey(env);
   if (!key) throw new Bad('Save the ZENTRA API key first.');
   try {
-    if (action === 'sync') { await sync(id); const s = await env.DB.prepare('SELECT last_sync_error e FROM stations WHERE id=?').bind(id).first<{ e: string | null }>(); if (s?.e) throw new Bad(s.e); return { ok: true }; }
+    if (action === 'sync' || action === 'check') { await run(id, { check: action === 'check', sync: action === 'sync' }); const s = await env.DB.prepare(`SELECT last_${action}_error e FROM stations WHERE id=?`).bind(id).first<{ e: string | null }>(); if (s?.e) throw new Bad(s.e); return { ok: true }; }
     if (action !== 'test') return undefined;
     const now = Math.floor(Date.now() / 1000), page = await fetchPage(base(env), key, id, { start: now - 86400, end: now }), { rows, unknown } = toRows(page);
     return { sensors: [...new Set([...(page.values ?? []), ...(page.sensor_errors ?? [])].map((v) => v.sensor_name).filter(Boolean))], readings: rows.length, last: rows.at(-1)?.[0] ?? null, unknown };

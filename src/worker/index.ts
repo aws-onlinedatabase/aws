@@ -7,11 +7,11 @@ import { usageRoute, usageTick, usageWarn } from './usage.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
 import { addInstruments, daily, dayStart, readingPage, saveRows, week } from './db.ts';
-import { KEYS, TZ_SECONDS } from '../shared/params.ts';
+import { CHECK_EVERY, KEYS, SYNC_EVERY, TZ_SECONDS } from '../shared/params.ts';
 import { notifyTeam, runAll, runNow, send, type Station } from './monitor.ts';
 
 const TABLES: Record<string, string[]> = {
-  stations: ['id', 'name', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync'],
+  stations: ['id', 'name', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync', 'sync_every', 'auto_check', 'check_every'],
   instruments: ['station_id', 'name', 'purpose', 'location', 'installed_on', 'status'],
   events: ['station_id', 'kind', 'name', 'description', 'date_from', 'date_to', 'location', 'affected', 'cost', 'organizer', 'status'],
   data_requests: ['station_id', 'date', 'requester', 'data', 'purpose'],
@@ -51,7 +51,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
   if (a === 'backup') return backupRoute(req, area, q, by, note);
   if (a === 'zentra') {
     note.action = m === 'PUT' ? 'zentra_key' : m === 'DELETE' ? 'zentra_key_delete' : undefined;
-    return zentraRoute(req, area, id, async (st) => { await runNow(area, Math.floor(Date.now() / 1000), st); note.action = 'sync'; note.record = st; });
+    return zentraRoute(req, area, id, async (st, job) => { await runNow(area, Math.floor(Date.now() / 1000), st, job); note.action = 'sync'; note.record = st; });
   }
   if (a === 'area') {
     if (m === 'GET') return Object.fromEntries((await db.prepare("SELECT key, value FROM area_settings WHERE key IN ('base','boundary')").all<{ key: string; value: string }>()).results.map((r) => [r.key, r.value]));
@@ -140,6 +140,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     if (a === 'stations' && m === 'PUT' && !use.every((c) => allow(me, ...(STATION_FIELDS[c] ?? [])))) throw new Bad('Your account cannot change this part of the station.', 403);
     const val = use.map((c) => (b[c] === '' || b[c] === undefined ? null : b[c]));
     if (!use.length) throw new Bad('Nothing to save.');
+    if (a === 'stations') for (const [k, ok] of [['check_every', CHECK_EVERY], ['sync_every', SYNC_EVERY]] as const) if (k in b && !ok.some(([n]) => n === b[k])) throw new Bad('Choose one of the listed times.');
     if (a !== 'stations' && b.station_id && !(await db.prepare('SELECT 1 FROM stations WHERE id=?').bind(b.station_id).first())) throw new Bad('Unknown station.');
     try {
       if (m === 'POST' && a === 'stations') {

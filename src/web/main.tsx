@@ -21,7 +21,7 @@ function Alerts({ ov, s, problems, reload }: { ov: Ov; s: Row; problems: Problem
   const { data, error, reload: again } = useApi<Row[]>('alerts'), name = (id: string) => ov.stations.find((x) => x.id === id)?.name ?? id;
   return <><Head t="Alerts" sub={s.protected_area || s.name} />
     {ov.usage.map((u) => <p className="note" key={u.what}><Icon n="gauge" /><span>{u.share >= 100 ? `Free limit reached: ${u.what.toLowerCase()}` : `${u.what} are at ${u.share}% of the free daily limit`}. {u.used.toLocaleString()} of {u.of.toLocaleString()} today. The count restarts at 8:00 AM. <a href="#/alerts" onClick={() => openSettings('usage')}>Open Usage</a></span></p>)}
-    {!s.auto_sync && <p className="note"><Icon n="bell" />Automatic checks are off. Problems below come from the imported data only. To check every 5 minutes, add the ZENTRA API key and switch on automatic sync in Settings.</p>}
+    {!s.auto_check && <p className="note"><Icon n="bell" />The status check is off. Problems below come from the saved readings only. To get alerts, add the ZENTRA API key and switch on the status check in Settings.</p>}
     <section className="narrow"><h2>Open now</h2><Problems s={s} problems={problems} reload={() => { reload(); again(); }} /></section>
     <section><h2 className="gap">History</h2><Err e={error} />{data?.length ? <Tbl head={['Status', 'Station', 'Problem', 'Opened', 'Resolved']} rows={data.map((a) => [a.resolved_at ? 'Resolved' : <Sev s={a.severity} />, name(a.station_id), <><b>{a.title}</b><br /><span className="soft">{a.detail}</span></>, manila(a.opened_at), a.resolved_at ? manila(a.resolved_at) : '–'])} /> : data && <p className="soft">No alerts recorded.</p>}</section></>;
 }

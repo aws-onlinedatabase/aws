@@ -1,12 +1,12 @@
 import { dataFaults, DEFAULT_LIMITS, evaluate, type Finding, type Reading } from '../shared/rules.ts';
-import { TZ_SECONDS } from '../shared/params.ts';
+import { KEYS, TZ_SECONDS } from '../shared/params.ts';
 import { inPa, usedCodes, type Env, type PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
 import { daily, saveRows } from './db.ts';
 import { zentraKey } from './zentra-settings.ts';
 import { fetchPage, nextCursor, toRows, type Page } from './zentra.ts';
 
-export interface Station { id: string; name: string; limits: string; auto_sync: number; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
+export interface Station { id: string; name: string; limits: string; auto_sync: number; sync_every: number; behind: number; auto_check: number; check_every: number; last_check_at: number | null; live: string | null; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
 interface Contact { station_id: string | null; channel: string; address: string; critical_only: number }
 
 export async function send(env: Env, c: Pick<Contact, 'channel' | 'address'>, subject: string, text: string): Promise<void> {
@@ -21,29 +21,33 @@ export async function send(env: Env, c: Pick<Contact, 'channel' | 'address'>, su
   if (!res.ok) throw new Error(`${c.channel} answered HTTP ${res.status}`);
 }
 
-/** Returns the sensor faults that ZENTRA itself reports, or 'behind' while older readings are still arriving. */
-export async function syncStation(env: PaEnv, s: Station, now: number): Promise<Finding[] | 'behind'> {
+const read = (env: PaEnv, s: Station, f: Parameters<typeof fetchPage>[3]) => {
   if (!env.ZENTRA_API_KEY) throw new Error('No ZENTRA API key is saved for this protected area');
-  const get = (f: Parameters<typeof fetchPage>[3]) => fetchPage(env.ZENTRA_BASE_URL || 'https://api.zentracloud.io/v5', env.ZENTRA_API_KEY!, s.id, f);
+  return fetchPage(env.ZENTRA_BASE_URL || 'https://api.zentracloud.io/v5', env.ZENTRA_API_KEY, s.id, f);
+};
+/** The sensor faults that ZENTRA itself reports. */
+const faultsOf = (page: Page): Finding[] => (page.sensor_errors ?? []).map((e) => ({
+  rule: `zentra_${e.port_num ?? 'x'}_${e.error_code}`, severity: e.error_code === 100 ? 'critical' : 'warning',
+  title: `${e.sensor_name ?? 'Sensor'}${e.port_num != null ? ` (port ${e.port_num})` : ''} fault`, detail: `ZENTRA Cloud reports: ${page.error_codes?.[e.error_code] ?? `error ${e.error_code}`}`,
+}));
+
+/** Save the new readings. Returns the faults, or 'behind' while older readings are still arriving. */
+export async function syncStation(env: PaEnv, s: Station, now: number): Promise<Finding[] | 'behind'> {
   let page: Page;
-  if (s.next_reading_id) page = await get({ cursor: s.next_reading_id });
+  if (s.next_reading_id) page = await read(env, s, { cursor: s.next_reading_id });
   else {
     // Start where the imported data ends, one day at first; later runs catch up from the cursor.
     const last = await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>();
     const start = last?.t ?? now - 86400;
-    page = await get({ start, end: Math.min(now, start + 86400) });
-    if (!page.values?.length && start + 86400 < now) page = await get({ start, end: now }); // the logger was off that day
+    page = await read(env, s, { start, end: Math.min(now, start + 86400) });
+    if (!page.values?.length && start + 86400 < now) page = await read(env, s, { start, end: now }); // the logger was off that day
   }
   const { rows, unknown } = toRows(page);
   if (page.values?.length && !rows.length) throw new Error(`ZENTRA sent no known measurement (${unknown.slice(0, 3).join(', ')})`);
   await saveRows(env.DB, s.id, rows);
   const next = nextCursor(page);
   if (next !== null) await env.DB.prepare('UPDATE stations SET next_reading_id=? WHERE id=?').bind(String(next), s.id).run();
-  if (rows.length && rows.at(-1)![0]! < now - 7200) return 'behind';
-  return (page.sensor_errors ?? []).map((e) => ({
-    rule: `zentra_${e.port_num ?? 'x'}_${e.error_code}`, severity: e.error_code === 100 ? 'critical' : 'warning',
-    title: `${e.sensor_name ?? 'Sensor'}${e.port_num != null ? ` (port ${e.port_num})` : ''} fault`, detail: `ZENTRA Cloud reports: ${page.error_codes?.[e.error_code] ?? `error ${e.error_code}`}`,
-  }));
+  return rows.length && rows.at(-1)![0]! < now - 7200 ? 'behind' : faultsOf(page);
 }
 
 /** Compare findings with the open alerts. Notify on open, on escalation and on recovery, never on every check. */
@@ -71,7 +75,7 @@ const localDay = (t: number) => new Date((t + TZ_SECONDS) * 1000).toISOString().
 /** Someone pressed "Notify the team": send the current problems of one station to its contacts. */
 export async function notifyTeam(env: PaEnv, s: Station): Promise<{ sent: number; failed: number }> {
   let found = (await env.DB.prepare('SELECT rule, severity, title, detail FROM alerts WHERE station_id=? AND resolved_at IS NULL').bind(s.id).all<Finding>()).results;
-  if (!s.auto_sync) {
+  if (!s.auto_check) {
     const last = await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>();
     if (last?.t) found = dataFaults(await daily(env.DB, s.id, localDay(last.t - 13 * 86400), localDay(last.t)), s.gauge_cleaned_on);
   }
@@ -86,39 +90,61 @@ export async function notifyTeam(env: PaEnv, s: Station): Promise<{ sent: number
   return { sent: to.length - failed.length, failed: failed.length };
 }
 
-export async function checkStation(env: PaEnv, s: Station, now: number, faults: Finding[] | null, err: string | null = null) {
-  const recent = (await env.DB.prepare('SELECT * FROM readings WHERE station_id=? AND ts>? ORDER BY ts').bind(s.id, now - 86400).all<Reading>()).results;
-  const last = recent.at(-1)?.ts ?? (await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? null;
+/** Judge the station by the saved readings and by `fresh` ones that were only looked at. */
+export async function checkStation(env: PaEnv, s: Station, now: number, faults: Finding[] | null, fresh: Reading[] = [], err: string | null = null) {
+  const saved = (await env.DB.prepare('SELECT * FROM readings WHERE station_id=? AND ts>? ORDER BY ts').bind(s.id, now - 86400).all<Reading>()).results;
+  const recent = [...new Map([...saved, ...fresh].map((r) => [r.ts, r])).values()].sort((a, b) => a.ts - b.ts);
+  const old = s.live ? (JSON.parse(s.live) as { ts: number }) : null;
+  const last = recent.at(-1)?.ts ?? (Math.max((await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? 0, old?.ts ?? 0) || null);
   const d = await daily(env.DB, s.id, localDay(now - 13 * 86400), localDay(now));
-  // When the sync failed, the state of ZENTRA's own fault list is unknown: leave those alerts as they are.
-  const found = evaluate(recent, d, now, { ...DEFAULT_LIMITS, ...JSON.parse(s.limits) }, last, s.subscription_ends, s.gauge_cleaned_on), off = found.find((f) => f.rule === 'offline');
+  const listed = (await env.DB.prepare("SELECT name FROM instruments WHERE station_id=? AND status='Operational'").bind(s.id).all<{ name: string }>()).results.map((x) => x.name).join(' ');
+  const found = evaluate(recent, d, now, { ...DEFAULT_LIMITS, ...JSON.parse(s.limits) }, last, s.subscription_ends, s.gauge_cleaned_on, listed), off = found.find((f) => f.rule === 'offline');
   // Without an answer from ZENTRA the logger itself may be fine.
   if (off && err) { off.title = 'No connection to ZENTRA'; off.detail = `${err}. The last data is older than the limit, and the station cannot be checked until this is solved.`; }
+  const seen = (k: 'batt' | 'signal') => recent.filter((r) => r[k] != null).at(-1)?.[k] ?? null;
+  await env.DB.prepare('UPDATE stations SET last_check_at=?, last_check_error=?, live=COALESCE(?,live) WHERE id=?').bind(now, err, recent.length ? JSON.stringify({ ts: last, batt: seen('batt'), signal: seen('signal') }) : null, s.id).run();
+  // When ZENTRA did not answer, the state of its own fault list is unknown: leave those alerts as they are.
   await applyFindings(env, s, [...(faults ?? []), ...found], now, (rule) => faults === null && rule.startsWith('zentra_'));
 }
 
-/** Runs every 5 minutes. Each station is read on every run, or by turns when there are more than PER_RUN: the free plan allows 50 database calls and little processing time in one run. */
+export interface Jobs { check: boolean; sync: boolean }
+/** What a station needs now. The timer is not exact to the second, so a minute early is on time. */
+const jobs = (s: Station, now: number): Jobs => { const due = (at: number | null, every: number) => (at ?? 0) <= now - every * 60 + 60; return { check: !!s.auto_check && due(s.last_check_at, s.check_every), sync: !!s.auto_sync && due(s.last_sync_at, s.behind ? 5 : s.sync_every) }; };
+
+/** Runs every 5 minutes, for the stations that are due, or by turns when there are more than PER_RUN: the free plan allows 50 database calls and little processing time in one run. */
 const PER_RUN = 3;
 export async function runAll(env: Env, now = Math.floor(Date.now() / 1000)) {
-  const due: { area: PaEnv; s: Station }[] = [];
+  const due: { area: PaEnv; s: Station; job: Jobs }[] = [];
   await Promise.all((await usedCodes(env)).map(async (code) => {
     const area = inPa(env, code)!;
     // One protected area with a problem must not stop the checks of the others.
-    try { for (const s of (await area.DB.prepare('SELECT * FROM stations WHERE auto_sync=1 AND COALESCE(last_sync_at,0)<=?').bind(now - 240).all<Station>()).results) due.push({ area, s }); } catch (e) { console.error('area', code, String(e)); }
+    try { for (const s of (await area.DB.prepare('SELECT * FROM stations WHERE auto_check=1 OR auto_sync=1').all<Station>()).results) { const job = jobs(s, now); if (job.check || job.sync) due.push({ area, s, job }); } } catch (e) { console.error('area', code, String(e)); }
   }));
-  due.sort((a, b) => (a.s.last_sync_at ?? 0) - (b.s.last_sync_at ?? 0));
-  for (const { area, s } of due.slice(0, PER_RUN)) await runStation(area, s, now).catch((e) => console.error('station', s.id, String(e)));
+  const touched = (s: Station) => Math.max(s.last_check_at ?? 0, s.last_sync_at ?? 0);
+  due.sort((a, b) => touched(a.s) - touched(b.s));
+  for (const { area, s, job } of due.slice(0, PER_RUN)) await runStation(area, s, now, job).catch((e) => console.error('station', s.id, String(e)));
 }
-async function runStation(area: PaEnv, s: Station, now: number) {
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+async function runStation(area: PaEnv, s: Station, now: number, job: Jobs) {
   const env = { ...area, ZENTRA_API_KEY: await zentraKey(area).catch((e) => { console.error('key', area.pa, String(e)); return undefined; }) };
-  let err: string | null = null, faults: Finding[] | 'behind' | null = null;
-  try { faults = await syncStation(env, s, now); } catch (e) { err = e instanceof Error ? e.message : String(e); console.error('sync', s.id, err); }
-  await env.DB.prepare('UPDATE stations SET last_sync_at=?, last_sync_error=? WHERE id=?').bind(now, err, s.id).run();
-  // Old readings are not the state of today: wait until the station has caught up.
-  if (faults !== 'behind') await checkStation(env, s, now, faults, err);
+  let faults: Finding[] | null = null;
+  if (job.sync) {
+    let err: string | null = null, behind = s.behind;
+    try { const r = await syncStation(env, s, now); behind = r === 'behind' ? 1 : 0; if (r !== 'behind') faults = r; } catch (e) { err = message(e); console.error('sync', s.id, err); }
+    await env.DB.prepare('UPDATE stations SET last_sync_at=?, last_sync_error=?, behind=? WHERE id=?').bind(now, err, behind, s.id).run();
+  }
+  if (!job.check) return;
+  if (faults) return checkStation(env, s, now, faults); // the sync has just read everything
+  let fresh: Reading[] = [], err: string | null = null;
+  try {
+    const page = await read(env, s, { start: now - 10800, end: now });
+    fresh = toRows(page).rows.map((r) => Object.fromEntries([['ts', r[0]], ...KEYS.map((k, i) => [k, r[i + 1]])]) as unknown as Reading);
+    faults = faultsOf(page);
+  } catch (e) { err = message(e); console.error('check', s.id, err); }
+  await checkStation(env, s, now, faults, fresh, err);
 }
-/** Read new data and check it now, for the station asked for in Settings. */
-export async function runNow(area: PaEnv, now: number, id: string) {
+/** Do it now, for the station asked for in Settings. */
+export async function runNow(area: PaEnv, now: number, id: string, job: Jobs = { check: true, sync: true }) {
   const s = await area.DB.prepare('SELECT * FROM stations WHERE id=?').bind(id).first<Station>();
-  if (s) await runStation(area, s, now);
+  if (s) await runStation(area, s, now, job);
 }
