@@ -1,5 +1,7 @@
 /** The colour and theme each person chose in Settings, kept on this device only. */
 export const ACCENTS: [name: string, hex: string][] = [['Logo', ''], ['Blue', '#2563eb'], ['Teal', '#048294'], ['Green', '#1d6b43'], ['Purple', '#6d4bd8'], ['Pink', '#d0427f'], ['Red', '#d23b3b'], ['Orange', '#e0701a'], ['Slate', '#475569']];
+/** Opened from the home screen, as an app. */
+export const installed = () => matchMedia('(display-mode: standalone)').matches || !!(navigator as { standalone?: boolean }).standalone;
 export type Mode = 'light' | 'dark' | 'system';
 const VARS = ['--blue', '--deep', '--tint', '--tint-ink', '--tint2', '--tint-line', '--quiet', '--hover'], device = matchMedia('(prefers-color-scheme: dark)');
 type Rgb = [number, number, number];

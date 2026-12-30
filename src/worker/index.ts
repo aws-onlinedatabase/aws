@@ -5,6 +5,7 @@ import { adminRoute, backupRoute, binRoute, emptyBins, nameOf, toBin } from './a
 import { log, logError, logRoute, pruneLogs, type Note } from './audit.ts';
 import { usageRoute, usageTick, usageWarn } from './usage.ts';
 import { pushRoute } from './push.ts';
+import { videoEdit, videoFile } from './video.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
 import { addInstruments, daily, dayStart, readingPage, saveRows, week } from './db.ts';
@@ -26,6 +27,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
   if (!can(me, m, a, sub)) throw new Bad('Your account cannot do this. Ask an administrator to allow it in Role Manager.', 403);
   if (a === 'users') return users(req, env, me, id, note);
   if (['site', 'roles', 'storage', 'area-name', 'zentra-add'].includes(a)) return adminRoute(req, env, a, id, note);
+  if (a === 'video') return videoEdit(req, env, id, note);
   if (a === 'push') return pushRoute(req, env, me, id);
   if (a === 'usage') return usageRoute(req, env, q, note);
   if (a === 'activity') return logRoute(req, env, q, note);
@@ -163,6 +165,7 @@ export default {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     try {
+      if (url.pathname.startsWith('/api/video/') && ['GET', 'HEAD'].includes(req.method)) return await videoFile(req, env, url.pathname.slice(11));
       // Browsers cannot send this content type cross-site without a preflight, which is never allowed here.
       if (!['GET', 'DELETE'].includes(req.method) && !req.headers.get('Content-Type')?.startsWith('application/json')) throw new Bad('Send JSON.');
       if (url.pathname.startsWith('/api/auth/')) return await authRoute(req, env, url.pathname.slice(10));

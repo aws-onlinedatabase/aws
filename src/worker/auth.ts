@@ -1,3 +1,4 @@
+import { videos } from './video.ts';
 import type { Env } from './env.ts';
 import { Bad } from './errors.ts';
 import { site } from './admin.ts';
@@ -52,7 +53,11 @@ async function limited<T>(req: Request, env: Env, name: string, check: () => Pro
 /** /api/auth/... : the only routes that work before signing in. */
 export async function authRoute(req: Request, env: Env, action: string): Promise<Response> {
   const user = await currentUser(req, env);
-  if (action === 'state' && req.method === 'GET') return Response.json({ setup_needed: !user && !(await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first()), user: user && shown(user), site: await site(env) }, { headers: { 'Cache-Control': 'no-store' } });
+  if (action === 'state' && req.method === 'GET') return Response.json({
+    setup_needed: !user && !(await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first()), user: user && shown(user), site: await site(env), videos: await videos(env),
+    // The landing page lists the protected areas by name, and nothing else about them.
+    areas: user ? [] : (await env.DB.prepare('SELECT name FROM protected_areas ORDER BY name').all<{ name: string }>()).results.map((r) => r.name),
+  }, { headers: { 'Cache-Control': 'no-store' } });
   if (req.method !== 'POST') throw new Bad('Not found', 404);
   const b = await req.json<Record<string, unknown>>();
   if (action === 'setup') {

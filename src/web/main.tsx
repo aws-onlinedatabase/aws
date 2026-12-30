@@ -1,17 +1,18 @@
-import { StrictMode, useEffect, useState, useRef } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import './style.css';
-import './look.ts';
+import { installed } from './look.ts';
 import { Database, dbPages } from './database.tsx';
 import { initials, Settings, type Area } from './settings.tsx';
 import { ForcedPassword, Login } from './login.tsx';
+const Landing = lazy(() => import('./landing.tsx'));
 import { Analysis } from './analysis.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Overview, Problems } from './overview.tsx';
 import { useProblems, type Problem } from './station.ts';
 import { ROLE_NAME } from '../shared/roles.ts';
-import { api, manila, may, mayEdit, openSettings, session, useApi, type Me, type Row, type Site } from './api.ts';
+import { api, manila, may, mayEdit, openSettings, session, useApi, type Me, type Row, type Site, type Videos } from './api.ts';
 import { AskPush, claimDevice, releaseDevice } from './push.tsx';
 import { ReportPage } from './report-page.tsx';
 import { Err, Head, Tbl } from './ui.tsx';
@@ -86,15 +87,20 @@ function App({ me, out }: { me: Me; out: () => void }) {
     {set !== null && ov && <Settings start={set} close={() => { setSet(null); reload(); }} c={{ areas: ov.areas, area: pa, stations: here?.stations ?? NONE, all: ov.stations, spare: ov.spare, configured: ov.configured, reload, choose, setSite: (x) => { applySite(x); redraw((n) => n + 1); } }} />}</div>;
 }
 const applySite = (x: Site) => { session.site = x; document.title = x.subtitle ? `${x.name} · ${x.subtitle}` : x.name; };
+/** The landing page has the bare address. The installed app, a link to a page inside, and signing out go to the sign-in page. */
+const atDoor = () => installed() || !['', '#', '#/'].includes(location.hash);
 function Root() {
-  const [st, setSt] = useState<{ setup_needed: boolean; user: Me | null } | null>(null), [err, setErr] = useState<string | null>(null);
-  const enter = (user: Me | null) => { session.me = user; setErr(null); setSt({ setup_needed: false, user }); };
+  const [door, setDoor] = useState(atDoor);
+  useEffect(() => { const f = () => { setDoor(atDoor()); if (!session.me) scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const [st, setSt] = useState<{ setup_needed: boolean; user: Me | null; areas?: string[]; videos?: Videos } | null>(null), [err, setErr] = useState<string | null>(null);
+  const enter = (user: Me | null) => { if (!user || location.hash === '#/login') { history.replaceState(null, '', user ? '#/' : '#/login'); setDoor(!user); } session.me = user; setErr(null); setSt((s) => ({ ...s, setup_needed: false, user })); };
   useEffect(() => {
-    api('auth/state').then((s) => { applySite(s.site); session.me = s.user; setSt(s); }, (e) => setErr(e.message));
+    api('auth/state').then((s) => { applySite(s.site); session.videos = s.videos; session.me = s.user; setSt(s); }, (e) => setErr(e.message));
     const f = () => enter(null); addEventListener('signed-out', f); return () => removeEventListener('signed-out', f);
   }, []);
   const out = () => releaseDevice().catch(() => {}).then(() => api('auth/logout', 'POST', {}).then(() => enter(null), (e) => alert(`Not signed out: ${e.message}`)));
   if (!st) return <main><Err e={err} />{!err && <p>Loading…</p>}</main>;
+  if (!st.user && !st.setup_needed && !door) return <Suspense><Landing areas={st.areas ?? []} videos={session.videos} /></Suspense>;
   if (!st.user) return <Login setup={st.setup_needed} done={enter} />;
   return st.user.must_change ? <ForcedPassword done={enter} out={out} /> : <App key={st.user.id} me={st.user} out={out} />;
 }

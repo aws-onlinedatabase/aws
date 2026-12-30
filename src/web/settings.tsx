@@ -11,6 +11,7 @@ import { DEFAULT_LIMITS } from '../shared/rules.ts';
 import { InstallApp, Notifications } from './push.tsx';
 import { Import } from './database.tsx';
 import { CHECK_EVERY, SYNC_EVERY } from '../shared/params.ts';
+import { MAX_VIDEO, PART, partsOf, type Kind, type Videos } from '../shared/video.ts';
 import { ACCENTS, accent, mode, setLook, type Mode } from './look.ts';
 const StationMap = lazy(() => import('./map.tsx'));
 export interface Area { code: string; name: string; short: string | null; zentra: boolean }
@@ -52,12 +53,36 @@ function Title({ c }: { c: Ctx }) {
     <Err e={err} /><div className="end">{msg && <span role="status">{msg}</span>}<button className="primary" disabled={busy}>Save settings</button></div></form>;
 }
 const Rich = ({ t }: { t: string }) => <div className="rich">{t.split(/\n\s*\n/).filter(Boolean).map((p, i) => <p key={i}>{p.split(/\*\*(.+?)\*\*/).map((x, j) => (j % 2 ? <b key={j}>{x}</b> : x))}</p>)}</div>;
+/** The video of the landing page. It is sent in small parts, so the free database can keep it. */
+function VideoSet() {
+  const [v, set] = useState(session.videos), { err, msg, busy, run } = useRun(), [at, setAt] = useState('');
+  const save = (x: Videos) => { session.videos = x; set(x); };
+  const send = (kind: Kind, f?: File) => f && run(async () => {
+    const type = f.type || (/\.webm$/i.test(f.name) ? 'video/webm' : 'video/mp4');
+    if (!/^video\/(mp4|webm)$/.test(type)) throw new Error('Choose an MP4 or WebM video.');
+    if (f.size > MAX_VIDEO) throw new Error('The video must be under 40 MB.');
+    const id = Date.now(), of = partsOf(f.size); let got: Videos = v;
+    try {
+      for (let n = 0; n < of; n++) {
+        setAt(`Uploading, ${Math.round((n / of) * 100)}%`);
+        const url = await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error('The file could not be read.')); r.readAsDataURL(f.slice(n * PART, (n + 1) * PART)); });
+        got = await api(`video/${kind}`, 'PUT', { at: id, n, size: f.size, type, name: f.name, data: url.slice(url.indexOf(',') + 1) });
+      }
+    } finally { setAt(''); }
+    save(got); return 'Video saved';
+  });
+  return <section className="vset"><Sub i="screen" t="Promotional video" /><p className="soft">Shown on the landing page, to everyone. MP4 or WebM, up to 40 MB each.</p>
+    <div className="vids">{([['wide', 'Horizontal', 'For computers'], ['tall', 'Vertical', 'For phones held upright']] as const).map(([k, t, d]) => { const x = v[k]; return <div key={k}><b>{t}</b><small className="soft">{d}</small>
+      <div className="vbox">{x ? <video key={x.at} src={`/api/video/${k}?v=${x.at}#t=6`} controls playsInline preload="metadata" /> : <span className="soft">No video</span>}</div>{x && <small className="soft">{x.name}, {(x.size / 1048576).toFixed(1)} MB</small>}
+      <span className="acts"><label className="btn" aria-disabled={busy}>{x ? 'Replace' : 'Upload'}<input type="file" disabled={busy} accept="video/mp4,video/webm,.mp4,.webm" aria-label={`${t} video`} onChange={(e) => { send(k, e.target.files?.[0]); e.target.value = ''; }} /></label>{x && <button type="button" disabled={busy} onClick={() => confirm(`Remove the ${t.toLowerCase()} video from the landing page?`) && run(async () => { save(await api(`video/${k}`, 'DELETE')); return 'Video removed'; })}>Remove</button>}</span></div>; })}</div>
+    <Err e={err} />{(at || msg) && <p role="status" className="soft">{at || msg}</p>}</section>;
+}
 function About({ c }: { c: Ctx }) {
   const [v, set] = useState(session.site), [see, setSee] = useState(false), { err, msg, busy, run } = useRun();
   const show = <><Rich t={v.about} />{v.dpo && <p className="soft">Data Protection Officer: {v.dpo}</p>}<p className="soft">Developed by John Paul V. Ibo</p></>;
   if (!admin()) return show;
-  return <form onSubmit={(e) => { e.preventDefault(); run(async () => c.setSite(await api('site', 'PUT', { about: v.about, dpo: v.dpo }))); }}>{see ? show : <><Text label="About this system" hint="Leave an empty line between paragraphs. Put **two stars** around bold words."><textarea rows={11} maxLength={6000} value={v.about} onChange={(e) => set({ ...v, about: e.target.value })} /></Text><Text label="Data Protection Officer contact" hint="Shown in the Privacy Notice."><input maxLength={300} value={v.dpo} onChange={(e) => set({ ...v, dpo: e.target.value })} /></Text></>}
-    <Err e={err} /><div className="end">{msg && <span role="status">{msg}</span>}<button type="button" onClick={() => setSee(!see)}>{see ? 'Edit' : 'Preview'}</button><button className="primary" disabled={busy}>Save</button></div></form>;
+  return <><form onSubmit={(e) => { e.preventDefault(); run(async () => c.setSite(await api('site', 'PUT', { about: v.about, dpo: v.dpo }))); }}>{see ? show : <><Text label="About this system" hint="Leave an empty line between paragraphs. Put **two stars** around bold words."><textarea rows={11} maxLength={6000} value={v.about} onChange={(e) => set({ ...v, about: e.target.value })} /></Text><Text label="Data Protection Officer contact" hint="Shown in the Privacy Notice."><input maxLength={300} value={v.dpo} onChange={(e) => set({ ...v, dpo: e.target.value })} /></Text></>}
+    <Err e={err} /><div className="end">{msg && <span role="status">{msg}</span>}<button type="button" onClick={() => setSee(!see)}>{see ? 'Edit' : 'Preview'}</button><button className="primary" disabled={busy}>Save</button></div></form><VideoSet /></>;
 }
 /** Which protected area the section changes. Administrators can switch here. */
 const AreaPick = ({ c }: { c: Ctx }) => <div className="areabar"><Icon n="pin" s={16} />{c.areas.length > 1 ? <select aria-label="Protected area of these settings" value={c.area?.code} onChange={(e) => c.choose(e.target.value)}>{c.areas.map((a) => <option key={a.code} value={a.code}>{a.name}</option>)}</select> : <b>{c.area?.name ?? 'No protected area'}</b>}</div>;

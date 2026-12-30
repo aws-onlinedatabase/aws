@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons.tsx';
 import { api, session, type Me } from './api.ts';
-import { accent, isDark, setLook } from './look.ts';
+import { accent, installed, isDark, setLook } from './look.ts';
 import { Modal } from './ui.tsx';
 import { readSun, type Sun } from './sun.ts';
 import { fly } from './sunpath.ts';
@@ -20,20 +20,22 @@ const GRASS = [0, 1, 2, 3].map((g) => { let d = ''; for (let i = g; i < 372; i +
 const STARS = Array.from({ length: 80 }, (_, i) => ({ left: `${rnd(i + 400) * 100}%`, top: `${rnd(i + 800) * 66}%`, animationDelay: `-${(rnd(i) * 7).toFixed(1)}s` }));
 /** Ready for the apps that come later: each line gets its download link when its file exists. */
 const APPS: [icon: IconName, name: string, href: string][] = [['phone', 'Android phone', ''], ['screen', 'Windows computer', '']];
-function GetApp() {
+export function GetApp() {
   const box = useRef<HTMLDetailsElement>(null);
   useEffect(() => { const shut = (e: Event) => { const d = box.current; if (d?.open && (e instanceof KeyboardEvent ? e.key === 'Escape' : !d.contains(e.target as Node))) d.open = false; }; addEventListener('click', shut); addEventListener('keydown', shut); return () => { removeEventListener('click', shut); removeEventListener('keydown', shut); }; }, []);
   return <details className="getapp" ref={box}><summary><Icon n="download" s={20} /><span><b>AWS Database</b><small>Get the app</small></span><Icon n="chev" s={16} /></summary>
     <ul>{APPS.map(([i, name, href]) => <li key={name}><Icon n={i} s={18} />{href ? <a href={href}>{name}</a> : <span>{name}</span>}{!href && <small>Coming soon</small>}</li>)}</ul></details>;
 }
-/** The station on its hill, listening: by day in light mode, by night in dark mode. */
-function Stage({ children, after }: { children: ReactNode; after?: ReactNode }) {
+export const ModeButton = ({ dark }: { dark: boolean }) => <button type="button" className="mode" aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>;
+/** The station on its hill, listening: by day in light mode, by night in dark mode. The landing page opens with it too, with `land` under the title. */
+export function Stage({ children, after, land }: { children: ReactNode; after?: ReactNode; land?: ReactNode }) {
   const [, redraw] = useState(0), dark = isDark();
   useEffect(() => { const f = () => redraw((n) => n + 1); addEventListener('look', f); return () => removeEventListener('look', f); }, []);
   // The drop that lands on the station jumps on into the logo and becomes its sun.
   const scene = useRef<HTMLDivElement>(null), logo = useRef<HTMLImageElement>(null), [sun, setSun] = useState<Sun | null>();
   useLayoutEffect(() => (sun === undefined ? undefined : fly(scene.current!, logo.current!, sun)), [sun]);
-  return <main className={`login${accent() ? ' own' : ''}${sun === undefined ? '' : sun ? ' sunny-logo' : ' plain-logo'}`}>
+  const Tag = land ? 'header' : 'main', Title = land ? 'h1' : 'b';
+  return <Tag className={`login${land ? ' land' : accent() ? ' own' : ''}${sun === undefined ? '' : sun ? ' sunny-logo' : ' plain-logo'}`}>
     <div className="scene" aria-hidden="true" ref={scene}><div className="night" /><div className="stars">{STARS.map((s, i) => <i key={i} style={s} />)}</div><div className="sunup" /><div className="cloud" /><div className="cloud" />
       {HILLS.map((d, i) => <div key={i} className="far"><svg viewBox="0 0 2400 140" preserveAspectRatio="none"><path d={d} /></svg></div>)}
       <svg className="aws" viewBox="-120 -40 240 430">{[0, 1, 2, 3].map((i) => <path key={i} className="arc" vectorEffect="non-scaling-stroke" d="M-484 -133A500 500 0 0 1 484 -133" />)}</svg>
@@ -41,9 +43,9 @@ function Stage({ children, after }: { children: ReactNode; after?: ReactNode }) 
         <g className="mast"><path d="M0 74V372M0 150H92V122M0 322L-66 386M0 322L66 386" /><rect x="-25" y="26" width="50" height="52" rx="9" /><path className="solid" d="M-21 22H21L12 8H-12Z" /><rect x="74" y="88" width="36" height="36" rx="5" /><rect x="-32" y="200" width="64" height="84" rx="9" /><rect className="lcd" x="-20" y="212" width="40" height="24" rx="4" /><circle className="led" cy="262" r="5" /></g></svg>
       <div className="halo" /><div className="hit" /><div className="fly"><div className="fly-y"><div className="orb" /></div></div>
       <div className="near">{GRASS.map((d, i) => <svg key={i} className="grass" viewBox="0 0 5200 240"><path d={d} /></svg>)}<svg viewBox="0 0 5200 240"><path d={NEAR} /></svg></div></div>
-    <div className="brand"><img ref={logo} src={session.site.logo || '/logo.png'} alt="" onLoad={(e) => setSun(readSun(e.currentTarget))} onError={() => setSun(null)} style={sun ? { '--sx': `${sun.x * 100}%`, '--sy': `${sun.y * 100}%`, '--sr': `${sun.r * 118}%` } as CSSProperties : undefined} /><b>{session.site.subtitle || session.site.name}</b><span>Someone is listening.</span><GetApp /></div>
-    <div className="gate"><button type="button" className="mode" aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>{children}</div><p className="dev">{DEV}</p>{after}
-  </main>;
+    <div className="brand"><img ref={logo} src={session.site.logo || '/logo.png'} alt="" onLoad={(e) => setSun(readSun(e.currentTarget))} onError={() => setSun(null)} style={sun ? { '--sx': `${sun.x * 100}%`, '--sy': `${sun.y * 100}%`, '--sr': `${sun.r * 118}%` } as CSSProperties : undefined} /><Title>{session.site.subtitle || session.site.name}</Title><span>Someone is listening.</span>{land ?? <GetApp />}</div>
+    {land ? children : <><div className="gate"><ModeButton dark={dark} />{children}</div><p className="dev">{DEV}</p></>}{after}
+  </Tag>;
 }
 function Input({ label, name, type = 'text', auto, value }: { label: string; name: string; type?: string; auto: string; value?: string }) {
   const [show, setShow] = useState(false), pw = type === 'password';
@@ -62,17 +64,18 @@ function usePost(send: (v: Record<string, string>) => Promise<{ user: Me }>, don
 }
 const twice = (v: Record<string, string>) => (v.password.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters for the password.` : v.password !== v.repeat ? 'The two passwords do not match.' : '');
 
+export const Privacy = ({ close }: { close: () => void }) => <Modal title="Privacy Notice" close={close}><p className="soft">Data Privacy Act of 2012 (Republic Act No. 10173)</p>
+      <h3>What the app keeps about people</h3><ul><li><b>Accounts:</b> username, full name, account type, protected area and last sign-in. Passwords are stored scrambled, never as plain text.</li><li><b>Wrong sign-ins:</b> counted for 15 minutes to block guessing. The network address is stored scrambled.</li><li><b>Alert contacts:</b> name and email address or Telegram ID.</li><li><b>Records:</b> names typed in the data request log and in event organizers.</li></ul>
+      <h3>Why</h3><p>To monitor the weather stations, warn the protected area of problems and prepare the report for DENR.</p>
+      <h3>Who can see it</h3><p>Signed-in users see the records of their own protected area. Only administrators see accounts and alert contacts. The data is stored with Cloudflare.</p>
+      <h3>Your rights</h3><p>You may ask your administrator to see, correct or remove your personal data.{session.site.dpo && <> Data Protection Officer: {session.site.dpo}</>}</p></Modal>;
 export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }) {
   const saved = localStorage.getItem('username') ?? '', [forgot, setForgot] = useState(false), [privacy, setPrivacy] = useState(false);
   const code = useRef(/^#setup=([\w-]+)/.exec(location.hash)?.[1] ?? '');
   const f = usePost((v) => { if (!setup) v.remember ? localStorage.setItem('username', v.username.trim()) : localStorage.removeItem('username'); return api(setup ? 'auth/setup' : 'auth/login', 'POST', { ...v, code: v.code ?? code.current }); },
     (u) => { if (setup) location.hash = ''; done(u); },
     (v) => (!v.username.trim() ? 'Enter a username.' : !v.password ? 'Enter a password.' : setup ? twice(v) : ''));
-  const notice = privacy && <Modal title="Privacy Notice" close={() => setPrivacy(false)}><p className="soft">Data Privacy Act of 2012 (Republic Act No. 10173)</p>
-      <h3>What the app keeps about people</h3><ul><li><b>Accounts:</b> username, full name, account type, protected area and last sign-in. Passwords are stored scrambled, never as plain text.</li><li><b>Wrong sign-ins:</b> counted for 15 minutes to block guessing. The network address is stored scrambled.</li><li><b>Alert contacts:</b> name and email address or Telegram ID.</li><li><b>Records:</b> names typed in the data request log and in event organizers.</li></ul>
-      <h3>Why</h3><p>To monitor the weather stations, warn the protected area of problems and prepare the report for DENR.</p>
-      <h3>Who can see it</h3><p>Signed-in users see the records of their own protected area. Only administrators see accounts and alert contacts. The data is stored with Cloudflare.</p>
-      <h3>Your rights</h3><p>You may ask your administrator to see, correct or remove your personal data.{session.site.dpo && <> Data Protection Officer: {session.site.dpo}</>}</p></Modal>;
+  const notice = privacy && <Privacy close={() => setPrivacy(false)} />;
   return <Stage after={notice}><form className="lform" onSubmit={f.submit} noValidate>
       {setup ? <><h1>Set up the app</h1><p className="sub">Create the first administrator account. This screen appears only once, before anyone has signed in.</p>{!code.current && <Input label="Setup code" name="code" auto="off" />}<Input label="Full name" name="name" auto="name" /></>
         : <><h1>{greeting(new Date().getHours())}</h1><p className="sub">Sign in to see your station.</p></>}
@@ -83,7 +86,7 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
       {!setup && <div className="row"><label className="chk"><input type="checkbox" name="remember" defaultChecked={!!saved} />Remember username</label><button type="button" className="tlink" onClick={() => setForgot(true)}>Forgot password?</button></div>}
       {forgot && <p className="sub" role="status">Ask your administrator to reset your password.</p>}
       <button className="primary big" disabled={f.busy}>{f.busy ? (setup ? 'Creating account…' : 'Signing in…') : setup ? 'Create administrator' : 'Sign in'}</button>
-      <p className="pv"><span className="mdev">{DEV}<br /></span>By {setup ? 'creating the account' : 'signing in'}, you agree to the <button type="button" className="tlink" onClick={() => setPrivacy(true)}>Privacy Notice</button> (RA 10173).</p>
+      <p className="pv"><span className="mdev">{DEV}<br /></span>By {setup ? 'creating the account' : 'signing in'}, you agree to the <button type="button" className="tlink" onClick={() => setPrivacy(true)}>Privacy Notice</button> (RA 10173).{!setup && !installed() && <> <a className="tlink" href="#/">About this system</a></>}</p>
     </form></Stage>;
 }
 
