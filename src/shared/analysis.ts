@@ -74,8 +74,11 @@ export function monthly(d: Daily[]): { month: string; rows: Daily[] }[] {
   return [...m].map(([month, rows]) => ({ month, rows }));
 }
 
-/** "2025-Q4" or "2025" -> inclusive local dates */
+const long = (d: string) => new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', dateStyle: 'long' });
+/** "2025-Q4", "2025" or "2025-10-05_2025-11-20" -> inclusive local dates */
 export function periodRange(p: string): { from: string; to: string; label: string } {
+  const [a, b] = p.split('_');
+  if (b) return { from: a, to: b, label: a === b ? long(a) : `${long(a)} to ${long(b)}` };
   const [y, q] = p.split('-Q');
   if (!q) return { from: `${y}-01-01`, to: `${y}-12-31`, label: `Calendar Year ${y}` };
   const m = (+q - 1) * 3 + 1;

@@ -51,6 +51,7 @@ describe('analysis', () => {
     expect(pickGauge(d)).toBe('rain_atmos');
   });
   it('periods', () => expect(periodRange('2025-Q4')).toMatchObject({ from: '2025-10-01', to: '2025-12-31' }));
+  it('chosen dates', () => { expect(periodRange('2025-10-05_2025-11-20')).toEqual({ from: '2025-10-05', to: '2025-11-20', label: 'October 5, 2025 to November 20, 2025' }); expect(periodRange('2025-10-05_2025-10-05').label).toBe('October 5, 2025'); });
   it('pearson', () => { const x = [...Array(12).keys()]; expect(pearson(x, x.map((v) => -v))!.r).toBeCloseTo(-1); expect(pearson([1], [1])).toBeNull(); });
 });
 

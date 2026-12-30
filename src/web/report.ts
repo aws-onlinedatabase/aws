@@ -18,7 +18,7 @@ export const PERMANENT = ['introduction', 'profile', 'map'];
 export function cover(i: Input, c: Content): Block[] {
   return [
     { k: 'center', t: 'Department of Environment and Natural Resources', bold: true, pt: 13 }, { k: 'center', t: i.station.office || FILL, pt: 11 }, { k: 'center', t: ' ', pt: 11 },
-    { k: 'center', t: `${/Quarter/.test(c.label) ? 'QUARTERLY' : 'ANNUAL'} REPORT ON DATA GENERATED FROM THE SCIENCE-BASED REAL-TIME MONITORING INSTRUMENTS`, bold: true, pt: 13 },
+    { k: 'center', t: `${/_/.test(i.period) ? '' : /Q/.test(i.period) ? 'QUARTERLY ' : 'ANNUAL '}REPORT ON DATA GENERATED FROM THE SCIENCE-BASED REAL-TIME MONITORING INSTRUMENTS`, bold: true, pt: 13 },
     { k: 'center', t: i.station.protected_area || i.station.name, bold: true, pt: 12 }, { k: 'center', t: c.label, pt: 12 },
   ];
 }

@@ -5,6 +5,7 @@ import { toDataUrl } from './charts.tsx';
 import { Icon } from './icons.tsx';
 import { build, type Input } from './content.ts';
 import { cover, FILL, parts, PERMANENT, type Block, type Item } from './report.ts';
+import { usePeriod } from './period.tsx';
 import { Err, Modal, RECORD_TITLES, RecordEditor, type RecordKind } from './ui.tsx';
 
 const Fill = ({ t }: { t: string }) => <>{t.split(/(\[TO FILL IN\])/).map((x, i) => (x === FILL ? <mark key={i}>{x}</mark> : x))}</>;
@@ -45,11 +46,10 @@ function MapEdit({ has, save }: { has: boolean; save: (v: string) => Promise<voi
 
 const ALL = ['I', 'II', 'III', 'IV', 'V'];
 export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
-  const last = new Date(((s.ts ?? Date.now() / 1000) + 28800) * 1000), now = new Date().getFullYear();
-  const [year, setYear] = useState(last.getUTCFullYear()), [q, setQ] = useState(Math.floor(last.getUTCMonth() / 3) + 1), period = q ? `${year}-Q${q}` : `${year}`, r = periodRange(period);
+  const f = usePeriod(s), period = f.key, r = f.ok ? periodRange(period) : null;
   const [data, setData] = useState<{ period: string; input: Input; saved: Record<string, string> } | null>(null), [n, bump] = useState(0), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const [on, setOn] = useState(new Set(ALL)), [open, setOpen] = useState(''), [edit, setEdit] = useState<Item | null>(null);
-  useEffect(() => { let live = true; setErr(null);
+  useEffect(() => { let live = true; setErr(null); if (!r) return;
     (async () => {
       const st = `station=${s.id}`, rest = stations.filter((x) => x.id !== s.id && x.ts);
       const [all, instruments, ev, rq, own, perm, ...oth] = await Promise.all([api<Daily[]>(`stations/${s.id}/daily?from=2020-01-01&to=${r.to}`), api<Row[]>(`instruments?${st}`), api<Row[]>(`events?${st}`), api<Row[]>(`data_requests?${st}`), api<Row[]>(`report-texts?${st}&period=${period}`), api<Row[]>(`report-texts?${st}&period=all`), ...rest.map((x) => api<Daily[]>(`stations/${x.id}/daily?from=${r.from}&to=${r.to}`))]);
@@ -68,11 +68,12 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
   const flip = (id: string) => { const x = new Set(on); x.has(id) ? x.delete(id) : x.add(id); setOn(x); };
 
   const editable = mayEdit('report-texts'), show = (id: string) => document.getElementById(`r-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  return <><div className="head"><div><h1>{q ? 'Quarterly report' : 'Annual report'}</h1><p className="soft">{s.protected_area || s.name}. DENR Region 1 format.{ready ? (todo ? ` ${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : ' Ready to download.') : ''}</p></div>
-      <div className="tools"><select aria-label="Report period" value={`${year}-${q}`} onChange={(e) => { const [y, k] = e.target.value.split('-').map(Number); setYear(y); setQ(k); }}>{[...Array(Math.max(1, Math.max(now, last.getUTCFullYear()) - 2024)).keys()].map((i) => Math.max(now, last.getUTCFullYear()) - i).flatMap((y) => [4, 3, 2, 1, 0].map((k) => <option key={`${y}-${k}`} value={`${y}-${k}`}>{k ? periodRange(`${y}-Q${k}`).label : `Annual ${y}`}</option>))}</select>
+  return <><div className="head"><div><h1>{f.own ? 'Report for chosen dates' : /Q/.test(period) ? 'Quarterly report' : 'Annual report'}</h1><p className="soft">{s.protected_area || s.name}. DENR Region 1 format.{ready ? (todo ? ` ${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : ' Ready to download.') : ''}</p></div>
+      <div className="tools">{f.bar}
         <button className="primary" disabled={!ready || busy || !shown.length} onClick={word}><Icon n="down" s={18} />{busy ? 'Creating…' : 'Download Word'}</button></div></div>
-    <Err e={err} />{!data && !err && <p className="soft">Loading…</p>}
-    {data?.period === period && !ready && <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/database/zentra">import data</a></> : ''}.</p></section>}
+    {f.dates}
+    <Err e={err} />{!r && <p className="soft">Choose both dates.</p>}{r && data?.period !== period && !err && <p className="soft">Loading…</p>}
+    {r && data?.period === period && !ready && <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/database/zentra">import data</a></> : ''}.</p></section>}
     {ready && c && <div className="report"><aside>
       {todo > 0 && <><h2>To fill in</h2><div className="todo">{shown.flatMap((p) => p.items.filter((x) => !x.ok)).map((x) => <button key={x.id} onClick={() => { show(x.id); if (editable && x.edit) setEdit(x); }}><span><b>{x.label}</b><br /><span className="soft">{x.status}</span></span><Icon n="arrow" s={18} /></button>)}</div></>}
       <h2>Parts</h2><p className="soft">Untick a part to leave it out. Open it to see or edit what is inside.</p>
@@ -81,5 +82,5 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
       <div className="desk" tabIndex={0} role="region" aria-label="Report preview">{shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></div>}
     {edit && ready && c && <Modal title={edit.edit !== 'text' && edit.edit !== 'map' ? RECORD_TITLES[edit.edit as RecordKind] : edit.label} close={() => setEdit(null)}>
       {edit.edit === 'text' ? <TextEdit value={ready.saved[edit.id] ?? c.texts[edit.id] ?? ''} auto={c.texts[edit.id] ?? ''} permanent={PERMANENT.includes(edit.id)} save={save(edit.id)} /> : edit.edit === 'map' ? <MapEdit has={!!ready.saved.map} save={save('map')} />
-        : <>{edit.edit === 'instruments' && <p className="soft">Without its own location, an instrument uses the station location from <button type="button" className="tlink" onClick={() => openSettings("stations")}>Settings</button>.</p>}<p className="soft">{['disasters', 'programs', 'requests'].includes(edit.edit!) && `Only entries dated within ${r.label} appear in this report.`}</p><RecordEditor kind={edit.edit as RecordKind} station={s.id} onChange={() => bump((x) => x + 1)} /></>}</Modal>}</>;
+        : <>{edit.edit === 'instruments' && <p className="soft">Without its own location, an instrument uses the station location from <button type="button" className="tlink" onClick={() => openSettings("stations")}>Settings</button>.</p>}<p className="soft">{['disasters', 'programs', 'requests'].includes(edit.edit!) && `Only entries dated within ${r!.label} appear in this report.`}</p><RecordEditor kind={edit.edit as RecordKind} station={s.id} onChange={() => bump((x) => x + 1)} /></>}</Modal>}</>;
 }

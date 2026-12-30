@@ -70,7 +70,7 @@ export function build(i: Input): Content {
       `${d.some((r) => r.batt != null) ? `Lowest battery level was ${f(Math.min(...d.map((r) => r.batt ?? Infinity)), 0)}%.` : ''}${d.some((r) => r.signal !== null) ? ` Mean signal strength was ${f(stat(d, 'signal')?.avg, 0)}%.` : ''}`,
     ].filter(Boolean).join('\n');
     texts.conclusion = [
-      `During the ${label}, the ${s.name} station recorded ${[T && `a mean air temperature of ${f(T.avg)} °C`, R && `${f(total(d, g))} mm of rain`, W && `a maximum gust of ${f(W.max)} km/h`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`,
+      `${!i.period.includes('_') ? 'During the' : from === to ? 'On' : 'From'} ${label}, the ${s.name} station recorded ${[T && `a mean air temperature of ${f(T.avg)} °C`, R && `${f(total(d, g))} mm of rain`, W && `a maximum gust of ${f(W.max)} km/h`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1')}.`,
       `Major findings: ${[R && `the wettest day (${longDay(R.maxDay)}) brought ${f((R.max / Math.max(total(d, g), 0.01)) * 100, 0)}% of the rain of the period`, P && `the lowest pressure was ${f(P.min)} hPa on ${longDay(P.minDay)}`, H && H.max >= 42 && `the heat index reached the danger level, with a peak of ${f(H.max)} °C`, faults.length && `the ${gaugeName(faults.at(-1)!.low)} rain gauge needs inspection`, sunBad.length && `the solar radiation sensor failed on ${sunBad.length} days`].filter(Boolean).join('; ') || missing}.`,
     ].join('\n');
     texts.recommendations = [
