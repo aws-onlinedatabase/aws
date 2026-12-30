@@ -1,3 +1,5 @@
+import type { Daily, Gauge } from './analysis.ts';
+
 /**
  * What each range of a measurement means, from the Range Value tables of the JPI workbook.
  * Changed from the workbook: rain is judged by the wettest hour, wind follows the PAGASA wind signals,
@@ -75,4 +77,27 @@ export const classOf = (m: Measure, v: number | null) => (v == null || (m.id ===
 export function normalPressure(days: readonly { press: number | null }[]): number | null {
   const v = days.flatMap((d) => (d.press == null ? [] : [d.press])).sort((a, b) => a - b);
   return v.length < 10 ? null : v[v.length >> 1];
+}
+/** The value of a day that decides its range. `usual` is the normal pressure of the station. */
+export function judge(m: Measure, r: Daily, g: Gauge, usual: number | null): number | null {
+  switch (m.id) {
+    case 'rain': return g === 'rain_atmos' ? r.r1_atmos : r.r1_ecrn;
+    case 'temp': return r.tmax;
+    case 'hi': return r.hi;
+    case 'rh': return r.rh;
+    case 'wind': return r.gust;
+    case 'press': return usual == null || r.pmin == null ? null : usual - r.pmin;
+    case 'sun': return r.smax;
+    case 'soil': return r.vwc;
+  }
+}
+/** The ranges that occurred, highest first, with their days and meaning: measurement, range, days, community, protected area, farms. */
+export function rangeRows(d: Daily[], g: Gauge, usual: number | null): string[][] {
+  return MEASURES.flatMap((m) => {
+    const c = d.flatMap((r) => { const v = judge(m, r, g, usual); return v == null ? [] : [classOf(m, v)]; }), days = (i: number) => c.filter((x) => x === i).length;
+    const rows = m.classes.flatMap((x, i) => (days(i) ? [['', `${x[1]}: ${x[2]}`, String(days(i)), x[3], x[4], x[5]]] : [])).reverse();
+    if (m.id === 'rain' && days(-1)) rows.push(['', 'No rain', String(days(-1)), '', '', '']);
+    if (rows.length) rows[0][0] = m.id === 'rain' ? 'Rain, wettest hour of the day' : m.graph.replace(' per day', ' of the day');
+    return rows;
+  });
 }

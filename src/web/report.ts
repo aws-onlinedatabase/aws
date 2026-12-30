@@ -1,4 +1,4 @@
-import { dropBadSolar } from '../shared/analysis.ts';
+import { dropBadSolar, gaugeName } from '../shared/analysis.ts';
 import { longDay, type Row } from './api.ts';
 import { pairs, scatterOption, trendOption, trendSpecs, type Make } from './charts.tsx';
 import type { Content, Input } from './content.ts';
@@ -46,6 +46,8 @@ export function parts(i: Input, c: Content, saved: Record<string, string>, inclu
     ] },
     { id: 'II', title: '2. Data Analysis', items: [
       { id: 'summary', label: 'Summary of data collected', ok: true, status: `${c.summary.length} parameters`, blocks: [{ k: 'h2', t: 'Summary of the data collected for the period' }, { k: 'table', w: [20, 15, 19, 17, 15, 14], head: ['Parameter', 'Number of Instruments Installed', 'Period Covered', 'Average', 'Maximum', 'Minimum'], rows: c.summary }, { k: 'cap', t: 'Precipitation is given as daily totals. Solar maximum, temperature extremes, gust, and minimum humidity and pressure are single readings; the other extremes are daily means.' }] },
+      ...(c.ranges.length ? [{ id: 'ranges', label: 'Days in each range', ok: true, status: 'From data', blocks: [{ k: 'h2', t: 'Days in each range and what they mean' }, { k: 'table', pt: 9, w: [15, 19, 7, 19, 21, 19], head: ['Measurement', 'Range', 'Days', 'Community', 'Protected Area', 'Farms'], rows: c.ranges },
+        { k: 'cap', t: `Only ranges that occurred are listed. Rain${c.ranges.some((r) => r[0].startsWith('Rain')) ? ` (${gaugeName(c.gauge)})` : ''} follows the PAGASA rainfall scale for one hour, and gusts of 39 km/h or more follow the limits of the PAGASA wind signals.${c.usual != null ? ` Pressure is compared with the normal of this station, ${c.usual.toFixed(1)} hPa.` : ''}` }] } as Item] : []),
       T('trends', 'Trend analysis', 'Trend analysis', trend('II', dropBadSolar(i.all), 'from the start of recording to the end of the period')),
       { id: 'comparison', label: 'Comparison with other stations', ok: !!c.comparison || !!saved.comparison, edit: 'text', status: c.comparison ? rows(c.comparison.rows.length, 'station') : saved.comparison ? 'Edited' : 'To fill in', blocks: [{ k: 'h2', t: 'Comparison with similar instruments' }, ...(c.comparison ? [{ k: 'table', w: [20, 11, 12, 21, 10, 13, 13], ...c.comparison } as Block] : []), ...(saved.comparison || !c.comparison ? [{ k: 'p', t: saved.comparison ?? c.texts.comparison } as Block] : [])] },
       T('correlation', 'Correlation of parameters', 'Correlation of parameters', pairs(c.gauge).flatMap((p): Block[] => { if (include.has('II')) fig++; return [{ k: 'chart', make: (t) => scatterOption(p, valid, t, 14, true), title: p.title, w: 900, h: 420 }, { k: 'cap', t: `Figure ${fig}. ${p.title}, daily values, ${c.label}` }]; })),

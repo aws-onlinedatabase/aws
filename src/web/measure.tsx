@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { gaugeFaults, gaugeName, type Daily, type Gauge } from '../shared/analysis.ts';
 import { compass, heatIndex } from '../shared/classify.ts';
 import { WEEK } from '../shared/params.ts';
-import { classOf, normalPressure, type Measure } from '../shared/ranges.ts';
+import { classOf, judge as judgeDay, normalPressure, type Measure } from '../shared/ranges.ts';
 import { addDays, longDay, useApi, type Row } from './api.ts';
 import { Chart, type Theme } from './charts.tsx';
 import { Icon } from './icons.tsx';
@@ -28,7 +28,7 @@ function calendar(d: Daily[]) {
 export function MeasurePage({ s, m, d, past, g }: { s: Row; m: Measure | null; d: Daily[]; past: Daily[]; g: Gauge }) {
   const cal = useMemo(() => calendar(d), [d]), usual = useMemo(() => normalPressure(past), [past]);
   /** The value that decides the class, and the value drawn */
-  const judge = useCallback((r?: Daily): number | null => { if (!r || !m) return null; switch (m.id) { case 'rain': return g === 'rain_atmos' ? r.r1_atmos : r.r1_ecrn; case 'temp': return r.tmax; case 'hi': return r.hi; case 'rh': return r.rh; case 'wind': return r.gust; case 'press': return usual == null || r.pmin == null ? null : usual - r.pmin; case 'sun': return r.smax; case 'soil': return r.vwc; } }, [m, g, usual]);
+  const judge = useCallback((r?: Daily) => (r && m ? judgeDay(m, r, g, usual) : null), [m, g, usual]);
   const drawn = useCallback((r?: Daily): number | null => (!r ? null : m!.id === 'rain' ? r[g] : m!.id === 'press' ? r.pmin : judge(r)), [judge, m, g]);
   const cls = useMemo(() => cal.map((x) => (m ? classOf(m, judge(x.r)) : -1)), [cal, m, judge]), high = Math.max(...cls, 0);
   const peakOf = (c: number) => cal.reduce((b, x, i) => (cls[i] === c && (b < 0 || judge(x.r)! > judge(cal[b].r)!) ? i : b), -1);

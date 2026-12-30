@@ -2,13 +2,15 @@ import { daysBetween, dropBadSolar, solarFaults, describeR, gaugeFaults, gaugeNa
 import { ecBand, heatBand, rhBand, solarBand, tempBand, vwcBand, windBand } from '../shared/classify.ts';
 import { modelOf } from '../shared/instruments.ts';
 import { corr, pairs } from './charts.tsx';
-import { longDay, type Row } from './api.ts';
+import { normalPressure, rangeRows } from '../shared/ranges.ts';
+import { addDays, longDay, type Row } from './api.ts';
 
 export interface Input { station: Row; period: string; daily: Daily[]; all: Daily[]; instruments: Row[]; events: Row[]; requests: Row[]; others: { name: string; daily: Daily[] }[] }
 const f = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '–' : v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
 const md = (d: string) => new Intl.DateTimeFormat('en-PH', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(Date.parse(d));
 
 export interface Content {
+  /** Days in each range with their meaning */ ranges: string[][]; /** normal pressure of the station */ usual: number | null;
   label: string; covered: string; gauge: Gauge; summary: string[][]; monthlyTable: { head: string[]; rows: string[][] }; dailyTable: { head: string[]; rows: string[][] };
   comparison: { head: string[]; rows: string[][] } | null; texts: Record<string, string>;
 }
@@ -32,6 +34,9 @@ export function build(i: Input): Content {
   const head = ['', 'Mean temp °C', 'Max °C', 'Min °C', 'Rain ATMOS mm', 'Rain ECRN mm', 'RH %', 'Pressure hPa', 'Solar W/m²', 'Max gust km/h', 'Soil moist. %'];
   const monthlyTable = { head: ['Month', ...head.slice(1)], rows: months.map(mRow) };
   const dailyTable = { head: ['Date', ...head.slice(1)], rows: d.map((r) => [r.day, f(r.temp), f(r.tmax), f(r.tmin), f(r.rain_atmos), f(r.rain_ecrn), f(r.rh), f(r.press), f(r.solar, 0), f(r.gust), f(r.vwc)]) };
+
+  // As on the Analysis page: the normal pressure comes from the period and the 90 days before it.
+  const usual = normalPressure(i.all.filter((r) => r.day >= addDays(from, -90))), ranges = rangeRows(d, g, usual);
 
   const others = i.others.filter((o) => o.daily.length);
   const comparison = others.length ? { head: ['Station', 'Days with data', 'Mean temp °C', 'Rain mm (gauge used)', 'RH %', 'Pressure hPa', 'Max gust km/h'], rows: [{ name: s.name, daily: d }, ...others].map((o) => { const k = pickGauge(o.daily); return [o.name, String(o.daily.length), f(stat(o.daily, 'temp')?.avg), `${f(total(o.daily, k))} (${gaugeName(k)})`, f(stat(o.daily, 'rh')?.avg), f(stat(o.daily, 'press')?.avg), f(stat(o.daily, 'wspd', 'gust', 'wspd', 'wn')?.max)]; }) } : null;
@@ -84,5 +89,5 @@ export function build(i: Input): Content {
   texts.profile = s.protected_area ? `${s.protected_area}\nLocation: ${s.location || missing}\n${missing} Legal basis, area in hectares, management zones, and key biodiversity.` : `${missing} Profile of the Protected Area: name, legal basis, area in hectares, location, management zones, and key biodiversity.`;
   texts.comparison = `${missing} Compare with similar instruments of other agencies, such as PAGASA, if available.`;
   texts.applications = i.instruments.map((x) => modelOf(x.name)?.uses ?? `${x.name}: ${x.purpose || missing}`).join('\n') || `${missing} List the instruments of this station in Settings.`;
-  return { label, covered, gauge: g, summary, monthlyTable, dailyTable, comparison, texts };
+  return { ranges, usual, label, covered, gauge: g, summary, monthlyTable, dailyTable, comparison, texts };
 }

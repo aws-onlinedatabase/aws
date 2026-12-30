@@ -1,4 +1,4 @@
-import { MEASURES, classOf, normalPressure } from '../src/shared/ranges.ts';
+import { MEASURES, classOf, normalPressure, rangeRows } from '../src/shared/ranges.ts';
 import { can, cleanRoles, PERMS, ROLE_DEFAULTS } from '../src/shared/roles.ts';
 import { describe, expect, it } from 'vitest';
 import { parseCsv, toTs } from '../src/shared/csv.ts';
@@ -109,5 +109,15 @@ describe('account types', () => {
     expect([-3, 4, 35].map((v) => name('press', v))).toEqual(['Normal', 'Slightly low', 'Storm nearby']);
     expect(normalPressure(Array.from({ length: 9 }, () => ({ press: 991 })))).toBeNull();
     expect(normalPressure([...Array.from({ length: 11 }, () => ({ press: 991 })), { press: 950 }, { press: null }])).toBe(991);
+  });
+  it('range rows of the report', () => {
+    const d = [day('2025-11-09', { r1_atmos: 0, r1_ecrn: 9, gust: 20, pmin: 990 }), day('2025-11-10', { r1_atmos: 20, r1_ecrn: 0, gust: 78, pmin: 956 }), day('2025-11-11', { r1_atmos: 3, gust: 45, smax: null }), day('2025-11-12', { r1_atmos: null })];
+    const short = (x: string[][]) => x.map((r) => r.slice(0, 3));
+    expect(short(rangeRows(d, 'rain_atmos', 991))).toEqual([
+      ['Rain, wettest hour of the day', 'Intense rain: 15 to 30 mm in an hour', '1'], ['', 'Moderate rain: 2.5 to 7.5 mm in an hour', '1'], ['', 'No rain', '1'],
+      ['Strongest gust of the day', 'Signal 2 strength: 62 to 88 km/h', '1'], ['', 'Signal 1 strength: 39 to 61 km/h', '1'], ['', 'Moderate: 20 to 38 km/h', '1'],
+      ['Lowest pressure of the day', 'Storm nearby: 15 hPa or more below normal', '1'], ['', 'Normal: less than 4 hPa below normal', '1']]);
+    expect(short(rangeRows(d, 'rain_ecrn', null)).map((r) => r[1])).toEqual(['Heavy rain: 7.5 to 15 mm in an hour', 'No rain', 'Signal 2 strength: 62 to 88 km/h', 'Signal 1 strength: 39 to 61 km/h', 'Moderate: 20 to 38 km/h']);
+    expect(rangeRows([], 'rain_atmos', null)).toEqual([]);
   });
 });
