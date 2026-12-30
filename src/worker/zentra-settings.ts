@@ -11,18 +11,19 @@ export async function zentraKey(env: PaEnv): Promise<string | undefined> {
 }
 const base = (env: Env) => env.ZENTRA_BASE_URL || 'https://api.zentracloud.io/v5';
 
+export function checkKey(v: unknown) {
+  const k = typeof v === 'string' ? v.trim() : '';
+  if (!/^[\x21-\x7e]{16,300}$/.test(k)) throw new Bad('This does not look like a ZENTRA Cloud API key. Copy it again, without spaces.');
+  return k;
+}
+export const saveKey = async (env: PaEnv, k: string) => env.DB.prepare("INSERT INTO area_settings VALUES ('zentra_key',?) ON CONFLICT (key) DO UPDATE SET value=excluded.value").bind(await seal(env, `${env.pa}:zentra`, k));
 /** /api/zentra : the connection of one protected area. The key itself is never sent back. */
 export async function zentraRoute(req: Request, env: PaEnv, action: string | undefined, sync: (id: string) => Promise<void>): Promise<unknown> {
   const m = req.method;
   if (m === 'GET') { const s = await saved(env); return { key: s ? 'own' : env.ZENTRA_API_KEY ? 'shared' : null, hint: s ? hintOf(s) : null }; }
   if (m === 'DELETE') { await env.DB.prepare("DELETE FROM area_settings WHERE key='zentra_key'").run(); return { ok: true }; }
   const b = await req.json<{ key?: unknown; station?: unknown }>();
-  if (m === 'PUT') {
-    const k = typeof b.key === 'string' ? b.key.trim() : '';
-    if (!/^[\x21-\x7e]{16,300}$/.test(k)) throw new Bad('This does not look like a ZENTRA Cloud API key. Copy it again, without spaces.');
-    await env.DB.prepare("INSERT INTO area_settings VALUES ('zentra_key',?) ON CONFLICT (key) DO UPDATE SET value=excluded.value").bind(await seal(env, `${env.pa}:zentra`, k)).run();
-    return { ok: true };
-  }
+  if (m === 'PUT') { await (await saveKey(env, checkKey(b.key))).run(); return { ok: true }; }
   const id = String(b.station ?? '');
   if (!(await env.DB.prepare('SELECT 1 FROM stations WHERE id=?').bind(id).first())) throw new Bad('Unknown station.');
   const key = await zentraKey(env);

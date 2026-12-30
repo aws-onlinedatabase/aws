@@ -18,7 +18,7 @@ Every 15 minutes a Cloudflare Worker gets new readings from ZENTRA Cloud, stores
 
 Each protected area has its own database, bound as `PA_<CODE>` in `wrangler.jsonc` (for example `PA_LBPL` is `aws-lbpl`). It holds the stations, readings, alerts, contacts, records and report texts of that area. Encoders and viewers belong to one area, and the server gives them only that database. Administrators choose the area in the top bar.
 
-To add an area: add a line to `d1_databases` in `wrangler.jsonc`, add its code and name in a new file in `migrations/`, run `npm run db:migrate`, then push.
+To add an area in the app: **Settings > ZENTRA > Add ZENTRA**, and type the new name. It takes one of the spare databases (`PA_X1` to `PA_X5`). To add more by hand: add a line to `d1_databases` in `wrangler.jsonc`, add its code and name in a new file in `migrations/`, run `npm run db:migrate`, then push.
 
 ## Run on your computer
 

@@ -1,6 +1,6 @@
 import { dataFaults, DEFAULT_LIMITS, evaluate, type Finding, type Reading } from '../shared/rules.ts';
 import { TZ_SECONDS } from '../shared/params.ts';
-import { inPa, paCodes, type Env, type PaEnv } from './env.ts';
+import { inPa, usedCodes, type Env, type PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
 import { daily, saveRows } from './db.ts';
 import { zentraKey } from './zentra-settings.ts';
@@ -95,7 +95,7 @@ export async function checkStation(env: PaEnv, s: Station, now: number, faults: 
 
 export async function runAll(env: Env, now = Math.floor(Date.now() / 1000)) {
   // One protected area with a problem must not stop the checks of the others.
-  for (const code of paCodes(env)) await runArea(inPa(env, code)!, now).catch((e) => console.error('area', code, String(e)));
+  for (const code of await usedCodes(env)) await runArea(inPa(env, code)!, now).catch((e) => console.error('area', code, String(e)));
 }
 /** Read new data and check it: every station with automatic sync, or the one asked for in Settings. */
 export async function runArea(area: PaEnv, now: number, only?: string) {

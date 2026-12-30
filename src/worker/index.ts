@@ -3,9 +3,8 @@ import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
 import { Bad } from './errors.ts';
 import { adminRoute, backupRoute, binRoute, emptyBins, toBin } from './admin.ts';
 import { zentraRoute } from './zentra-settings.ts';
-import { MODELS } from '../shared/instruments.ts';
 import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
-import { daily, dayStart, readingPage, saveRows } from './db.ts';
+import { addInstruments, daily, dayStart, readingPage, saveRows } from './db.ts';
 import { KEYS, TZ_SECONDS } from '../shared/params.ts';
 import { notifyTeam, runAll, runArea, send, type Station } from './monitor.ts';
 
@@ -23,17 +22,18 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
   const m = req.method, q = url.searchParams;
   if (!can(me, m, a, sub)) throw new Bad('Your account cannot do this. Ask an administrator to allow it in Role Manager.', 403);
   if (a === 'users') return users(req, env, me, id);
-  if (['site', 'roles', 'storage', 'usage', 'area-name'].includes(a)) return adminRoute(req, env, a, id);
+  if (['site', 'roles', 'storage', 'usage', 'area-name', 'zentra-add'].includes(a)) return adminRoute(req, env, a, id);
 
   if (a === 'overview') {
     // Administrators see every protected area. Everyone else sees only their own.
-    const all = (await env.DB.prepare('SELECT code, name FROM protected_areas ORDER BY name').all<{ code: string; name: string }>()).results;
+    const all = (await env.DB.prepare('SELECT code, name, short FROM protected_areas ORDER BY name').all<{ code: string; name: string; short: string | null }>()).results;
     const areas = all.filter((p) => (me.role === 'admin' || p.code === me.pa) && paDb(env, p.code));
-    const got = await Promise.all(areas.map(async (p) => { const db = paDb(env, p.code)!; const [st, al] = await db.batch<Record<string, unknown>>([
+    const got = await Promise.all(areas.map(async (p) => { const db = paDb(env, p.code)!; const [st, al, k] = await db.batch<Record<string, unknown>>([
       db.prepare('SELECT s.*, r.* , s.id id FROM stations s LEFT JOIN readings r ON r.station_id=s.id AND r.ts=(SELECT MAX(ts) FROM readings WHERE station_id=s.id) ORDER BY s.name'),
       db.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY severity, opened_at DESC'),
-    ]); const mark = (r: Record<string, unknown>) => ({ ...r, pa: p.code }); return { st: st.results.map(mark), al: al.results.map(mark) }; }));
-    return { areas, stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
+      db.prepare("SELECT 1 FROM area_settings WHERE key='zentra_key'"),
+    ]); const mark = (r: Record<string, unknown>) => ({ ...r, pa: p.code }); return { area: { ...p, zentra: k.results.length > 0 || !!env.ZENTRA_API_KEY }, st: st.results.map(mark), al: al.results.map(mark) }; }));
+    return { areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
   }
   // Everything below works inside the database of one protected area.
   const asked = q.get('pa'), code = me.role === 'admin' ? asked : me.pa;
@@ -105,7 +105,13 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
       return (await (s ? db.prepare(`SELECT * FROM ${a} WHERE station_id=? ORDER BY id`).bind(s) : db.prepare(`SELECT * FROM ${a} ORDER BY id`)).all()).results;
     }
     if (m === 'DELETE') {
-      if (a === 'stations') throw new Bad('Stations hold data and cannot be deleted here.');
+      if (a === 'stations') {
+        // Only a station added by mistake can go: one that holds nothing yet.
+        const n = await db.prepare('SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM readings WHERE station_id=?1 LIMIT 1)) + (SELECT COUNT(*) FROM events WHERE station_id=?1) + (SELECT COUNT(*) FROM data_requests WHERE station_id=?1) + (SELECT COUNT(*) FROM report_texts WHERE station_id=?1) n').bind(id).first<{ n: number }>();
+        if (n!.n) throw new Bad('This station already holds readings, records or report texts, so it cannot be removed.');
+        await db.batch(['instruments', 'alerts', 'contacts'].map((t) => db.prepare(`DELETE FROM ${t} WHERE station_id=?`).bind(id)).concat(db.prepare('DELETE FROM stations WHERE id=?').bind(id)));
+        return { ok: true };
+      }
       await toBin(area, a, id, me.name || me.username);
       return { ok: true };
     }
@@ -119,7 +125,7 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
     try {
       if (m === 'POST' && a === 'stations') {
         if (!/^z6-\d{3,8}$/.test(String(b.id))) throw new Bad('The logger serial looks like z6-29571.');
-        await db.batch([db.prepare(`INSERT INTO stations (${use.join(',')}, protected_area) VALUES (${use.map(() => '?').join(',')}, ?)`).bind(...val, pa.name), db.prepare("INSERT INTO instruments (station_id, name, purpose, status) SELECT ?1, json_extract(value,'$[0]'), json_extract(value,'$[1]'), 'Operational' FROM json_each(?2)").bind(b.id, JSON.stringify(MODELS.filter((x) => Array.isArray(b.instruments) && b.instruments.includes(x.name)).map((x) => [x.name, x.purpose])))]);
+        await db.batch([db.prepare(`INSERT INTO stations (${use.join(',')}, protected_area) VALUES (${use.map(() => '?').join(',')}, ?)`).bind(...val, pa.name), addInstruments(db, String(b.id), b.instruments)]);
       } else if (m === 'POST') await db.prepare(`INSERT INTO ${a} (${use.join(',')}) VALUES (${use.map(() => '?').join(',')})`).bind(...val).run();
       else await db.prepare(`UPDATE ${a} SET ${use.map((c) => `${c}=?`).join(',')} WHERE id=?`).bind(...val, id).run();
     } catch (e) { if (/constraint/i.test(String(e))) throw new Bad('A required field is empty, or this ID already exists.'); throw e; }

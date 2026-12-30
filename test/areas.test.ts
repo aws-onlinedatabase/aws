@@ -20,7 +20,7 @@ const T = 1762826400;
 beforeAll(async () => {
   const p = await getPlatformProxy<Env>({ persist: false });
   env = { ...p.env, SETUP_CODE: 'code', SETTINGS_KEY: 'test settings key' }; close = p.dispose;
-  for (const [db, dir] of [[env.DB, 'migrations'], ...['LBPL', 'TPPL', 'BPNML', 'SPL'].map((c) => [(env as any)[`PA_${c}`], 'migrations-pa'])] as [D1Database, string][])
+  for (const [db, dir] of [[env.DB, 'migrations'], ...['LBPL', 'TPPL', 'BPNML', 'SPL', 'X1', 'X2', 'X3', 'X4', 'X5'].map((c) => [(env as any)[`PA_${c}`], 'migrations-pa'])] as [D1Database, string][])
     for (const f of readdirSync(dir).sort()) for (const s of readFileSync(`${dir}/${f}`, 'utf8').replace(/^--.*$/gm, '').split(/;\s*(?:\n|$|(?=DROP))/)) if (s.trim()) await db.prepare(s).run();
   await call('admin', 'auth/setup', 'POST', { code: 'code', username: 'admin', password: PW });
   for (const [name, role, pa] of [['lbpl', 'user', 'LBPL'], ['bessang', 'user', 'BPNML'], ['look', 'viewer', 'LBPL']]) {
@@ -177,5 +177,36 @@ describe('protected areas', () => {
     expect(s.databases.length).toBe(5); expect(s.databases.every((d: any) => d.bytes > 0)).toBe(true);
     expect((await call('admin', 'usage')).body).toEqual({ connected: false });
     expect((await call('lbpl', 'storage')).status).toBe(403);
+  });
+  it('adds a ZENTRA to a listed or a new protected area', async () => {
+    const add = (b: object, who = 'admin') => call(who, 'zentra-add', 'POST', { area: 'Kabayan Test Park', id: 'z6-900', name: 'Kabayan', instruments: ['ECRN-100 Rain Gauge'], ...b }), areas = async () => (await call('admin', 'overview')).body.areas;
+    const before = (await areas()).length;
+    expect((await add({}, 'lbpl')).status).toBe(403);
+    for (const b of [{ area: 'x' }, { id: '29571' }, { name: '' }, { key: 'short' }, { id: 'z6-111' }]) expect((await add(b)).status, JSON.stringify(b)).toBe(400);
+    expect((await areas()).length).toBe(before); // nothing is half saved
+    const made = (await add({ key: 'zentra-key-of-kabayan' })).body;
+    expect(made.code).toBe('X1');
+    expect((await areas()).find((a: any) => a.code === 'X1')).toEqual({ code: 'X1', name: 'Kabayan Test Park', short: 'KTP', zentra: true });
+    expect((await call('admin', 'instruments?pa=X1')).body.map((x: any) => x.name)).toEqual(['ECRN-100 Rain Gauge']);
+    expect((await call('admin', 'zentra?pa=X1')).body.hint).toBe('ayan');
+    expect((await call('lbpl', 'stations?pa=X1')).status).toBe(403);
+    // the same area, whatever the letter case, gets a second logger instead of a second database
+    expect((await add({ area: ' kabayan  test PARK', id: 'z6-901', name: 'Second' })).body.code).toBe('X1');
+    expect((await areas()).length).toBe(before + 1);
+    // removing: never with data, users or stations
+    await call('admin', 'stations/z6-900/readings?pa=X1', 'POST', [row(T, 20)]);
+    expect((await call('admin', 'stations/z6-900?pa=X1', 'DELETE')).status).toBe(400);
+    expect((await call('admin', 'stations/z6-901?pa=X1', 'DELETE')).status).toBe(200);
+    expect((await call('admin', 'area-name/X1', 'DELETE')).status).toBe(400);
+    const two = (await add({ area: 'Second Test Park', id: 'z6-902' })).body.code;
+    expect(two).toBe('X2');
+    await call('admin', `stations/z6-902?pa=${two}`, 'DELETE');
+    await call('admin', 'users', 'POST', { username: 'parkuser', role: 'viewer', pa: two, password: PW });
+    expect((await call('admin', `area-name/${two}`, 'DELETE')).status).toBe(400);
+    const uid = (await call('admin', 'users')).body.find((u: any) => u.username === 'parkuser').id; await call('admin', `users/${uid}`, 'DELETE');
+    expect((await call('lbpl', `area-name/${two}`, 'DELETE')).status).toBe(403);
+    expect((await call('admin', `area-name/${two}`, 'DELETE')).status).toBe(200);
+    for (let i = 0; i < 4; i++) expect((await add({ area: `Extra Park ${i}`, id: `z6-91${i}` })).status).toBe(200);
+    expect((await add({ area: 'One Too Many', id: 'z6-920' })).body.error).toMatch(/no spare database/);
   });
 });

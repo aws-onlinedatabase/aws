@@ -1,4 +1,5 @@
 import type { Daily } from '../shared/analysis.ts';
+import { MODELS } from '../shared/instruments.ts';
 import { KEYS, TZ_SECONDS } from '../shared/params.ts';
 
 const COLS = KEYS.join(', ');
@@ -52,3 +53,6 @@ export async function readingPage(db: D1Database, station: string, p: Pick, o: {
   const [rows, n] = await db.batch<Record<string, number | null>>(q);
   return { total: n ? n.results[0].n : null, years, rows: rows.results };
 }
+
+/** The chosen instruments of a new station. Unknown names are ignored. */
+export const addInstruments = (db: D1Database, station: string, chosen: unknown) => db.prepare("INSERT INTO instruments (station_id, name, purpose, status) SELECT ?1, json_extract(value,'$[0]'), json_extract(value,'$[1]'), 'Operational' FROM json_each(?2)").bind(station, JSON.stringify(MODELS.filter((x) => Array.isArray(chosen) && chosen.includes(x.name)).map((x) => [x.name, x.purpose])));

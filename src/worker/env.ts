@@ -7,6 +7,8 @@ export interface Env {
 /** Each protected area keeps its data in its own database, bound as PA_<CODE> in wrangler.jsonc. */
 export const paDb = (env: Env, code: string | null | undefined): D1Database | null => (/^[A-Z][A-Z0-9]{1,11}$/.test(code ?? '') && (env as unknown as Record<string, D1Database | undefined>)[`PA_${code}`]) || null;
 export const paCodes = (env: Env) => Object.keys(env).filter((k) => k.startsWith('PA_') && paDb(env, k.slice(3))).map((k) => k.slice(3)).sort();
+/** Areas in use. The other PA_ databases are spare, waiting for a new protected area. */
+export async function usedCodes(env: Env) { const have = new Set(paCodes(env)); return (await env.DB.prepare('SELECT code FROM protected_areas ORDER BY code').all<{ code: string }>()).results.map((r) => r.code).filter((c) => have.has(c)); }
 /** The same environment, but DB is the database of one protected area. */
 export interface PaEnv extends Env { pa: string }
 export function inPa(env: Env, code: string | null | undefined): PaEnv | null { const DB = paDb(env, code); return DB && { ...env, DB, pa: code! }; }

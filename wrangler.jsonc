@@ -13,7 +13,13 @@
     { "binding": "PA_LBPL", "database_name": "aws-lbpl", "migrations_dir": "migrations-pa" },
     { "binding": "PA_TPPL", "database_name": "aws-tppl", "migrations_dir": "migrations-pa" },
     { "binding": "PA_BPNML", "database_name": "aws-bpnml", "migrations_dir": "migrations-pa" },
-    { "binding": "PA_SPL", "database_name": "aws-spl", "migrations_dir": "migrations-pa" }
+    { "binding": "PA_SPL", "database_name": "aws-spl", "migrations_dir": "migrations-pa" },
+    // Spare, empty databases. "Add ZENTRA" in Settings gives one to each new protected area.
+    { "binding": "PA_X1", "database_name": "aws-extra-1", "migrations_dir": "migrations-pa" },
+    { "binding": "PA_X2", "database_name": "aws-extra-2", "migrations_dir": "migrations-pa" },
+    { "binding": "PA_X3", "database_name": "aws-extra-3", "migrations_dir": "migrations-pa" },
+    { "binding": "PA_X4", "database_name": "aws-extra-4", "migrations_dir": "migrations-pa" },
+    { "binding": "PA_X5", "database_name": "aws-extra-5", "migrations_dir": "migrations-pa" }
   ],
   // The account whose use is shown in Settings > Usage. An ID, not a secret.
   "vars": { "CF_ACCOUNT_ID": "7506a19c2bead857c99cce70bb112f6d" },

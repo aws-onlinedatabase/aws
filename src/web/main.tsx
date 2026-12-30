@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import './style.css';
 import { Database, dbPages } from './database.tsx';
-import { initials, Settings } from './settings.tsx';
+import { initials, Settings, type Area } from './settings.tsx';
 import { ForcedPassword, Login } from './login.tsx';
 import { Analysis } from './analysis.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -15,7 +15,7 @@ import { ReportPage } from './report-page.tsx';
 import { Err, Head, Tbl } from './ui.tsx';
 
 const Sev = ({ s }: { s: string }) => <span className={'sev ' + s}>{s === 'critical' ? 'Critical' : 'Warning'}</span>;
-type Ov = { areas: { code: string; name: string }[]; stations: Row[]; alerts: Row[]; configured: Record<string, boolean> };
+type Ov = { areas: Area[]; stations: Row[]; alerts: Row[]; configured: Record<string, boolean> };
 
 function Alerts({ ov, s, problems, reload }: { ov: Ov; s: Row; problems: Problem[]; reload: () => void }) {
   const { data, error, reload: again } = useApi<Row[]>('alerts'), name = (id: string) => ov.stations.find((x) => x.id === id)?.name ?? id;
@@ -31,9 +31,9 @@ const Logo = ({ s = 26 }: { s?: number }) => (session.site.logo ? <img src={sess
 const NONE: Row[] = [];
 function App({ me, out }: { me: Me; out: () => void }) {
   const [hash, setHash] = useState(location.hash), { data: ov, error, reload } = useApi<Ov>('overview'), [sid, setSid] = useState(localStorage.getItem('station') ?? ''), [area, setArea] = useState(localStorage.getItem('pa') ?? '');
-  const [set, setSet] = useState<string | null>(null), [mini, setMini] = useState(localStorage.getItem('menu') === 'mini'), [drawer, setDrawer] = useState(false), [, redraw] = useState(0);
+  const [set, setSet] = useState<string | null>(null), [mini, setMini] = useState(localStorage.getItem('menu') === 'mini'), [sheet, setSheet] = useState<'database' | 'more' | null>(null), [, redraw] = useState(0);
   useEffect(() => {
-    const f = () => { setHash(location.hash); setDrawer(false); scrollTo(0, 0); }, o = (e: Event) => { setDrawer(false); setSet((e as CustomEvent<string>).detail); };
+    const f = () => { setHash(location.hash); setSheet(null); scrollTo(0, 0); }, o = (e: Event) => { setSheet(null); setSet((e as CustomEvent<string>).detail); };
     addEventListener('hashchange', f); addEventListener('open-settings', o); const t = setInterval(() => document.hidden || reload(), 3e5);
     return () => { removeEventListener('hashchange', f); removeEventListener('open-settings', o); clearInterval(t); };
   }, []);
@@ -42,28 +42,31 @@ function App({ me, out }: { me: Me; out: () => void }) {
   useEffect(() => { if (inDb) setDbOpen(true); }, [inDb]);
   // An account of one protected area gets only that area from the server. Administrators choose one here.
   const pa = ov?.areas.find((p) => p.code === area) ?? ov?.areas.find((p) => ov.stations.some((x) => x.pa === p.code)) ?? ov?.areas[0];
-  session.pa = pa?.code ?? '';
+  session.pa = pa?.code ?? ''; session.area = pa?.name ?? '';
   const here: Ov | null = !ov || !pa ? null : { ...ov, areas: [pa], stations: ov.stations.filter((x) => x.pa === pa.code), alerts: ov.alerts.filter((x) => x.pa === pa.code) };
   const s = here?.stations.find((x) => x.id === sid) ?? here?.stations.find((x) => x.ts) ?? here?.stations[0], k = `${pa?.code} ${s?.id}`;
   const { problems, gauge } = useProblems(s, here?.alerts ?? NONE);
   const choose = (code: string, id = '') => { localStorage.setItem('pa', code); localStorage.setItem('station', id); setArea(code); setSid(id); };
-  const toggle = () => { if (matchMedia('(max-width:900px)').matches) setDrawer(!drawer); else { localStorage.setItem('menu', mini ? '' : 'mini'); setMini(!mini); } };
+  const toggle = () => { localStorage.setItem('menu', mini ? '' : 'mini'); setMini(!mini); };
+  const tab = (p: string, l: string, i: IconName) => <a key={p} href={`#/${p}`} aria-current={!sheet && page === p ? 'page' : undefined} onClick={() => setSheet(null)}><Icon n={i} />{l}</a>, more = (k: 'database' | 'more', l: string, i: IconName, on: boolean) => <button key={k} aria-expanded={sheet === k} className={sheet === k || (!sheet && on) ? 'on' : ''} onClick={() => setSheet(sheet === k ? null : k)}><Icon n={i} />{l}</button>;
   const item = ([p, l, i]: Go, n = 0) => <a key={p} href={`#/${p}`} title={l} aria-current={page === p ? 'page' : undefined}><Icon n={i} s={16} />{<span>{l}</span>}{n ? <b className="count">{n}</b> : null}</a>;
-  return <div className={`app${mini ? ' mini' : ''}${drawer ? ' drawer' : ''}`}>
+  return <div className={`app${mini ? ' mini' : ''}`}>
     <aside className="sidebar" id="menu"><a className="logo" href="#/"><Logo /><span><b>{session.site.name}</b><small>Developed by John Paul V. Ibo</small></span></a>
       <nav aria-label="Main">{nav.map((x) => item(x))}
-        <button title="Database" aria-expanded={dbOpen} className={inDb ? 'on' : ''} onClick={() => { if (mini && !drawer) { setMini(false); localStorage.setItem('menu', ''); setDbOpen(true); } else setDbOpen(!dbOpen); }}><Icon n="db" s={16} /><span>Database</span><Icon n="chev" s={14} /></button>
+        <button title="Database" aria-expanded={dbOpen} className={inDb ? 'on' : ''} onClick={() => { if (mini) { setMini(false); localStorage.setItem('menu', ''); setDbOpen(true); } else setDbOpen(!dbOpen); }}><Icon n="db" s={16} /><span>Database</span><Icon n="chev" s={14} /></button>
         {dbOpen && <div className="subnav">{pages.map(([p, l]) => <a key={p} href={`#/database/${p}`} title={l} aria-current={inDb && sub === p ? 'page' : undefined}><span>{l}</span></a>)}</div>}
         {item(['alerts', 'Alerts', 'bell'], problems.length)}</nav>
       <button title="Settings" onClick={() => openSettings()}><Icon n="cog" s={16} /><span>Settings</span></button></aside>
-    {drawer && <button className="shade" aria-label="Close menu" onClick={() => setDrawer(false)} />}
-    <div className="col"><header className="top"><button className="iconb" aria-label="Menu" aria-controls="menu" onClick={toggle}><Icon n="menu" s={18} /></button>
+    <div className="col"><header className="top"><a className="mlogo" href="#/" aria-label="Overview"><Logo s={24} /></a><button className="iconb burger" aria-label="Menu" aria-controls="menu" onClick={toggle}><Icon n="menu" s={18} /></button>
         <div className="where">{ov && pa && (ov.areas.length > 1 ? <select className="pa" aria-label="Protected area" value={pa.code} onChange={(e) => choose(e.target.value)}>{ov.areas.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select> : <b>{pa.name}</b>)}{here && s && here.stations.length > 1 && <select aria-label="Station" value={s.id} onChange={(e) => choose(pa!.code, e.target.value)}>{here.stations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</div>
         <a className="iconb" href="#/alerts" aria-label={`Alerts: ${problems.length} open`}><Icon n="bell" s={18} />{problems.length > 0 && <b className="count">{problems.length}</b>}</a>
         <details className="me" key={hash + set}><summary aria-label={`Account: ${me.name || me.username}`}>{initials(me.name || me.username)}</summary><div><p><b>{me.name || me.username}</b><br /><span className="soft">{me.username}, {ROLE_NAME[me.role]}</span></p><button onClick={() => openSettings('account')}>Account</button><button onClick={out}>Sign out</button></div></details></header>
       <main className={page === 'database' ? 'dbm' : undefined}><Err e={error} />{ov && !pa && <p className="note">Your account has no protected area yet. Ask an administrator to choose one.</p>}
         {ov && here && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={ov.stations} choose={choose} /> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'report' ? <ReportPage key={k} s={s} stations={here.stations} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div>
-    {set !== null && ov && <Settings start={set} close={() => { setSet(null); reload(); }} c={{ areas: ov.areas, area: pa, stations: here?.stations ?? NONE, configured: ov.configured, reload, choose, setSite: (x) => { applySite(x); redraw((n) => n + 1); } }} />}</div>;
+    {sheet && <button className="shade" aria-label="Close" onClick={() => setSheet(null)} />}
+    {sheet && <div className="sheet" role="dialog" aria-label={sheet === 'more' ? 'More' : 'Database'}><h2>{sheet === 'more' ? 'More' : 'Database'}</h2>{sheet === 'database' ? pages.map(([p, l]) => <a key={p} href={`#/database/${p}`} aria-current={inDb && sub === p ? 'page' : undefined} onClick={() => setSheet(null)}><span>{l}</span><Icon n="chev" s={16} /></a>) : <><a href="#/alerts" aria-current={page === 'alerts' ? 'page' : undefined} onClick={() => setSheet(null)}><Icon n="bell" /><span>Alerts</span>{problems.length > 0 && <b className="count">{problems.length}</b>}</a><button onClick={() => openSettings()}><Icon n="cog" /><span>Settings</span></button><button onClick={out}><Icon n="exit" /><span>Sign out</span></button></>}</div>}
+    <nav className="bnav" aria-label="Main, phone">{tab('', 'Overview', 'home')}{more('database', 'Database', 'db', page === 'database')}{tab('analysis', 'Analysis', 'chart')}{nav.some(([p]) => p === 'report') && tab('report', 'Report', 'file')}{more('more', 'More', 'menu', page === 'alerts')}</nav>
+    {set !== null && ov && <Settings start={set} close={() => { setSet(null); reload(); }} c={{ areas: ov.areas, area: pa, stations: here?.stations ?? NONE, all: ov.stations, configured: ov.configured, reload, choose, setSite: (x) => { applySite(x); redraw((n) => n + 1); } }} />}</div>;
 }
 const applySite = (x: Site) => { session.site = x; document.title = x.subtitle ? `${x.name} · ${x.subtitle}` : x.name; };
 function Root() {

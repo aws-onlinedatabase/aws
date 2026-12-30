@@ -1,5 +1,7 @@
-import { paCodes, paDb, type Env, type PaEnv } from './env.ts';
+import { inPa, paCodes, paDb, usedCodes, type Env, type PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
+import { addInstruments } from './db.ts';
+import { checkKey, saveKey } from './zentra-settings.ts';
 import { hintOf, seal, unseal } from './secrets.ts';
 import { cleanRoles } from '../shared/roles.ts';
 
@@ -31,6 +33,31 @@ async function usage(env: Env, token: string) {
   return { connected: true, today, free: FREE, days };
 }
 
+const areaName = (v: unknown) => { const s = String(v ?? '').trim().replace(/\s+/g, ' '); if (s.length < 3 || s.length > 120) throw new Bad('Enter the full name of the protected area.'); return s; };
+const wipe = (db: D1Database) => db.batch([...Object.keys(TABLES).reverse(), 'recycle', 'area_settings'].map((t) => db.prepare(`DELETE FROM ${t}`)));
+/** A new logger, in an area already listed or in a new one. Everything is checked before anything is saved. */
+async function addZentra(env: Env, b: Record<string, unknown>) {
+  const name = areaName(b.area), station = String(b.name ?? '').trim(), id = String(b.id ?? '').trim().toLowerCase(), key = b.key ? checkKey(b.key) : null;
+  if (!/^z6-\d{3,8}$/.test(id)) throw new Bad('The logger serial looks like z6-29571.');
+  if (!station || station.length > 120) throw new Bad('Enter the station name.');
+  const areas = (await env.DB.prepare('SELECT code, name, short FROM protected_areas').all<{ code: string; name: string; short: string | null }>()).results, low = name.toLowerCase();
+  for (const c of await usedCodes(env)) if (await paDb(env, c)!.prepare('SELECT 1 FROM stations WHERE id=?').bind(id).first()) throw new Bad(`Logger ${id} is already listed under ${areas.find((x) => x.code === c)?.name}.`);
+  let code = areas.find((x) => x.name.toLowerCase() === low || x.short?.toLowerCase() === low)?.code, made = false;
+  if (!code) {
+    const short = name.split(/[\s-]+/).filter((w) => !/^(of|and|the|ng|sa)$/i.test(w)).map((w) => w[0]).join('').toUpperCase().slice(0, 8);
+    for (const c of paCodes(env).filter((x) => !areas.some((y) => y.code === x))) {
+      if (!(await env.DB.prepare('INSERT INTO protected_areas (code, name, short) VALUES (?,?,?) ON CONFLICT DO NOTHING').bind(c, name, short).run()).meta.changes) continue;
+      code = c; made = true; await wipe(paDb(env, c)!); break;
+    }
+    if (!code) throw new Bad('There is no spare database left for a new protected area. The free Cloudflare plan allows 10 databases.');
+  }
+  const area = inPa(env, code);
+  if (!area) throw new Bad('Unknown protected area.', 404);
+  try {
+    await area.DB.batch([area.DB.prepare('INSERT INTO stations (id, name, protected_area) VALUES (?,?,?)').bind(id, station, areas.find((x) => x.code === code)?.name ?? name), addInstruments(area.DB, id, b.instruments), ...(key ? [await saveKey(area, key)] : [])]);
+  } catch (e) { if (made) await env.DB.prepare('DELETE FROM protected_areas WHERE code=?').bind(code).run(); throw e; }
+  return { code, id };
+}
 /** Settings pages that only administrators may open. The caller has already checked the account. */
 export async function adminRoute(req: Request, env: Env, a: string, id?: string): Promise<unknown> {
   const m = req.method;
@@ -49,10 +76,19 @@ export async function adminRoute(req: Request, env: Env, a: string, id?: string)
     if (m === 'PUT') { const b = await req.json<{ roles?: unknown; reset?: boolean }>(); await putSetting(env, 'roles', JSON.stringify(cleanRoles(b.reset ? null : b.roles))); }
     return cleanRoles(JSON.parse((await getSetting(env, 'roles')) ?? 'null'));
   }
+  if (a === 'zentra-add' && m === 'POST') return addZentra(env, await req.json<Record<string, unknown>>());
+  if (a === 'area-name' && m === 'DELETE') {
+    const area = inPa(env, id);
+    if (!area) throw new Bad('Unknown protected area.', 404);
+    if (await area.DB.prepare('SELECT 1 FROM stations LIMIT 1').first()) throw new Bad('Remove the station of this protected area first.');
+    if (await env.DB.prepare('SELECT 1 FROM users WHERE pa=? LIMIT 1').bind(id).first()) throw new Bad('Some accounts belong to this protected area. Move them to another area first.');
+    await env.DB.prepare('DELETE FROM protected_areas WHERE code=?').bind(id).run();
+    await wipe(area.DB);
+    return { ok: true };
+  }
   if (a === 'area-name' && m === 'PUT') {
-    const name = String((await req.json<{ name?: unknown }>()).name ?? '').trim(), db = paDb(env, id);
+    const name = areaName((await req.json<{ name?: unknown }>()).name), db = paDb(env, id);
     if (!db) throw new Bad('Unknown protected area.', 404);
-    if (name.length < 3 || name.length > 120) throw new Bad('Enter the full name of the protected area.');
     await env.DB.prepare('UPDATE protected_areas SET name=? WHERE code=?').bind(name, id).run();
     await db.prepare('UPDATE stations SET protected_area=?').bind(name).run();
     return { ok: true };
@@ -63,7 +99,7 @@ export async function adminRoute(req: Request, env: Env, a: string, id?: string)
       const r = await db.prepare(`SELECT ${tables.map((t) => `(SELECT COUNT(*) FROM ${t}) ${t}`).join(', ')}`).all<Record<string, number>>();
       return { code, name, bytes: (r.meta as { size_after?: number }).size_after ?? 0, tables: r.results[0] };
     };
-    return { checked: Math.floor(Date.now() / 1000), databases: await Promise.all([one(env.DB, null, 'Central: accounts and settings', ['users', 'sessions', 'protected_areas', 'site_settings']), ...paCodes(env).map((c) => one(paDb(env, c)!, c, names[c] ?? c, ['readings', 'events', 'data_requests', 'instruments', 'alerts', 'report_texts']))]) };
+    return { checked: Math.floor(Date.now() / 1000), databases: await Promise.all([one(env.DB, null, 'Central: accounts and settings', ['users', 'sessions', 'protected_areas', 'site_settings']), ...(await usedCodes(env)).map((c) => one(paDb(env, c)!, c, names[c] ?? c, ['readings', 'events', 'data_requests', 'instruments', 'alerts', 'report_texts']))]) };
   }
   if (a === 'usage') {
     if (m === 'DELETE') { await env.DB.prepare("DELETE FROM site_settings WHERE key='cf_token'").run(); return { ok: true }; }
