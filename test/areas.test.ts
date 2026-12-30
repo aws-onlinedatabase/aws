@@ -244,7 +244,7 @@ describe('protected areas', () => {
     await call('admin', 'stations/z6-334/readings?pa=TPPL', 'POST', [row(T0, 99)]);
     expect((await call('admin', 'stations/z6-334/daily?pa=TPPL&from=2025-01-01&to=2025-01-01')).body[0].hi).toBeGreaterThan(98);
   }, 60000);
-  it('fills the summaries of data stored before them with the same sums', () => { expect(readFileSync('migrations-pa/0004_days.sql', 'utf8')).toContain(DAY_SQL); });
+  it('fills the summaries of data stored before them with the same sums', () => { expect(readFileSync('migrations-pa/0005_wettest_hour.sql', 'utf8')).toContain(DAY_SQL); });
   it('keeps an activity log that only administrators see', async () => {
     const get = async (q = '') => (await call('admin', `activity?${q}`)).body;
     await call('lbpl', 'auth/login', 'POST', { username: 'lbpl', password: 'my wrong password' });
@@ -296,5 +296,18 @@ describe('protected areas', () => {
     await runAll(env, now + 300); const s = await seen(); expect(s.filter((x) => x.t === now + 300).length).toBe(s.length - 3);
     await runAll(env, now + 600); expect((await seen()).some((x) => x.t === now + 600)).toBe(false);
     await runAll(env, now + 900); expect((await seen()).filter((x) => x.t === now + 900).length).toBe(3);
+  });
+  it('gives the wettest hour of each day and one week in detail', async () => {
+    const T1 = Date.parse('2024-03-04T00:00:00+08:00') / 1000, at = (i: number, o: Record<string, number>) => [T1 + i * 900, ...KEYS.map((k) => o[k] ?? null)];
+    await call('admin', 'stations?pa=SPL', 'POST', { id: 'z6-555', name: 'Hours' });
+    // 23:00 to 24:00 holds 12 mm; 8 mm more fall in the first hour of the next day
+    await call('admin', 'stations/z6-555/readings?pa=SPL', 'POST', [at(0, { rain_atmos: 1, temp: 20 }), ...[92, 93, 94, 95].map((i) => at(i, { rain_atmos: 3 })), at(96, { rain_atmos: 8, rain_ecrn: 2 }), at(97, { temp: 21 }), at(96 * 2, { temp: 22 }), at(96 * 7 - 1, { temp: 23 }), at(96 * 7, { temp: 24 })]);
+    const d = (await call('admin', 'stations/z6-555/daily?pa=SPL&from=2024-03-04&to=2024-03-06')).body;
+    expect(d.map((x: any) => [x.r1_atmos, x.r1_ecrn])).toEqual([[12, null], [8, 2], [null, null]]);
+    const w = (await call('admin', 'stations/z6-555/week?pa=SPL&from=2024-03-04')).body;
+    expect(w.length).toBe(9); expect(w[0].slice(0, 4)).toEqual([T1, 1, null, 20]); expect(w.at(-1)[3]).toBe(23);
+    expect((await call('admin', 'stations/z6-555/week?pa=SPL&from=x')).status).toBe(400);
+    expect((await call('lbpl', 'stations/z6-555/week?pa=SPL&from=2024-03-04')).status).toBe(403);
+    expect((await call('lbpl', 'stations/z6-555/week?from=2024-03-04')).body).toEqual([]);
   });
 });

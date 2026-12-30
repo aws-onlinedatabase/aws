@@ -1,15 +1,15 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
-import { GridComponent, LegendComponent, TooltipComponent, AriaComponent } from 'echarts/components';
+import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, TooltipComponent, AriaComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { IconName } from './icons.tsx';
 import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
-echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer]);
+echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent]);
 
 /** Ink for the main line, blue for rain and the second series, orange for the third. */
 const LIGHT = { surface: '#ffffff', ink: '#111418', soft: '#5f6670', grid: '#e6e8eb', s: ['#111418', '#1769e0', '#d9730d'] };
-type Theme = typeof LIGHT;
+export type Theme = typeof LIGHT;
 export interface Series { name: string; key: keyof Daily; type: 'line' | 'bar'; color?: 0 | 1 | 2 }
 export interface Spec { title: string; unit: string; icon: IconName; series: Series[]; zero?: boolean }
 
@@ -81,16 +81,18 @@ export function weatherOption(d: Slot[], t: Theme, every: (i: number) => boolean
 }
 export const corr = (p: ReturnType<typeof pairs>[number], d: Daily[]) => pearson(d.map((r) => r[p.x] as number | null), d.map((r) => r[p.y] as number | null));
 
-export function Chart({ make, height = 230, label }: { make: (t: Theme) => echarts.EChartsCoreOption; height?: number; label: string }) {
-  const el = useRef<HTMLDivElement>(null);
+export function Chart({ make, height = 230, label, pick }: { make: (t: Theme) => echarts.EChartsCoreOption; height?: number; label: string; /** a click anywhere above a point of the time axis */ pick?: (index: number) => void }) {
+  const el = useRef<HTMLDivElement>(null), chosen = useRef(pick);
+  chosen.current = pick;
   useEffect(() => {
     const c = echarts.init(el.current!); c.setOption(make(LIGHT));
+    c.getZr().on('click', (e: any) => { if (chosen.current) chosen.current(c.convertFromPixel({ seriesIndex: 0 }, [e.offsetX, e.offsetY])[0]); });
     const o = new ResizeObserver(() => c.resize()); o.observe(el.current!);
     // Canvas text does not redraw by itself when the font arrives.
     let live = true; document.fonts.load("13px 'Inter Variable'").then(() => live && c.setOption(make(LIGHT), true), () => {});
     return () => { live = false; o.disconnect(); c.dispose(); };
   }, [make]);
-  return <div ref={el} role="img" aria-label={label} style={{ height }} />;
+  return <div ref={el} role="img" aria-label={label} style={{ height, cursor: pick && 'pointer' }} />;
 }
 /** Render a chart off screen, always in light colours, for the Word file. */
 export type Make = (t: Theme) => echarts.EChartsCoreOption;

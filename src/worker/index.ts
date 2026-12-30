@@ -6,7 +6,7 @@ import { log, logError, logRoute, pruneLogs, type Note } from './audit.ts';
 import { usageRoute, usageTick, usageWarn } from './usage.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
-import { addInstruments, daily, dayStart, readingPage, saveRows } from './db.ts';
+import { addInstruments, daily, dayStart, readingPage, saveRows, week } from './db.ts';
 import { KEYS, TZ_SECONDS } from '../shared/params.ts';
 import { notifyTeam, runAll, runNow, send, type Station } from './monitor.ts';
 
@@ -67,6 +67,11 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     const from = q.get('from'), to = q.get('to');
     if (!isDay(from) || !isDay(to)) throw new Bad('from and to must be dates.');
     return daily(db, id, from, to);
+  }
+  if (a === 'stations' && sub === 'week' && m === 'GET') {
+    const from = q.get('from');
+    if (!isDay(from)) throw new Bad('from must be a date.');
+    return week(db, id, from);
   }
   if (a === 'stations' && sub === 'table' && m === 'GET') {
     const num = (k: string, lo: number, hi: number) => { const v = q.get(k); if (!v) return undefined; const n = Number(v); if (!Number.isInteger(n) || n < lo || n > hi) throw new Bad('The filter is not valid.'); return n; };

@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
-import { longDay, useApi, type Row } from './api.ts';
+import { addDays, longDay, useApi, type Row } from './api.ts';
 import { Chart, corr, pairs, scatterOption, trendOption, trendSpecs, weatherOption, type Slot, type Spec } from './charts.tsx';
 import { Icon } from './icons.tsx';
+import { MeasurePage } from './measure.tsx';
+import { MEASURES } from '../shared/ranges.ts';
 import { usePeriod } from './period.tsx';
 import { Err, Tbl } from './ui.tsx';
 import { describeR, dropBadSolar, gaugeName, pickGauge, solarFaults, stat, total, type Daily, type Stat } from '../shared/analysis.ts';
@@ -24,9 +26,13 @@ function Scatter({ p, d }: { p: ReturnType<typeof pairs>[number]; d: Daily[] }) 
 }
 const Big = ({ l, s, v, u }: { l: string; s?: Stat | null; v?: number | null; u: string }) => { const x = v !== undefined ? v : s?.avg; return <div><span className="soft">{l}</span><strong>{x == null ? '–' : x.toFixed(1)}<small> {u}</small></strong></div>; };
 
+/** The measurement stays chosen while moving between pages. */
+let kept = 'rain';
 export function Analysis({ s }: { s: Row }) {
   const { from, to, ok, own, last, label, bar, dates } = usePeriod(s);
-  const { data, error } = useApi<Daily[]>(ok ? `stations/${s.id}/daily?from=${from}&to=${to}` : null);
+  // Ninety days more than the period, to know the normal pressure of the station.
+  const { data: past, error } = useApi<Daily[]>(ok ? `stations/${s.id}/daily?from=${addDays(from, -90)}&to=${to}` : null), data = useMemo(() => past?.filter((r) => r.day >= from) ?? null, [past, from]);
+  const [tab, setTab] = useState<string>(kept);
   const d = useMemo(() => dropBadSolar(data ?? []), [data]), sunBad = solarFaults(data ?? []), g = pickGauge(d), n = d.reduce((a, r) => a + r.n, 0);
   const slots = useMemo(() => {
     const by = new Map(d.map((r) => [r.day, r])), out: (Slot & { day: string })[] = [];
@@ -36,13 +42,16 @@ export function Analysis({ s }: { s: Row }) {
     return out;
   }, [d, g]);
   const make = useCallback((t: any) => weatherOption(slots, t, (i) => (slots.length > 45 ? slots[i].day.endsWith('-15') : i % Math.ceil(slots.length / 8) === 0)), [slots]);
+  const sunNote = sunBad.length > 0 && <p className="note"><Icon n="sun" />The solar radiation sensor recorded no midday sunlight on {sunBad.length} {sunBad.length === 1 ? 'day' : 'days'} (last: {longDay(sunBad.at(-1)!)}). Those days are left out of the solar graphs.</p>;
   return <><div className="head"><div><h1>{own ? 'Chosen dates' : label}</h1><p className="soft">{s.protected_area || s.name}. {ok ? `${longDay(from)} to ${longDay(to)}` : 'Choose both dates'}{n ? `, ${n.toLocaleString()} readings` : ''}</p></div>
       <div className="tools">{bar}</div></div>
     {dates}
     <Err e={error} />{!data && !error && ok && <p className="soft">Loading…</p>}
     {data && !d.length && <section className="empty"><Icon n="chart" s={44} w={1.2} /><h2>No data for this period</h2><p className="soft">Choose another period{s.ts ? `. The last reading is from ${longDay(last)}.` : ' or import data first.'}</p></section>}
-    {d.length > 0 && <><section className="bigs"><Big l={`Total rain, ${gaugeName(g)}`} v={total(d, g)} u="mm" /><Big l="Mean temperature" s={stat(d, 'temp')} u="°C" /><Big l="Highest heat index" v={stat(d, 'hi')?.max ?? null} u="°C" /><Big l="Mean humidity" s={stat(d, 'rh')} u="%" /><Big l="Strongest gust" v={stat(d, 'gust')?.max ?? null} u="km/h" /></section>
-      {sunBad.length > 0 && <p className="note"><Icon n="sun" />The solar radiation sensor recorded no midday sunlight on {sunBad.length} {sunBad.length === 1 ? 'day' : 'days'} (last: {longDay(sunBad.at(-1)!)}). Those days are left out of the solar graphs.</p>}
+    {d.length > 0 && <div className="mnav" role="group" aria-label="Measurement">{[...MEASURES, { id: 'health', name: 'Station health', icon: 'batt' as const }, { id: 'all', name: 'All graphs', icon: 'chart' as const }].map((x) => <button key={x.id} aria-pressed={tab === x.id} onClick={() => { kept = x.id; setTab(x.id); }}><Icon n={x.icon} s={20} />{x.name}</button>)}</div>}
+    {tab === 'sun' || tab === 'all' ? sunNote : null}
+    {d.length > 0 && tab !== 'all' && <MeasurePage key={`${tab} ${from} ${to}`} s={s} m={MEASURES.find((x) => x.id === tab) ?? null} d={d} past={past!} g={g} />}
+    {d.length > 0 && tab === 'all' && <><section className="bigs"><Big l={`Total rain, ${gaugeName(g)}`} v={total(d, g)} u="mm" /><Big l="Mean temperature" s={stat(d, 'temp')} u="°C" /><Big l="Highest heat index" v={stat(d, 'hi')?.max ?? null} u="°C" /><Big l="Mean humidity" s={stat(d, 'rh')} u="%" /><Big l="Strongest gust" v={stat(d, 'gust')?.max ?? null} u="km/h" /></section>
       <section><div className="legend"><h2>Temperature and rain</h2><span className="soft"><span><i className="k-line" />Daily mean</span><span><i className="k-band" />High to low</span><span><i className="k-bar" />Rain</span></span></div><Chart make={make} height={330} label="Daily temperature range, mean temperature and rain" /></section>
       <section className="figs">{trendSpecs.slice(1).map((x) => <Trend key={x.title} spec={x} d={d} />)}</section>
       <h2 className="gap">How the measurements relate</h2><section className="figs">{pairs(g).map((x) => <Scatter key={x.title} p={x} d={d} />)}</section>

@@ -1,0 +1,78 @@
+/**
+ * What each range of a measurement means, from the Range Value tables of the JPI workbook.
+ * Changed from the workbook: rain is judged by the wettest hour, wind follows the PAGASA wind signals,
+ * and pressure is compared with the normal of the station, because the workbook limits are for sea level.
+ */
+export type RangeId = 'rain' | 'temp' | 'hi' | 'rh' | 'wind' | 'press' | 'sun' | 'soil';
+/** Below this limit, name, range in words, community, protected area, farms, suggested action */
+export type Class = readonly [limit: number, name: string, range: string, community: string, area: string, farms: string, action: string];
+export interface Measure { id: RangeId; name: string; icon: 'rain' | 'temp' | 'heat' | 'drop' | 'wind' | 'gauge' | 'sun' | 'soil'; unit: string; graph: string; peak: string; basis: string; bars?: boolean; classes: readonly Class[] }
+export const MEASURES: readonly Measure[] = [
+  { id: 'rain', name: 'Rain', icon: 'rain', unit: 'mm', graph: 'Rain per day', peak: 'mm in one hour', basis: 'Based on the wettest hour of each day, using the PAGASA rainfall scale.', bars: true, classes: [
+    [2.5, 'Light rain', 'up to 2.5 mm in an hour', 'Common early morning drizzle. Little disruption.', 'Keeps the forest floor humid and supports undergrowth.', 'Good for germination and light irrigation.', 'No action needed.'],
+    [7.5, 'Moderate rain', '2.5 to 7.5 mm in an hour', 'Typical monsoon rain. Slippery roads, minor flooding.', 'Recharges groundwater in the watershed.', 'Good for crop growth. Refills soil moisture.', 'Check trails and drainage during the next patrol.'],
+    [15, 'Heavy rain', '7.5 to 15 mm in an hour', 'May flood low-lying barangays.', 'Can start soil erosion and sediment runoff into rivers.', 'Risk of waterlogging for rice and vegetables.', 'Inspect slopes, trails and creeks. Take dated photos for the report.'],
+    [30, 'Intense rain', '15 to 30 mm in an hour', 'Flash floods possible.', 'May cause landslides and habitat damage on steep slopes.', 'Damages crops and delays planting.', 'Hold field work near slopes and rivers. Coordinate with the MDRRMO, then assess damage.'],
+    [Infinity, 'Torrential rain', 'more than 30 mm in an hour', 'Severe flooding and damage to infrastructure.', 'Threatens biodiversity, rivers and reforestation areas.', 'Crop and livestock loss.', 'Suspend field work. Coordinate with the MDRRMO and record the event as a disaster.'],
+  ] },
+  { id: 'temp', name: 'Temperature', icon: 'temp', unit: '°C', graph: 'Highest temperature per day', peak: '°C', basis: 'Based on the highest temperature of each day.', classes: [
+    [10, 'Very cold', 'below 10 °C', 'Highland chill.', 'Mossy forest conditions.', 'Poor germination for tropical crops.', 'Check on sensitive seedlings.'],
+    [20, 'Cool', '10 to 20 °C', 'Comfortable upland weather.', 'Highland biodiversity.', 'Good for temperate crops.', 'No action needed.'],
+    [28, 'Mild', '20 to 28 °C', 'Comfortable.', 'Balanced forest ecosystem.', 'Ideal for most crops.', 'No action needed.'],
+    [34, 'Warm', '28 to 34 °C', 'Common in the lowlands.', 'Normal for tropical forest.', 'Slight heat stress.', 'No action needed.'],
+    [38, 'Hot', '34 to 38 °C', 'Summer peak.', 'Canopy stress. Risk of invasive species.', 'Crop stress and reduced yield.', 'Water new plantings. Patrol grasslands for fire.'],
+    [Infinity, 'Extremely hot', '38 °C or more', 'Dangerous.', 'Ecosystem stress and soil degradation.', 'Risk of crop failure.', 'Move field work to early morning. Raise the fire watch.'],
+  ] },
+  { id: 'hi', name: 'Heat index', icon: 'heat', unit: '°C', graph: 'Highest heat index per day', peak: '°C', basis: 'Based on the highest heat index of each day, using the PAGASA scale.', classes: [
+    [27, 'Not hazardous', 'below 27 °C', 'Comfortable.', 'Normal conditions.', 'Safe for farm work.', 'No action needed.'],
+    [33, 'Caution', '27 to 32 °C', 'Fatigue is possible with long exposure.', 'Patrols may tire sooner.', 'Take breaks in the shade.', 'Bring enough water on patrol.'],
+    [42, 'Extreme caution', '33 to 41 °C', 'Heat cramps and heat exhaustion are possible.', 'Limit long patrols at noon.', 'Avoid heavy work at noon.', 'Schedule field work before 10 AM or after 3 PM.'],
+    [52, 'Danger', '42 to 51 °C', 'Heat cramps and exhaustion are likely. Heat stroke is possible.', 'Unsafe for long field work.', 'Unsafe for long field work.', 'Limit field work at noon. Advise visitors and communities.'],
+    [Infinity, 'Extreme danger', '52 °C or more', 'Heat stroke is imminent.', 'Stop field work.', 'Stop field work.', 'Stop outdoor work and issue an advisory.'],
+  ] },
+  { id: 'rh', name: 'Humidity', icon: 'drop', unit: '%', graph: 'Mean humidity per day', peak: '%', basis: 'Based on the mean relative humidity of each day.', classes: [
+    [31, 'Very dry', 'below 31%', 'Rare in the tropics.', 'Grassland fire risk.', 'Wilting and drought stress.', 'Raise the fire watch.'],
+    [51, 'Dry', '31 to 50%', 'Comfortable.', 'Stable forest microclimate.', 'Less crop disease.', 'Watch for grass fires.'],
+    [71, 'Moderate', '51 to 70%', 'Typical.', 'Balanced conditions.', 'Adequate for growth.', 'No action needed.'],
+    [86, 'Humid', '71 to 85%', 'Sticky feeling.', 'Tropical rainforest conditions.', 'Some risk of fungus.', 'No action needed.'],
+    [Infinity, 'Near saturation', '86% or more', 'Uncomfortable, damp air.', 'Good for moss, fungi and amphibians.', 'High risk of plant disease.', 'Check nursery seedlings for fungus.'],
+  ] },
+  { id: 'wind', name: 'Wind', icon: 'wind', unit: 'km/h', graph: 'Strongest gust per day', peak: 'km/h', basis: 'Based on the strongest gust of each day. From 39 km/h, the limits match the PAGASA wind signals.', bars: true, classes: [
+    [20, 'Light', 'below 20 km/h', 'Cooling breeze.', 'Helps spread seeds and move air in the canopy.', 'Good for pollination and spraying.', 'No action needed.'],
+    [39, 'Moderate', '20 to 38 km/h', 'Normal monsoon wind.', 'May stress young trees.', 'Tall crops like corn may lean.', 'Check stakes of new plantings.'],
+    [62, 'Signal 1 strength', '39 to 61 km/h', 'Umbrellas are hard to use.', 'May damage young reforestation plots.', 'Breaks stems. Fruit may drop.', 'Inspect reforestation plots. Check the station for tilt.'],
+    [89, 'Signal 2 strength', '62 to 88 km/h', 'Whole trees sway. Walking is difficult.', 'Broken canopy and lost wildlife shelter.', 'Uproots crops and damages greenhouses.', 'Close trails. Assess fallen trees and record the event as a disaster.'],
+    [118, 'Signal 3 strength', '89 to 117 km/h', 'Damage to houses.', 'Severe impact on forest edges.', 'Major crop damage.', 'Suspend field work. Do a damage assessment after the storm.'],
+    [Infinity, 'Signal 4 or 5 strength', '118 km/h or more', 'Severe destruction.', 'Uprooted trees and landslides.', 'Total crop loss.', 'Suspend field work. Do a full damage assessment with the MDRRMO.'],
+  ] },
+  { id: 'press', name: 'Pressure', icon: 'gauge', unit: 'hPa', graph: 'Lowest pressure per day', peak: 'hPa below normal', basis: 'Lowest pressure of each day, against the normal of this station.', classes: [
+    [4, 'Normal', 'less than 4 hPa below normal', 'Usual weather.', 'Usual conditions.', 'Usual conditions.', 'No action needed.'],
+    [8, 'Slightly low', '4 to 8 hPa below normal', 'Rain is more likely.', 'Normal in the monsoon season.', 'Soil moisture may refill.', 'Watch the PAGASA forecast.'],
+    [15, 'Low', '8 to 15 hPa below normal', 'Unsettled weather. A storm may be in the region.', 'Prepare for strong rain and wind.', 'Harvest what is ready.', 'Check PAGASA bulletins daily. Secure equipment.'],
+    [Infinity, 'Storm nearby', '15 hPa or more below normal', 'Typhoon conditions.', 'High risk of damage.', 'High risk of crop damage.', 'Suspend field work. Record the event as a disaster.'],
+  ] },
+  { id: 'sun', name: 'Sunlight', icon: 'sun', unit: 'W/m²', graph: 'Strongest sunlight per day', peak: 'W/m²', basis: 'Based on the strongest sunlight of each day. Days when the sensor failed are left out.', classes: [
+    [200, 'Very low', 'below 200 W/m²', 'Overcast and gloomy.', 'Dark forest floor.', 'Slow crop growth.', 'If it repeats on clear days, clean the sensor.'],
+    [500, 'Low', '200 to 500 W/m²', 'Cloudy.', 'Balanced light in the forest.', 'Enough for shade crops.', 'No action needed.'],
+    [800, 'Moderate', '500 to 800 W/m²', 'Partly sunny.', 'Healthy regeneration.', 'Good for most crops.', 'No action needed.'],
+    [1000, 'High', '800 to 1,000 W/m²', 'Bright tropical sun.', 'More evaporation in open areas.', 'Strong growth, with some heat stress.', 'No action needed.'],
+    [Infinity, 'Very high', 'more than 1,000 W/m²', 'Intense sun.', 'Hot soil. Fire risk in dry grassland.', 'Heat stress. Crop damage is possible.', 'Water new plantings. Watch dry grassland.'],
+  ] },
+  { id: 'soil', name: 'Soil moisture', icon: 'soil', unit: '%', graph: 'Mean soil moisture per day', peak: '%', basis: 'Based on the mean soil moisture of each day, at the depth of the TEROS 12.', classes: [
+    [10, 'Very dry', 'below 10%', 'Drought. High fire risk.', 'Grassland fires and biodiversity loss.', 'Severe stress and wilting.', 'Raise the fire watch. Water new plantings.'],
+    [21, 'Dry', '10 to 20%', 'Limited water.', 'Early sign of soil degradation.', 'Most crops need irrigation.', 'Water new plantings. Watch for fire.'],
+    [41, 'Moderate', '21 to 40%', 'Enough for daily conditions.', 'Balanced forest floor.', 'Hardy crops do well. Sensitive crops need water.', 'No action needed.'],
+    [61, 'Optimal', '41 to 60%', 'Healthy soil and water balance.', 'Supports the growth of native species.', 'Ideal for most crops.', 'Good time for tree planting.'],
+    [81, 'Wet', '61 to 80%', 'Puddles.', 'Flood-prone.', 'Risk of waterlogging.', 'Check slopes if heavy rain is forecast.'],
+    [Infinity, 'Saturated', '81% or more', 'Flooded soil.', 'Severe disturbance of habitat.', 'Unsuitable for most crops.', 'Avoid slopes. Watch for landslides.'],
+  ] },
+];
+/** Less rain than this in the wettest hour is a day without rain. */
+export const DRY = 0.1;
+/** The class of a value: -1 without data, or without rain. */
+export const classOf = (m: Measure, v: number | null) => (v == null || (m.id === 'rain' && v < DRY) ? -1 : m.classes.findIndex((c) => v < c[0]));
+/** The usual pressure of a station: the middle of its daily means. Ten days are needed. */
+export function normalPressure(days: readonly { press: number | null }[]): number | null {
+  const v = days.flatMap((d) => (d.press == null ? [] : [d.press])).sort((a, b) => a - b);
+  return v.length < 10 ? null : v[v.length >> 1];
+}

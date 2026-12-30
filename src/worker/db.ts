@@ -1,6 +1,6 @@
 import type { Daily } from '../shared/analysis.ts';
 import { MODELS } from '../shared/instruments.ts';
-import { KEYS, TZ_SECONDS } from '../shared/params.ts';
+import { KEYS, TZ_SECONDS, WEEK } from '../shared/params.ts';
 
 const COLS = KEYS.join(', ');
 // A reading that is already stored with the same values is left alone: writing it again would use up the free daily limit.
@@ -20,7 +20,9 @@ export const dayStart = (d: string) => Date.parse(d + 'T00:00:00Z') / 1000 - TZ_
 
 const HI = `-8.78469475556+1.61139411*temp+2.33854883889*rh-0.14611605*temp*rh-0.012308094*temp*temp-0.0164248277778*rh*rh+0.002211732*temp*temp*rh+0.00072546*temp*rh*rh-0.000003582*temp*temp*rh*rh`;
 /** One row per station and day. Pages, reports and checks read these instead of the 96 readings of each day. */
-export const DAY_COLS = ['n', 'temp', 'tmin', 'tmax', 'rain_atmos', 'rain_ecrn', 'rh', 'rhmin', 'press', 'pmin', 'solar', 'smax', 'wspd', 'gust', 'wn', 'wx', 'wy', 'vwc', 'sat_ec', 'stemp', 'vpd', 'hi', 'batt', 'signal', 'tilt', 'ltg', 'et0', 'dark'];
+export const DAY_COLS = ['n', 'temp', 'tmin', 'tmax', 'rain_atmos', 'rain_ecrn', 'rh', 'rhmin', 'press', 'pmin', 'solar', 'smax', 'wspd', 'gust', 'wn', 'wx', 'wy', 'vwc', 'sat_ec', 'stemp', 'vpd', 'hi', 'batt', 'signal', 'tilt', 'ltg', 'et0', 'dark', 'r1_atmos', 'r1_ecrn'];
+/** Rain of the wettest clock hour. The PAGASA rainfall classes are for one hour, not for a day or a 15-minute reading. */
+const HOUR = (k: string) => `CASE WHEN COUNT(${k})>0 THEN MAX(${Array.from({ length: 24 }, (_, h) => `SUM(CASE (ts/3600)%24 WHEN ${h} THEN ${k} ELSE 0 END)`).join(',')}) END`;
 // A rain day only counts when most of it was recorded: SUM of nothing stays NULL.
 export const DAY_SQL = `INSERT OR REPLACE INTO days (station_id, day, ${DAY_COLS.join(', ')})
  SELECT station_id, date(ts+${TZ_SECONDS},'unixepoch') d, COUNT(*), AVG(temp), MIN(COALESCE(tmin,temp)), MAX(COALESCE(tmax,temp)),
@@ -28,7 +30,8 @@ export const DAY_SQL = `INSERT OR REPLACE INTO days (station_id, day, ${DAY_COLS
   AVG(wspd), MAX(gust), COUNT(wdir), SUM(sin(radians(wdir))), SUM(cos(radians(wdir))),
   AVG(vwc), AVG(sat_ec), AVG(stemp), AVG(vpd), MAX(CASE WHEN temp>=27 AND rh>=40 THEN ${HI} ELSE temp END),
   MIN(batt), AVG(signal), AVG(tilt), SUM(ltg), SUM(et0),
-  SUM(CASE WHEN solar<=1 AND CAST(strftime('%H',ts+${TZ_SECONDS},'unixepoch') AS INTEGER) BETWEEN 9 AND 14 THEN 1 ELSE 0 END)
+  SUM(CASE WHEN solar<=1 AND CAST(strftime('%H',ts+${TZ_SECONDS},'unixepoch') AS INTEGER) BETWEEN 9 AND 14 THEN 1 ELSE 0 END),
+  ${HOUR('rain_atmos')}, ${HOUR('rain_ecrn')}
  FROM readings`;
 const dayOf = (ts: number) => new Date((ts + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
 /** Works out the summary again for every day that these times touch. */
@@ -40,6 +43,11 @@ export function summarise(db: D1Database, station: string, times: number[]): D1P
 }
 export async function daily(db: D1Database, station: string, from: string, to: string): Promise<Daily[]> {
   return (await db.prepare(`SELECT day, ${DAY_COLS.join(', ')} FROM days WHERE station_id=? AND day>=? AND day<=? ORDER BY day`).bind(station, from, to).all<Daily & Record<string, unknown>>()).results;
+}
+
+/** Every 15-minute reading of up to seven days, only the columns the graphs use, as rows of [ts, ...WEEK]. */
+export async function week(db: D1Database, station: string, from: string) {
+  return (await db.prepare(`SELECT ts, ${WEEK.join(', ')} FROM readings WHERE station_id=? AND ts>=? AND ts<? ORDER BY ts`).bind(station, dayStart(from), dayStart(from) + 7 * 86400).raw<(number | null)[]>());
 }
 
 export interface Pick { year?: number; quarter?: number; month?: number; day?: string }

@@ -1,3 +1,4 @@
+import { MEASURES, classOf, normalPressure } from '../src/shared/ranges.ts';
 import { can, cleanRoles, PERMS, ROLE_DEFAULTS } from '../src/shared/roles.ts';
 import { describe, expect, it } from 'vitest';
 import { parseCsv, toTs } from '../src/shared/csv.ts';
@@ -99,5 +100,14 @@ describe('account types', () => {
     const all = cleanRoles({ viewer: Object.fromEntries(PERMS.map((p) => [p, true])), user: { users: true, records: 'yes' } });
     expect(Object.keys(all.user)).toEqual([...PERMS]); expect(all.user.records).toBe(true);
     for (const r of ['users', 'roles', 'site', 'backup']) expect(can({ role: 'viewer', perm: all.viewer }, 'PUT', r), r).toBe(false);
+  });
+  it('ranges of each measurement', () => {
+    const m = (id: string) => MEASURES.find((x) => x.id === id)!, name = (id: string, v: number | null) => m(id).classes[classOf(m(id), v)]?.[1];
+    for (const x of MEASURES) { const l = x.classes.map((c) => c[0]); expect([...l].sort((a, b) => a - b), x.id).toEqual(l); expect(l.at(-1)).toBe(Infinity); expect(x.classes.every((c) => c.length === 7 && c.slice(1).every(Boolean)), x.id).toBe(true); }
+    expect([null, 0, 0.09, 0.1, 2.4, 2.5, 7.5, 15, 30].map((v) => name('rain', v))).toEqual([undefined, undefined, undefined, 'Light rain', 'Light rain', 'Moderate rain', 'Heavy rain', 'Intense rain', 'Torrential rain']);
+    expect([38.9, 39, 62, 89, 118].map((v) => name('wind', v))).toEqual(['Moderate', 'Signal 1 strength', 'Signal 2 strength', 'Signal 3 strength', 'Signal 4 or 5 strength']);
+    expect([-3, 4, 35].map((v) => name('press', v))).toEqual(['Normal', 'Slightly low', 'Storm nearby']);
+    expect(normalPressure(Array.from({ length: 9 }, () => ({ press: 991 })))).toBeNull();
+    expect(normalPressure([...Array.from({ length: 11 }, () => ({ press: 991 })), { press: 950 }, { press: null }])).toBe(991);
   });
 });

@@ -71,6 +71,7 @@ These alerts support, and do not replace, official PAGASA warnings.
 Cloudflare's free plan allows 5 million database rows read and 100,000 written a day.
 
 - `days` keeps one summary row per station and day, saved together with the readings. Pages, reports and checks read it instead of the 96 readings of each day. Every change to `readings` must also run `summarise()` in `src/worker/db.ts`.
+- The ranges on the Analysis page and what they mean are in `src/shared/ranges.ts`. One week of 15-minute detail reads at most 672 rows.
 - A reading that is already stored with the same values is not written again.
 - The Worker wakes every 5 minutes and reads up to 3 stations that are due, so each station is read about every 15 minutes. Cleaning runs once a day.
 - **Settings > Usage** shows today's use and the look-ups that read the most.

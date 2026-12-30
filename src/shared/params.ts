@@ -17,6 +17,8 @@ export const PARAMS = {
 
 export type Key = keyof typeof PARAMS;
 export const KEYS = Object.keys(PARAMS) as Key[];
+/** The measurements shown in 15-minute detail on the Analysis page. */
+export const WEEK = ['rain_atmos', 'rain_ecrn', 'temp', 'dew', 'rh', 'vpd', 'wspd', 'gust', 'wdir', 'press', 'solar', 'et0', 'vwc', 'stemp', 'batt', 'batt_mv', 'signal', 'tilt'] as const satisfies readonly Key[];
 export const TZ_SECONDS = 8 * 3600; // Asia/Manila, no daylight saving
 
 /** Map a sensor + measurement name (CSV header, workbook header or API) to a column. */

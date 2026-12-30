@@ -7,6 +7,7 @@ export interface Daily {
   vwc: number | null; sat_ec: number | null; stemp: number | null; vpd: number | null; hi: number | null;
   batt: number | null; signal: number | null; tilt: number | null; ltg: number | null; et0: number | null;
   /** 15-minute readings of no sunlight between 9 AM and 3 PM (24 possible) */ dark: number;
+  /** Rain of the wettest hour */ r1_atmos: number | null; r1_ecrn: number | null;
 }
 export type Gauge = 'rain_atmos' | 'rain_ecrn';
 export const gaugeName = (g: Gauge) => (g === 'rain_atmos' ? 'ATMOS 41 G2' : 'ECRN-100');
