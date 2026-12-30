@@ -4,6 +4,7 @@ import { inPa, usedCodes, type Env, type PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
 import { daily, saveRows } from './db.ts';
 import { zentraKey } from './zentra-settings.ts';
+import { pushArea } from './push.ts';
 import { fetchPage, toRows, type Page } from './zentra.ts';
 
 export interface Station { id: string; name: string; limits: string; auto_sync: number; sync_every: number; behind: number; auto_check: number; check_every: number; last_check_at: number | null; live: string | null; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
@@ -61,22 +62,26 @@ export async function syncStation(env: PaEnv, s: Station, now: number): Promise<
   return !done && !(rows.length && rows.at(-1)![0]! >= now - 7200) ? 'behind' : faultsOf(page);
 }
 
+const link = (env: PaEnv, s: Station) => `/?pa=${encodeURIComponent(env.pa)}&station=${encodeURIComponent(s.id)}#/alerts`;
 /** Compare findings with the open alerts. Notify on open, on escalation and on recovery, never on every check. */
 export async function applyFindings(env: PaEnv, s: Station, found: Finding[], now: number, keep: (rule: string) => boolean = () => false) {
   const open = (await env.DB.prepare('SELECT id, rule, severity, title, detail FROM alerts WHERE station_id=? AND resolved_at IS NULL').bind(s.id).all<{ id: number; rule: string; severity: string; title: string; detail: string }>()).results;
-  const stmts: D1PreparedStatement[] = [], messages: { critical: boolean; subject: string; text: string }[] = [];
+  const stmts: D1PreparedStatement[] = [], messages: { critical: boolean; subject: string; text: string; title: string }[] = [];
   for (const f of found) {
     const o = open.find((x) => x.rule === f.rule);
     if (!o) stmts.push(env.DB.prepare('INSERT INTO alerts (station_id, rule, severity, title, detail, opened_at) VALUES (?,?,?,?,?,?)').bind(s.id, f.rule, f.severity, f.title, f.detail, now));
     else if (o.severity !== f.severity || o.title !== f.title || o.detail !== f.detail) stmts.push(env.DB.prepare('UPDATE alerts SET severity=?, title=?, detail=? WHERE id=?').bind(f.severity, f.title, f.detail, o.id));
-    if (!o || (o.severity !== 'critical' && f.severity === 'critical')) messages.push({ critical: f.severity === 'critical', subject: `[${f.severity.toUpperCase()}] ${s.name}: ${f.title}`, text: f.detail });
+    if (!o || (o.severity !== 'critical' && f.severity === 'critical')) messages.push({ critical: f.severity === 'critical', subject: `[${f.severity.toUpperCase()}] ${s.name}: ${f.title}`, text: f.detail, title: f.title });
   }
   for (const o of open) if (!keep(o.rule) && !found.some((f) => f.rule === o.rule)) {
     stmts.push(env.DB.prepare('UPDATE alerts SET resolved_at=? WHERE id=?').bind(now, o.id));
-    messages.push({ critical: o.severity === 'critical', subject: `[RESOLVED] ${s.name}: ${o.title}`, text: 'The condition has cleared.' });
+    messages.push({ critical: o.severity === 'critical', subject: `[RESOLVED] ${s.name}: ${o.title}`, text: 'The condition has cleared.', title: `Solved: ${o.title}` });
   }
   if (stmts.length) await env.DB.batch(stmts);
   if (!messages.length) return;
+  // One notification per station and run, the most serious first.
+  const first = messages.find((m) => m.critical && !m.title.startsWith('Solved')) ?? messages[0], rest = messages.filter((m) => m !== first).map((m) => m.title);
+  await pushArea(env, { title: `${s.name}: ${first.title}`, body: [first.text, rest.length ? `Also: ${rest.slice(0, 4).join(', ')}` : ''].filter(Boolean).join('\n').slice(0, 900), tag: s.id, url: link(env, s), critical: messages.some((m) => m.critical) }).catch((e) => console.error('push', s.id, String(e)));
   const contacts = (await env.DB.prepare('SELECT station_id, channel, address, critical_only FROM contacts WHERE station_id IS NULL OR station_id=?').bind(s.id).all<Contact>()).results;
   await Promise.all(contacts.flatMap((c) => messages.filter((m) => m.critical || !c.critical_only).map((m) => send(env, c, m.subject, m.text).catch((e) => console.error('notify failed', c.channel, String(e))))));
 }
@@ -93,12 +98,14 @@ export async function notifyTeam(env: PaEnv, s: Station): Promise<{ sent: number
   if (!found.length) throw new Bad('This station has no open problem to report.');
   const critical = found.some((f) => f.severity === 'critical');
   const to = (await env.DB.prepare('SELECT station_id, channel, address, critical_only FROM contacts WHERE station_id IS NULL OR station_id=?').bind(s.id).all<Contact>()).results.filter((c) => critical || !c.critical_only);
-  if (!to.length) throw new Bad('No one is set to receive this yet. An administrator can add contacts in Settings.');
+  const dev = await pushArea(env, { title: `${s.name}: please check the station`, body: found.map((f) => f.title).join(', ').slice(0, 900), tag: `${s.id}-ask`, url: link(env, s), critical });
+  if (!to.length && dev.sent) return { sent: dev.sent, failed: dev.failed.length };
+  if (!to.length) throw new Bad('No one is set to receive this yet. Each person can turn on alerts in Settings, App and notifications.');
   const text = found.map((f) => `${f.title}\n${f.detail}`).join('\n\n');
   const res = await Promise.allSettled(to.map((c) => send(env, c, `${s.name}: please check the station`, text)));
   const failed = res.filter((x) => x.status === 'rejected');
-  if (failed.length === to.length) throw new Bad(`The message was not sent: ${(failed[0] as PromiseRejectedResult).reason?.message ?? 'unknown error'}.`);
-  return { sent: to.length - failed.length, failed: failed.length };
+  if (failed.length === to.length && !dev.sent) throw new Bad(`The message was not sent: ${(failed[0] as PromiseRejectedResult).reason?.message ?? 'unknown error'}.`);
+  return { sent: to.length - failed.length + dev.sent, failed: failed.length + dev.failed.length };
 }
 
 /** Judge the station by the saved readings and by `fresh` ones that were only looked at. */

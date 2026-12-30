@@ -75,3 +75,7 @@ Cloudflare's free plan allows 5 million database rows read and 100,000 written a
 - A reading that is already stored with the same values is not written again.
 - The Worker wakes every 5 minutes and reads up to 3 stations that are due, or by turns when there are more than 3. A status check reads the last 3 hours from ZENTRA and saves no readings. The Overview page asks for the current state once a minute while it is open. Cleaning runs once a day.
 - **Settings > Usage** shows today's use and the look-ups that read the most.
+
+## App and notifications
+
+The site can be installed as an app (`public/manifest.webmanifest`, `public/sw.js`). Alerts reach phones and computers by Web Push, without an outside account. The key pair is made on first use and its private half is sealed with `SETTINGS_KEY`. Each person switches alerts on per device in Settings > App and notifications, and receives those of their own protected area.

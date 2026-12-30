@@ -11,6 +11,7 @@ import { Overview, Problems } from './overview.tsx';
 import { useProblems, type Problem } from './station.ts';
 import { ROLE_NAME } from '../shared/roles.ts';
 import { api, manila, may, mayEdit, openSettings, session, useApi, type Me, type Row, type Site } from './api.ts';
+import { AskPush, claimDevice, releaseDevice } from './push.tsx';
 import { ReportPage } from './report-page.tsx';
 import { Err, Head, Tbl } from './ui.tsx';
 
@@ -30,8 +31,12 @@ type Go = [page: string, label: string, icon: IconName];
 const NAV: Go[] = [['', 'Overview', 'home'], ['analysis', 'Analysis', 'chart'], ['report', 'Report', 'file']];
 const Logo = ({ s = 26 }: { s?: number }) => (session.site.logo ? <img src={session.site.logo} alt="" width={s + 10} height={s + 10} /> : <Icon n="rain" s={s} w={1.9} />);
 const NONE: Row[] = [];
+// A notification opens the station it is about.
+const from = new URLSearchParams(location.search);
+if (from.has('station')) { localStorage.setItem('pa', from.get('pa') ?? ''); localStorage.setItem('station', from.get('station')!); history.replaceState(null, '', location.pathname + location.hash); }
 function App({ me, out }: { me: Me; out: () => void }) {
   const [hash, setHash] = useState(location.hash), { data: ov, error, reload } = useApi<Ov>('overview'), [sid, setSid] = useState(localStorage.getItem('station') ?? ''), [area, setArea] = useState(localStorage.getItem('pa') ?? '');
+  useEffect(() => { claimDevice().catch(() => {}); }, []);
   const [set, setSet] = useState<string | null>(null), [mini, setMini] = useState(localStorage.getItem('menu') === 'mini'), [sheet, setSheet] = useState<'database' | 'more' | null>(null), [, redraw] = useState(0);
   useEffect(() => {
     const f = () => { setHash(location.hash); setSheet(null); scrollTo(0, 0); }, o = (e: Event) => { setSheet(null); setSet((e as CustomEvent<string>).detail); };
@@ -72,7 +77,7 @@ function App({ me, out }: { me: Me; out: () => void }) {
         <a className="iconb" href="#/alerts" aria-label={`Alerts: ${notices} open`}><Icon n="bell" s={18} />{notices > 0 && <b className="count">{notices}</b>}</a>
         <details className="me" key={hash + set}><summary aria-label={`Account: ${me.name || me.username}`}>{initials(me.name || me.username)}</summary><div><p><b>{me.name || me.username}</b><br /><span className="soft">{me.username}, {ROLE_NAME[me.role]}</span></p><button onClick={() => openSettings('account')}>Account</button><button onClick={out}>Sign out</button></div></details></header>
       <main className={page === 'database' ? 'dbm' : undefined}><Err e={error} />{ov && !pa && <p className="note">Your account has no protected area yet. Ask an administrator to choose one.</p>}
-        {ov && here && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={ov.stations} choose={choose} /> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'report' ? <ReportPage key={k} s={s} stations={here.stations} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div>
+        {ov && here && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <><AskPush /><Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={ov.stations} choose={choose} /></> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'report' ? <ReportPage key={k} s={s} stations={here.stations} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div>
     {news.length > 0 && <div className="toast" role="alert"><Icon n="bell" /><div><b>{news[0].title}</b><p className="soft">{ov?.stations.find((x) => x.pa === news[0].pa && x.id === news[0].station_id)?.name}{news.length > 1 ? `, and ${news.length - 1} more` : ''}</p><p>{news[0].detail}</p><div className="acts"><a className="btn" href="#/alerts" onClick={() => { choose(news[0].pa, news[0].station_id); setNews(NONE); }}>Open alerts</a><button onClick={() => setNews(NONE)}>Close</button></div></div></div>}
     {sheet && <button className="shade" aria-label="Close" onClick={() => setSheet(null)} />}
     {sheet && <div className="sheet" role="dialog" aria-label={sheet === 'more' ? 'More' : 'Database'}><h2>{sheet === 'more' ? 'More' : 'Database'}</h2>{sheet === 'database' ? pages.map(([p, l]) => <a key={p} href={`#/database/${p}`} aria-current={inDb && sub === p ? 'page' : undefined} onClick={() => setSheet(null)}><span>{l}</span><Icon n="chev" s={16} /></a>) : <><a href="#/alerts" aria-current={page === 'alerts' ? 'page' : undefined} onClick={() => setSheet(null)}><Icon n="bell" /><span>Alerts</span>{notices > 0 && <b className="count">{notices}</b>}</a><button onClick={() => openSettings()}><Icon n="cog" /><span>Settings</span></button><button onClick={out}><Icon n="exit" /><span>Sign out</span></button></>}</div>}
@@ -87,7 +92,7 @@ function Root() {
     api('auth/state').then((s) => { applySite(s.site); session.me = s.user; setSt(s); }, (e) => setErr(e.message));
     const f = () => enter(null); addEventListener('signed-out', f); return () => removeEventListener('signed-out', f);
   }, []);
-  const out = () => api('auth/logout', 'POST', {}).then(() => enter(null), (e) => alert(`Not signed out: ${e.message}`));
+  const out = () => releaseDevice().catch(() => {}).then(() => api('auth/logout', 'POST', {}).then(() => enter(null), (e) => alert(`Not signed out: ${e.message}`)));
   if (!st) return <main><Err e={err} />{!err && <p>Loading…</p>}</main>;
   if (!st.user) return <Login setup={st.setup_needed} done={enter} />;
   return st.user.must_change ? <ForcedPassword done={enter} out={out} /> : <App key={st.user.id} me={st.user} out={out} />;

@@ -10,5 +10,5 @@ export const paCodes = (env: Env) => Object.keys(env).filter((k) => k.startsWith
 /** Areas in use. The other PA_ databases are spare, waiting for a new protected area. */
 export async function usedCodes(env: Env) { const have = new Set(paCodes(env)); return (await env.DB.prepare('SELECT code FROM protected_areas ORDER BY code').all<{ code: string }>()).results.map((r) => r.code).filter((c) => have.has(c)); }
 /** The same environment, but DB is the database of one protected area. */
-export interface PaEnv extends Env { pa: string }
-export function inPa(env: Env, code: string | null | undefined): PaEnv | null { const DB = paDb(env, code); return DB && { ...env, DB, pa: code! }; }
+export interface PaEnv extends Env { pa: string; /** accounts and their devices */ central: D1Database }
+export function inPa(env: Env, code: string | null | undefined): PaEnv | null { const DB = paDb(env, code); return DB && { ...env, DB, pa: code!, central: env.DB }; }

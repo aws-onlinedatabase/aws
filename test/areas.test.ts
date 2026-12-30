@@ -1,3 +1,5 @@
+import { open as decrypt } from './push.test.ts';
+import { b64u, un64u } from '../src/worker/push.ts';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getPlatformProxy } from 'wrangler';
@@ -5,7 +7,7 @@ import worker from '../src/worker/index.ts';
 import { inPa, type Env } from '../src/worker/env.ts';
 import { zentraKey } from '../src/worker/zentra-settings.ts';
 import { DAY_SQL } from '../src/worker/db.ts';
-import { runAll, runNow } from '../src/worker/monitor.ts';
+import { applyFindings, runAll, runNow } from '../src/worker/monitor.ts';
 import { KEYS } from '../src/shared/params.ts';
 
 let env: Env, close: () => Promise<void>;
@@ -374,5 +376,39 @@ describe('protected areas', () => {
       const kept = new Set((await area.DB.prepare('SELECT ts FROM readings WHERE station_id=?').bind(id).all<{ ts: number }>()).results.map((r) => r.ts)); expect(have.filter((x) => !kept.has(x)).map((x) => (x - now) / 900)).toEqual([]);
       expect((await st())!.n).toBe(new Set(have).size);
     } finally { globalThis.fetch = real; }
+  });
+  it('sends alerts to the devices of the area, and only there', async () => {
+    const now = Math.floor(Date.now() / 60000) * 60, id = 'z6-222', area = inPa(env, 'BPNML')!, dev: Record<string, { pair: CryptoKeyPair; auth: Uint8Array; body: any }> = {};
+    const add = async (who: string, host = 'fcm.googleapis.com', critical_only = false) => {
+      const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair, auth = crypto.getRandomValues(new Uint8Array(16));
+      const body = { endpoint: `https://${host}/send/${who}`, keys: { p256dh: b64u((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer), auth: b64u(auth) }, critical_only };
+      dev[who] = { pair, auth, body }; return (await call(who, 'push', 'POST', body)).status;
+    };
+    await area.DB.prepare('DELETE FROM alerts WHERE station_id=?').bind(id).run(); await env.DB.prepare("UPDATE users SET pa='BPNML', role='user', disabled=0 WHERE username='bessang'").run();
+    const key = (await call('look', 'push')).body.key; expect((await call('lbpl', 'push')).body.key).toBe(key); expect(un64u(key).length).toBe(65);
+    expect(JSON.stringify((await env.DB.prepare('SELECT * FROM push_key').first()))).not.toContain('\\"d\\"');
+    for (const h of ['evil.example', 'fcm.googleapis.com.evil.example', 'localhost', 'fcm.googleapis.com:8443', 'x@evil.example']) expect(await add('bessang', h), h).toBe(400);
+    expect(await Promise.all([add('bessang'), add('lbpl'), add('look')])).toEqual([200, 200, 200]); expect(await add('admin', 'web.push.apple.com', true)).toBe(200);
+    expect((await call('bessang', 'push', 'POST', { ...dev.bessang.body, keys: { p256dh: 'AAAA', auth: 'AAAA' } })).status).toBe(400);
+    // Another account can neither test nor remove this device.
+    expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.bessang.body.endpoint })).status).toBe(400); await call('lbpl', 'push/off', 'POST', { endpoint: dev.bessang.body.endpoint });
+    expect((await call('bessang', 'push/state', 'POST', { endpoint: dev.bessang.body.endpoint })).body).toEqual({ on: true, critical_only: false });
+    const real = globalThis.fetch, got: [string, any][] = []; let status = 201;
+    globalThis.fetch = (async (u: string, o: any) => {
+      const who = new URL(u).pathname.split('/').pop()!; got.push([who, JSON.parse(await decrypt(o.body, dev[who].pair, dev[who].auth))]);
+      const [, t, k] = /^vapid t=(.+), k=(.+)$/.exec(o.headers.Authorization)!, [h, p, s] = t.split('.'); expect(k).toBe(key);
+      expect(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await crypto.subtle.importKey('raw', un64u(k), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']), un64u(s), new TextEncoder().encode(`${h}.${p}`))).toBe(true);
+      expect(JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/')))).toMatchObject({ aud: new URL(u).origin }); return new Response(null, { status });
+    }) as any;
+    try {
+      const st = (await area.DB.prepare('SELECT * FROM stations WHERE id=?').bind(id).first<any>())!, f = (rule: string, severity: string, title: string) => ({ rule, severity, title, detail: `${title}.` }) as any;
+      await applyFindings(area, st, [f('signal', 'warning', 'Weak signal')], now); expect(got.map((x) => x[0])).toEqual(['bessang']);
+      expect(got[0][1]).toMatchObject({ title: 'z6-222: Weak signal', body: 'Weak signal.', tag: id, url: '/?pa=BPNML&station=z6-222#/alerts', critical: false }); got.length = 0;
+      await applyFindings(area, st, [f('signal', 'warning', 'Weak signal'), f('offline', 'critical', 'Station offline')], now); expect(got.map((x) => [x[0], x[1].title]).sort()).toEqual([['admin', 'z6-222: Station offline'], ['bessang', 'z6-222: Station offline']]); got.length = 0;
+      await applyFindings(area, st, [f('signal', 'warning', 'Weak signal'), f('offline', 'critical', 'Station offline')], now); expect(got).toEqual([]); // nothing new, nothing sent
+      await env.DB.prepare("UPDATE users SET disabled=1 WHERE username='bessang'").run(); await applyFindings(area, st, [], now); expect(got.map((x) => x[1].title)).toEqual(['z6-222: Solved: Station offline']); await env.DB.prepare("UPDATE users SET disabled=0 WHERE username='bessang'").run();
+      expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.lbpl.body.endpoint })).status).toBe(200);
+      status = 410; expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.lbpl.body.endpoint })).status).toBe(400); expect((await call('lbpl', 'push/state', 'POST', { endpoint: dev.lbpl.body.endpoint })).body.on).toBe(false);
+    } finally { globalThis.fetch = real; await env.DB.prepare('DELETE FROM push_subs').run(); }
   });
 });

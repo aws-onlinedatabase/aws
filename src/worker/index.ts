@@ -4,6 +4,7 @@ import { Bad } from './errors.ts';
 import { adminRoute, backupRoute, binRoute, emptyBins, nameOf, toBin } from './admin.ts';
 import { log, logError, logRoute, pruneLogs, type Note } from './audit.ts';
 import { usageRoute, usageTick, usageWarn } from './usage.ts';
+import { pushRoute } from './push.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
 import { addInstruments, daily, dayStart, readingPage, saveRows, week } from './db.ts';
@@ -25,6 +26,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
   if (!can(me, m, a, sub)) throw new Bad('Your account cannot do this. Ask an administrator to allow it in Role Manager.', 403);
   if (a === 'users') return users(req, env, me, id, note);
   if (['site', 'roles', 'storage', 'area-name', 'zentra-add'].includes(a)) return adminRoute(req, env, a, id, note);
+  if (a === 'push') return pushRoute(req, env, me, id);
   if (a === 'usage') return usageRoute(req, env, q, note);
   if (a === 'activity') return logRoute(req, env, q, note);
 
