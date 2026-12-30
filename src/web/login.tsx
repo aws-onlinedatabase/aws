@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons.tsx';
 import { api, session, type Me } from './api.ts';
-import { accent, isDark, setLook } from './look.ts';
+import { accent, installed, isDark, setLook } from './look.ts';
 import { Modal } from './ui.tsx';
+import { InstallApp, installNow } from './push.tsx';
 import { readSun, type Sun } from './sun.ts';
 import { fly } from './sunpath.ts';
 import { MIN_PASSWORD } from '../shared/roles.ts';
 import { LAND_TEXT, type Slot } from '../shared/landing.ts';
 
+const VERSION = '1.0.0';
 export const DEV = 'Developed by John Paul V. Ibo';
 const greeting = (h: number) => (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
 const line = (y: (x: number) => number, w: number, h: number, step: number) => { let d = `M0 ${h}`; for (let x = 0; x <= w; x += step) d += `L${x} ${y(x).toFixed(1)}`; return `${d}L${w} ${h}Z`; };
@@ -48,9 +50,10 @@ export function Stage({ children, after, land, h1, h2 }: { children: ReactNode; 
     {land ? children : <><div className="gate"><ModeButton dark={dark} />{children}</div><p className="dev">{DEV}</p></>}{after}
   </Tag>;
 }
-function Input({ label, name, type = 'text', auto, value }: { label: string; name: string; type?: string; auto: string; value?: string }) {
+/** With an icon, the label is inside the box. */
+function Input({ label, name, type = 'text', auto, value, icon }: { label: string; name: string; type?: string; auto: string; value?: string; icon?: IconName }) {
   const [show, setShow] = useState(false), pw = type === 'password';
-  return <div className="field"><label htmlFor={`f-${name}`}>{label}</label><span><input id={`f-${name}`} name={name} type={pw && !show ? 'password' : 'text'} autoComplete={auto} defaultValue={value} />{pw && <button type="button" className="eye" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}><Icon n={show ? 'eye' : 'eyeoff'} /></button>}</span></div>;
+  return <div className={`field${icon ? ' in' : ''}`}>{!icon && <label htmlFor={`f-${name}`}>{label}</label>}<span>{icon && <Icon n={icon} s={20} />}<input id={`f-${name}`} aria-label={icon && label} placeholder={icon && label} name={name} type={pw && !show ? 'password' : 'text'} autoComplete={auto} defaultValue={value} />{pw && <button type="button" className="eye" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}><Icon n={show ? 'eye' : 'eyeoff'} /></button>}</span></div>;
 }
 function usePost(send: (v: Record<string, string>) => Promise<{ user: Me }>, done: (u: Me) => void, check: (v: Record<string, string>) => string) {
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
@@ -71,23 +74,26 @@ export const Privacy = ({ close }: { close: () => void }) => <Modal title="Priva
       <h3>Who can see it</h3><p>Signed-in users see the records of their own protected area. Only administrators see accounts and alert contacts. The data is stored with Cloudflare.</p>
       <h3>Your rights</h3><p>You may ask your administrator to see, correct or remove your personal data.{session.site.dpo && <> Data Protection Officer: {session.site.dpo}</>}</p></Modal>;
 export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }) {
-  const saved = localStorage.getItem('username') ?? '', [forgot, setForgot] = useState(false), [privacy, setPrivacy] = useState(false);
+  const saved = localStorage.getItem('username') ?? '', [forgot, setForgot] = useState(false), [privacy, setPrivacy] = useState(false), [steps, setSteps] = useState(false);
   const code = useRef(/^#setup=([\w-]+)/.exec(location.hash)?.[1] ?? '');
   const f = usePost((v) => { if (!setup) v.remember ? localStorage.setItem('username', v.username.trim()) : localStorage.removeItem('username'); return api(setup ? 'auth/setup' : 'auth/login', 'POST', { ...v, code: v.code ?? code.current }); },
     (u) => { if (setup) location.hash = ''; done(u); },
     (v) => (!v.username.trim() ? 'Enter a username.' : !v.password ? 'Enter a password.' : setup ? twice(v) : ''));
-  const notice = privacy && <Privacy close={() => setPrivacy(false)} />;
-  return <Stage after={notice}><form className="lform" onSubmit={f.submit} noValidate>
+  const notice = <>{privacy && <Privacy close={() => setPrivacy(false)} />}{steps && <Modal title="Install the app" close={() => setSteps(false)}><InstallApp /></Modal>}</>;
+  return <Stage after={notice}><form className={`lform${setup ? '' : ' mid'}`} onSubmit={f.submit} noValidate>
       {setup ? <><h1>Set up the app</h1><p className="sub">Create the first administrator account. This screen appears only once, before anyone has signed in.</p>{!code.current && <Input label="Setup code" name="code" auto="off" />}<Input label="Full name" name="name" auto="name" /></>
         : <><h1>{greeting(new Date().getHours())}</h1><p className="sub">Sign in to see your station.</p></>}
-      <Input label={setup ? 'Choose a username' : 'Username'} name="username" auto="username" value={setup ? '' : saved} />
-      <Input label={setup ? `Password (at least ${MIN_PASSWORD} characters)` : 'Password'} name="password" type="password" auto={setup ? 'new-password' : 'current-password'} />
+      <Input icon={setup ? undefined : 'user'} label={setup ? 'Choose a username' : 'Enter your username'} name="username" auto="username" value={setup ? '' : saved} />
+      <Input icon={setup ? undefined : 'lock'} label={setup ? `Password (at least ${MIN_PASSWORD} characters)` : 'Enter your password'} name="password" type="password" auto={setup ? 'new-password' : 'current-password'} />
       {setup && <Input label="Repeat password" name="repeat" type="password" auto="new-password" />}
       {f.err && <p className="err" role="alert">{f.err}</p>}
       {!setup && <div className="row"><label className="chk"><input type="checkbox" name="remember" defaultChecked={!!saved} />Remember username</label><button type="button" className="tlink" onClick={() => setForgot(true)}>Forgot password?</button></div>}
       {forgot && <p className="sub" role="status">Ask your administrator to reset your password.</p>}
-      <div className="go"><button className="primary big" disabled={f.busy}>{f.busy ? (setup ? 'Creating account…' : 'Signing in…') : setup ? 'Create administrator' : 'Sign in'}</button>{!setup && <a className="btn big" href="#/welcome"><Icon n="info" s={18} />About AWS</a>}</div>
-      <p className="pv"><span className="mdev">{DEV}<br /></span>By {setup ? 'creating the account' : 'signing in'}, you agree to the <button type="button" className="tlink" onClick={() => setPrivacy(true)}>Privacy Notice</button> (RA 10173).</p>
+      <button className="primary big" disabled={f.busy}>{f.busy ? (setup ? 'Creating account…' : 'Signing in…') : setup ? 'Create administrator' : 'Sign in'}</button>
+      <p className="pv">By {setup ? 'creating the account' : 'signing in'}, you agree to the <button type="button" className="tlink" onClick={() => setPrivacy(true)}>Privacy Notice</button> (RA 10173).</p>
+      {!setup && <><p className="safe"><Icon n="shield" s={18} />Secure access to your weather station</p>
+        {!installed() && <button type="button" className="tlink inst-l" onClick={async () => { if (!(await installNow())) setSteps(true); }}><Icon n="install" s={18} />Install the AWS app on your phone</button>}
+        <p className="foot"><a href="#/welcome">About AWS</a><span>Version {VERSION}</span></p></>}<p className="mdev">{DEV}</p>
     </form></Stage>;
 }
 

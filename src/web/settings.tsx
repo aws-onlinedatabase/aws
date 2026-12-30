@@ -102,13 +102,13 @@ function About({ c }: { c: Ctx }) {
       {tab === 'apps' && <><p className="soft">Links in the <b>Get the app</b> menu, on the landing page and the sign-in page. Upload each installer to Google Drive, set sharing to <b>Anyone with the link</b>, then paste the link here. An empty box shows Coming soon.</p>
         {([['android', 'Android (.apk)'], ['win', 'Windows (.exe or .zip)'], ['mac', 'Mac (.dmg or .zip)']] as const).map(([k, t]) => <Text key={k} label={t}><input type="url" inputMode="url" maxLength={1000} placeholder="https://drive.google.com/file/d/…/view" value={v.apps[k]} onChange={(e) => set({ ...v, apps: { ...v.apps, [k]: e.target.value } })} /></Text>)}</>}
       <Err e={err} /><div className="end">{msg && saved === tab && <span role="status">{msg}</span>}{tab !== 'apps' && <button type="button" onClick={() => setSee(!see)}>{see && tab === 'about' ? 'Edit' : 'Preview'}</button>}<button className="primary" disabled={busy}>Save</button></div></form>
-    {tab === 'landing' && <VideoSet />}{tab === 'landing' && see && createPortal(<Peek close={() => setSee(false)}><Landing land={v.land} areas={c.areas.map((a) => a.name)} videos={session.videos} back={{ label: 'Close preview', go: () => setSee(false) }} /></Peek>, document.body)}</>;
+    {tab === 'landing' && <VideoSet />}{tab === 'landing' && see && createPortal(<Peek close={() => setSee(false)}><Landing land={v.land} areas={c.areas.map((a) => a.name)} videos={session.videos} still /></Peek>, document.body)}</>;
 }
 /** The landing page with texts that are not saved yet, over the whole screen. */
 function Peek({ close, children }: { close: () => void; children: ReactNode }) {
   const el = useRef<HTMLDialogElement>(null);
   useEffect(() => { el.current!.showModal(); el.current!.scrollTop = 0; }, []);
-  return <dialog ref={el} className="lp-peek" aria-label="Preview of the landing page" onCancel={(e) => { e.stopPropagation(); if (e.target !== el.current) return; e.preventDefault(); close(); }}><Suspense>{children}</Suspense></dialog>;
+  return <dialog ref={el} className="lp-peek" aria-label="Preview of the landing page" onCancel={(e) => { e.stopPropagation(); if (e.target !== el.current) return; e.preventDefault(); close(); }}><button type="button" className="lp-x" aria-label="Close" title="Close" onClick={close}><Icon n="x" s={20} /></button><Suspense>{children}</Suspense></dialog>;
 }
 /** Which protected area the section changes. Administrators can switch here. */
 const AreaPick = ({ c }: { c: Ctx }) => <div className="areabar"><Icon n="pin" s={16} />{c.areas.length > 1 ? <select aria-label="Protected area of these settings" value={c.area?.code} onChange={(e) => c.choose(e.target.value)}>{c.areas.map((a) => <option key={a.code} value={a.code}>{a.name}</option>)}</select> : <b>{c.area?.name ?? 'No protected area'}</b>}</div>;

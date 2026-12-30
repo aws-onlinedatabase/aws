@@ -27,12 +27,12 @@ function Player({ videos, close }: { videos: Videos; close: () => void }) {
     <video key={kind} ref={film} src={`/api/video/${kind}?v=${videos[kind]!.at}`} controls autoPlay playsInline onLoadedMetadata={(e) => { if (at.current) e.currentTarget.currentTime = at.current; }} onEnded={() => box.current!.close()} /></dialog>;
 }
 
-/** `back` is there for someone already signed in, and for the preview in Settings. */
-export default function Landing({ areas, videos, land = session.site.land, back }: { areas: string[]; videos: Videos; land?: Land; back?: { label: string; go: () => void } }) {
+/** `back` is there for someone already signed in. `still`: the preview in Settings, where Sign in does nothing. */
+export default function Landing({ areas, videos, land = session.site.land, back, still }: { areas: string[]; videos: Videos; land?: Land; back?: { label: string; go: () => void }; still?: boolean }) {
   const [play, setPlay] = useState(false), [privacy, setPrivacy] = useState(false), [, redraw] = useState(0), dark = isDark(), night = dark ? '-dark' : '';
   useEffect(() => { const f = () => redraw((n) => n + 1); addEventListener('look', f); return () => removeEventListener('look', f); }, []);
   const go = (id: string) => () => document.getElementById(id)!.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  const enter = back ? <button type="button" className="lp-btn" onClick={back.go}>{back.label}</button> : <a className="lp-btn" href="#/login">Sign in</a>, cover = <img src={pic(`cover${night}`)} alt="The app on a computer" width="1280" height="720" />;
+  const enter = still ? <button type="button" className="lp-btn">Sign in</button> : back ? <button type="button" className="lp-btn" onClick={back.go}>{back.label}</button> : <a className="lp-btn" href="#/login">Sign in</a>, cover = <img src={pic(`cover${night}`)} alt="The app on a computer" width="1280" height="720" />;
   return <div className="lp">
     <nav aria-label="Main"><button type="button" onClick={go('reads')}>What it measures</button><button type="button" onClick={go('does')}>What it does</button><ModeButton dark={dark} />{enter}</nav>
     <Stage h1={land.h1} h2={land.h2} land={<div className="lp-acts">{enter}<GetApp /></div>}>{videos.wide || videos.tall ? <button type="button" className="lp-play" onClick={() => setPlay(true)}>{cover}<span><i />Watch the video</span></button> : <div className="lp-play">{cover}</div>}</Stage>

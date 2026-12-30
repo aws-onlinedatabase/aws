@@ -33,10 +33,12 @@ async function turnOn() {
   await save(s);
 }
 
+/** Opens the browser's own install window. False when the browser has none, so the steps must be shown instead. */
+export async function installNow() { const a = ask; if (!a) return false; await a.prompt(); if ((await a.userChoice).outcome === 'accepted') ask = null; tell(); return true; }
 export function InstallApp() {
   const [, redraw] = useState(0);
   useEffect(() => { const f = () => redraw((n) => n + 1); changed.addEventListener('x', f); return () => changed.removeEventListener('x', f); }, []);
-  return <>{installed() ? <p>The app is installed on this device.</p> : ask ? <div className="line-r"><span>Opens from your home screen or desktop, in its own window.</span><button className="primary" onClick={async () => { const a = ask!; await a.prompt(); if ((await a.userChoice).outcome === 'accepted') ask = null; redraw((n) => n + 1); }}>Install app</button></div>
+  return <>{installed() ? <p>The app is installed on this device.</p> : ask ? <div className="line-r"><span>Opens from your home screen or desktop, in its own window.</span><button className="primary" onClick={installNow}>Install app</button></div>
       : apple ? <ol><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Share</b>, then <b>Add to Home Screen</b>.</li><li>Open the app from your home screen and turn on alerts under Settings, Notifications.</li></ol>
         : <p className="soft">Open the menu of your browser and choose <b>Install app</b> or <b>Add to Home screen</b>. Chrome and Edge support this. If the app is already installed, open it from your home screen or desktop.</p>}</>;
 }
