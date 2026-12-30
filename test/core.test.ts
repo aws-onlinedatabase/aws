@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { parseCsv, toTs } from '../src/shared/csv.ts';
+import { KEYS, convert } from '../src/shared/params.ts';
+import { compass, heatBand, heatIndex, tempBand } from '../src/shared/classify.ts';
+import { gaugeFaults, pearson, periodRange, pickGauge, windMean, type Daily } from '../src/shared/analysis.ts';
+import { DEFAULT_LIMITS, evaluate, type Reading } from '../src/shared/rules.ts';
+import { nextCursor, toRows } from '../src/worker/zentra.ts';
+
+const at = (row: (number | null)[], k: (typeof KEYS)[number]) => row[KEYS.indexOf(k) + 1];
+const day = (d: string, o: Partial<Daily>) => ({ day: d, n: 96, dark: 0, ...o }) as Daily;
+
+describe('import', () => {
+  const zentra = ['"Date","Time (Asia/Manila)","Port 1","Port 1","Port 2","Port 1",""', '"","","ATMOS 41 G2","ATMOS 41 G2","ECRN-100","ATMOS 41 G2","Signal Strength"',
+    '"",""," Drop Counts","hPa VPD","mm Precipitation","mm Precipitation","% Signal"', '"2025/08/26","12:00 AM",3,7.65,0.4,0.426,62', '"2025/08/26","12:30 PM",0,"",0.0,0.0,75'].join('\n');
+  it('reads the ZENTRA export and keeps the two gauges apart', () => {
+    const p = parseCsv(zentra);
+    expect(p.rows).toHaveLength(2);
+    expect(at(p.rows[0], 'rain_ecrn')).toBe(0.4);
+    expect(at(p.rows[0], 'rain_atmos')).toBe(0.426);
+    expect(at(p.rows[0], 'vpd')).toBe(0.765);
+    expect(at(p.rows[1], 'vpd')).toBeNull();
+    expect(at(p.rows[0], 'signal')).toBe(62);
+    expect(new Date(p.rows[0][0]! * 1000).toISOString()).toBe('2025-08-25T16:00:00.000Z');
+  });
+  it('reads the workbook layout, converts kPa and merges half-empty duplicates', () => {
+    const p = parseCsv('Date,Time,ATMOS 41 G2 - Air Temperature (°C),ATMOS 41 G2 - Atmospheric Pressure (kPa)\n45899,1.0416666666666666E-2,,85.02\n45899,1.0416666666666666E-2,17.9,');
+    expect(p.duplicates).toBe(1);
+    expect(at(p.rows[0], 'temp')).toBe(17.9);
+    expect(at(p.rows[0], 'press')).toBe(850.2);
+    expect(p.rows[0][0]).toBe(toTs('2025-08-30', '12:15 AM'));
+  });
+  it('rejects other files', () => expect(() => parseCsv('a,b\n1,2')).toThrow());
+  it('caps humidity at 100', () => expect(convert('rh', '%', 100.4)).toBe(100));
+});
+
+describe('analysis', () => {
+  it('heat index matches the published table (33 °C, 80 % is about 49 °C)', () => {
+    expect(heatIndex(33, 80)).toBeGreaterThan(47); expect(heatIndex(33, 80)).toBeLessThan(51);
+    expect(heatBand(heatIndex(32.6, 78.8))).toBe('Danger');
+  });
+  it('has no gap between 33 and 37 °C', () => expect(tempBand(35)).toBe('Hot'));
+  it('averages wind as vectors', () => {
+    const r = (d: number) => (d * Math.PI) / 180;
+    expect(windMean([day('a', { wn: 2, wx: Math.sin(r(350)) + Math.sin(r(10)), wy: Math.cos(r(350)) + Math.cos(r(10)) })])!.point).toBe('N');
+    expect(compass(355)).toBe('N');
+  });
+  it('finds the clogged gauge', () => {
+    const d = [day('2025-11-01', { rain_atmos: 26.1, rain_ecrn: 25.4 }), day('2025-11-11', { rain_atmos: 31, rain_ecrn: 0.2 }), day('2025-11-29', { rain_atmos: 24.4, rain_ecrn: 0 })];
+    expect(gaugeFaults(d).map((x) => x.low)).toEqual(['rain_ecrn', 'rain_ecrn']);
+    expect(pickGauge(d)).toBe('rain_atmos');
+  });
+  it('periods', () => expect(periodRange('2025-Q4')).toMatchObject({ from: '2025-10-01', to: '2025-12-31' }));
+  it('pearson', () => { const x = [...Array(12).keys()]; expect(pearson(x, x.map((v) => -v))!.r).toBeCloseTo(-1); expect(pearson([1], [1])).toBeNull(); });
+});
+
+describe('alert rules', () => {
+  const now = 1_800_000_000;
+  const mk = (o: Partial<Reading>, n = 96): Reading[] => Array.from({ length: n }, (_, i) => ({ ts: now - (n - 1 - i) * 900, temp: 25 + (i % 5) / 10, rh: 80 + (i % 7), wspd: 5, vwc: 40, rain_atmos: 0, rain_ecrn: 0, signal: 80, batt: 100, tilt: 0.2, press: 990, ...o }));
+  const run = (r: Reading[], last = now, d: Daily[] = [], sub?: string) => evaluate(r, d, now, DEFAULT_LIMITS, last, sub).map((f) => `${f.rule}:${f.severity}`);
+  it('stays quiet when healthy', () => expect(run(mk({}))).toEqual([]));
+  it('weak signal', () => { expect(run(mk({ signal: 40 }))).toEqual(['signal:warning']); expect(run(mk({ signal: 12 }))).toEqual(['signal:critical']); });
+  it('offline replaces the other checks', () => expect(run(mk({ signal: 12 }), now - 7 * 3600)).toEqual(['offline:critical']));
+  it('failed solar sensor', () => { expect(run(mk({}), now, [day('2027-01-14', { dark: 24 })])).toEqual(['solar:warning']); expect(run(mk({}), now, [day('2027-01-14', { dark: 1 })])).toEqual([]); });
+  it('no data ever', () => expect(run([], null as unknown as number)).toEqual(['offline:critical']));
+  it('battery, tilt', () => expect(run(mk({ batt: 15, tilt: 5 }))).toEqual(['battery:critical', 'tilt:warning']));
+  it('sensor that stops reporting', () => { const r = mk({}); r.slice(-8).forEach((x) => (x.wspd = null)); expect(run(r)).toEqual(['missing_wind:warning']); });
+  it('PAGASA rain levels over one hour', () => { const r = mk({}); r.slice(-4).forEach((x) => (x.rain_atmos = 8)); expect(run(r)).toEqual(['heavy_rain:critical']); });
+  it('clogged gauge and subscription', () => expect(run(mk({}), now, [day('2027-01-10', { rain_atmos: 31, rain_ecrn: 0.2 })], new Date((now + 10 * 86400) * 1000).toISOString().slice(0, 10))).toEqual(['rain_gauge:warning', 'subscription:warning']));
+});
+
+it('maps API values into rows', () => {
+  const base = { error_code: 0, reading_id: 40 };
+  const page = { values: [
+    { timestamp: 1800000000, sensor_name: 'ATMOS 41 G2', measurement: 'Wind Speed', unit: 'm/s', value: 2, ...base },
+    { timestamp: 1800000000, sensor_name: 'TEROS 12', measurement: 'Water Content', unit: 'm³/m³', value: 0.257, ...base, reading_id: 41 },
+    { timestamp: 1800000000, sensor_name: 'X', measurement: 'Mystery', unit: '', value: 1, ...base },
+    { timestamp: 1800000000, sensor_name: 'ATMOS 41 G2', measurement: 'Air Temperature', unit: '°C', value: -9999, ...base, error_code: 134 }] };
+  const { rows, unknown } = toRows(page);
+  expect(at(rows[0], 'temp')).toBeNull(); expect(nextCursor(page)).toBe(41);
+  expect(at(rows[0], 'wspd')).toBe(7.2); expect(at(rows[0], 'vwc')).toBe(25.7); expect(unknown).toEqual(['X/Mystery']);
+});

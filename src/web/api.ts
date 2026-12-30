@@ -1,0 +1,24 @@
+import { useCallback, useEffect, useState } from 'react';
+export type Row = Record<string, any>;
+export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const r = await fetch('/api/' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: `The server answered HTTP ${r.status}.` })) as any;
+  if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+  return j;
+}
+export function useApi<T = any>(path: string | null) {
+  const [data, set] = useState<T | null>(null), [error, setErr] = useState<string | null>(null), [n, bump] = useState(0);
+  useEffect(() => {
+    if (!path) return;
+    let live = true;
+    setErr(null);
+    api<T>(path).then((d) => live && set(d), (e) => live && setErr(e.message));
+    return () => { live = false; };
+  }, [path, n]);
+  return { data, error, reload: useCallback(() => bump((x) => x + 1), []) };
+}
+export const manila = (ts: number, o: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', ...o }).format(ts * 1000);
+export const longDay = (d: string) => new Intl.DateTimeFormat('en-PH', { timeZone: 'UTC', dateStyle: 'long' }).format(Date.parse(d));
+export const today = () => new Date(Date.now() + 288e5).toISOString().slice(0, 10);
+export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+export const ago = (ts: number) => { const m = Math.max(0, Math.round((Date.now() / 1000 - ts) / 60)); return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };

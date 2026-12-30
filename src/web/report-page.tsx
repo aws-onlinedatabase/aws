@@ -1,0 +1,89 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { periodRange, type Daily } from '../shared/analysis.ts';
+import { api, type Row } from './api.ts';
+import { toDataUrl } from './charts.tsx';
+import { build, type Input } from './content.ts';
+import { cover, FILL, parts, PERMANENT, type Block, type Item } from './report.ts';
+import { Err, RECORD_TITLES, RecordEditor, type RecordKind } from './ui.tsx';
+
+const Fill = ({ t }: { t: string }) => <>{t.split(/(\[TO FILL IN\])/).map((x, i) => (x === FILL ? <mark key={i}>{x}</mark> : x))}</>;
+/** Graphs are drawn only when they come near the visible area. */
+function Figure({ b }: { b: Extract<Block, { k: 'chart' }> }) {
+  const el = useRef<HTMLDivElement>(null), [near, setNear] = useState(false), url = useMemo(() => (near ? toDataUrl(b.make, b.w, b.h) : null), [near, b]);
+  useEffect(() => { const o = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && (setNear(true), o.disconnect()), { root: el.current!.closest('.desk'), rootMargin: '800px' }); o.observe(el.current!); return () => o.disconnect(); }, []);
+  return <div ref={el} className="fig" style={{ aspectRatio: `${b.w} / ${b.h}` }}>{url && <img src={url} alt={b.title} />}</div>;
+}
+function Draw({ b }: { b: Block }) {
+  switch (b.k) {
+    case 'h1': return <h2>{b.t}</h2>;
+    case 'h2': return <h3>{b.t}</h3>;
+    case 'center': return <p className="mid" style={{ fontSize: `${b.pt}pt`, fontWeight: b.bold ? 700 : 400 }}><Fill t={b.t} /></p>;
+    case 'cap': return <p className="cap">{b.t}</p>;
+    case 'p': return <>{b.t.split('\n').filter((x) => x.trim()).map((x, i) => <p key={i}><Fill t={x} /></p>)}</>;
+    case 'table': { const sum = b.w.reduce((a, x) => a + x, 0); return <table style={{ fontSize: `${b.pt ?? 10}pt` }}><colgroup>{b.w.map((x, i) => <col key={i} style={{ width: `${(x / sum) * 100}%` }} />)}</colgroup><thead><tr>{b.head.map((x, i) => <th key={i}>{x}</th>)}</tr></thead><tbody>{b.rows.map((r, i) => <tr key={i}>{r.map((x, j) => <td key={j}><Fill t={x || '\u00a0'} /></td>)}</tr>)}</tbody></table>; }
+    case 'chart': return <Figure b={b} />;
+    case 'image': return <div className="fig"><img src={b.url} alt={b.title} /></div>;
+  }
+}
+function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const el = useRef<HTMLDialogElement>(null);
+  useEffect(() => { el.current!.showModal(); }, []);
+  return <dialog ref={el} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }}><div className="row"><h2>{title}</h2><button onClick={close}>Close</button></div>{children}</dialog>;
+}
+function TextEdit({ value, auto, permanent, save }: { value: string; auto: string; permanent: boolean; save: (v: string) => Promise<void> }) {
+  const [v, set] = useState(value), [err, setErr] = useState<string | null>(null);
+  const go = (x: string) => save(x).catch((e) => setErr(`Not saved: ${e.message}`));
+  return <><p className="soft">{permanent ? 'This text is kept for every report of this protected area.' : 'This text is saved for this report period only.'}</p><textarea autoFocus rows={14} value={v} onChange={(e) => set(e.target.value)} aria-label="Text" /><Err e={err} />
+    <div className="row"><button onClick={() => set(auto)} disabled={v === auto}>Use automatic text</button><button className="primary" onClick={() => go(v.trim() === auto.trim() ? '' : v)}>Save</button></div></>;
+}
+async function shrink(f: File): Promise<string> {
+  const b = await createImageBitmap(f), k = Math.min(1, 1500 / Math.max(b.width, b.height)), c = document.createElement('canvas');
+  c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+  const x = c.getContext('2d')!; x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height);
+  return JSON.stringify({ url: c.toDataURL('image/jpeg', 0.85), w: c.width, h: c.height });
+}
+function MapEdit({ has, save }: { has: boolean; save: (v: string) => Promise<void> }) {
+  const [err, setErr] = useState<string | null>(null);
+  return <><p>Choose a JPG or PNG image of the map. It is kept for every report of this protected area.</p><input type="file" accept="image/png,image/jpeg" aria-label="Map image" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { await save(await shrink(f)); } catch (x: any) { setErr(`The image could not be saved: ${x.message}`); } }} /><Err e={err} />{has && <p><button onClick={() => save('').catch((x) => setErr(x.message))}>Remove image</button></p>}</>;
+}
+
+const ALL = ['I', 'II', 'III', 'IV', 'V'];
+export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
+  const last = new Date(((s.ts ?? Date.now() / 1000) + 28800) * 1000), now = new Date().getFullYear();
+  const [year, setYear] = useState(last.getUTCFullYear()), [q, setQ] = useState(Math.floor(last.getUTCMonth() / 3) + 1), period = q ? `${year}-Q${q}` : `${year}`, r = periodRange(period);
+  const [data, setData] = useState<{ period: string; input: Input; saved: Record<string, string> } | null>(null), [n, bump] = useState(0), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [on, setOn] = useState(new Set(ALL)), [edit, setEdit] = useState<Item | null>(null);
+  useEffect(() => { let live = true; setErr(null);
+    (async () => {
+      const st = `station=${s.id}`, rest = stations.filter((x) => x.id !== s.id && x.ts);
+      const [all, instruments, ev, rq, own, perm, ...oth] = await Promise.all([api<Daily[]>(`stations/${s.id}/daily?from=2020-01-01&to=${r.to}`), api<Row[]>(`instruments?${st}`), api<Row[]>(`events?${st}`), api<Row[]>(`data_requests?${st}`), api<Row[]>(`report-texts?${st}&period=${period}`), api<Row[]>(`report-texts?${st}&period=all`), ...rest.map((x) => api<Daily[]>(`stations/${x.id}/daily?from=${r.from}&to=${r.to}`))]);
+      if (live) setData({ period, saved: Object.fromEntries([...own, ...perm].map((t) => [t.section, t.body])), input: { station: s, period, all, daily: all.filter((d) => d.day >= r.from), instruments, events: ev.filter((e) => e.date_from <= r.to && (e.date_to || e.date_from) >= r.from), requests: rq.filter((x) => x.date >= r.from && x.date <= r.to), others: rest.map((x, i) => ({ name: x.name, daily: oth[i] })) } });
+    })().catch((e) => live && setErr(e.message)); return () => { live = false; }; }, [s, period, n]);
+  const ready = data?.period === period && data.input.daily.length > 0 ? data : null;
+  const c = useMemo(() => (ready ? build(ready.input) : null), [ready]);
+  const ps = useMemo(() => (ready && c ? parts(ready.input, c, ready.saved, on) : []), [ready, c, on]), shown = ps.filter((p) => on.has(p.id));
+  const save = (id: string) => async (body: string) => { await api('report-texts', 'PUT', { station: s.id, period: PERMANENT.includes(id) ? 'all' : period, section: id, body }); setEdit(null); bump((x) => x + 1); };
+  const todo = shown.reduce((a, p) => a + p.items.filter((x) => !x.ok).length, 0);
+  const word = async () => { setBusy(true); setErr(null); try {
+    const { makeDocx } = await import('./docx.ts');
+    const b = await makeDocx([...cover(ready!.input, c!), ...shown.flatMap((p): Block[] => [{ k: 'h1', t: p.title.toUpperCase() }, ...p.items.flatMap((x) => x.blocks)])], `${s.protected_area || s.name}, AWS Report, ${c!.label}`);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${s.name}_AWS-Report_${period}.docx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+  } catch (e: any) { setErr(`The Word file could not be created: ${e.message}`); } setBusy(false); };
+  const flip = (id: string) => { const x = new Set(on); x.has(id) ? x.delete(id) : x.add(id); setOn(x); };
+
+  return <><h1>AWS Report</h1><p className="soft">Choose the parts to include. The preview updates as you change the period or the parts.</p>
+    <div className="toolbar"><label>Report period <select value={year} onChange={(e) => setYear(+e.target.value)}>{[...Array(Math.max(1, now - 2024)).keys()].map((i) => <option key={i} value={now - i}>CY {now - i}</option>)}</select></label>
+      <div className="seg" role="group" aria-label="Quarter">{[[1, '1st Quarter'], [2, '2nd Quarter'], [3, '3rd Quarter'], [4, '4th Quarter'], [0, 'Annual']].map(([k, l]) => <button key={k} aria-pressed={q === k} onClick={() => setQ(k as number)}>{l}</button>)}</div>
+      <button className="primary push" disabled={!ready || busy || !shown.length} onClick={word}>{busy ? 'Creating…' : 'Generate Word (.docx)'}</button></div>
+    <Err e={err} />{!data && !err && <p>Loading…</p>}
+    {data?.period === period && !ready && <p className="note">There is no data for {r.label}. Choose another period or <a href="#/import">import data</a>.</p>}
+    {ready && c && <div className="report"><section className="card parts"><div className="row"><h2>Report parts</h2><span><button onClick={() => setOn(new Set(ALL))}>Select all</button> <button onClick={() => setOn(new Set())}>Clear all</button></span></div>
+      {ps.map((p) => <div className="part" key={p.id}><label><input type="checkbox" checked={on.has(p.id)} onChange={() => flip(p.id)} /> <b>{p.title}</b></label>
+        <ul>{p.items.map((x) => <li key={x.id} className={x.ok ? '' : 'todo'}><button className="link" disabled={!on.has(p.id)} onClick={() => document.getElementById(`r-${x.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{x.label}</button><span className="soft">{x.status}</span>{x.edit ? <button className="pen" aria-label={`Edit ${x.label}`} title="Edit" onClick={() => setEdit(x)}>✎</button> : <span className="pen" />}</li>)}</ul></div>)}
+      <p className="soft">Figures, tables and draft text come from the station data. Event tables come from Records.</p></section>
+      <section className="card preview"><div className="row bar"><span><b>Preview</b> <span className="soft">{s.protected_area || s.name} · {c.label} · {ready.input.daily.reduce((a, d) => a + d.n, 0).toLocaleString()} readings{todo ? ` · ${todo} to fill in` : ''}</span></span><span className="badge">DENR prescribed format</span></div>
+        <div className="desk" tabIndex={0} aria-label="Report preview">{shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></section></div>}
+    {edit && ready && c && <Modal title={edit.edit !== 'text' && edit.edit !== 'map' ? RECORD_TITLES[edit.edit as RecordKind] : edit.label} close={() => setEdit(null)}>
+      {edit.edit === 'text' ? <TextEdit value={ready.saved[edit.id] ?? c.texts[edit.id] ?? ''} auto={c.texts[edit.id] ?? ''} permanent={PERMANENT.includes(edit.id)} save={save(edit.id)} /> : edit.edit === 'map' ? <MapEdit has={!!ready.saved.map} save={save('map')} />
+        : <>{edit.edit === 'instruments' && <p className="soft">Without its own location, an instrument uses the station location from <a href="#/settings">Settings</a>.</p>}<p className="soft">{['disasters', 'programs', 'requests'].includes(edit.edit!) && `Only entries dated within ${r.label} appear in this report.`}</p><RecordEditor kind={edit.edit as RecordKind} station={s.id} onChange={() => bump((x) => x + 1)} /></>}</Modal>}</>;
+}

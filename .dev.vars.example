@@ -1,0 +1,5 @@
+# Local development only. Copy to .dev.vars (never committed).
+DEV_NO_AUTH=true
+ZENTRA_API_KEY=
+TELEGRAM_BOT_TOKEN=
+RESEND_API_KEY=
