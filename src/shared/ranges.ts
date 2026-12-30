@@ -5,10 +5,10 @@ import type { Daily, Gauge } from './analysis.ts';
  * Changed from the workbook: rain is judged by the wettest hour, wind follows the PAGASA wind signals,
  * and pressure is compared with the normal of the station, because the workbook limits are for sea level.
  */
-export type RangeId = 'rain' | 'temp' | 'hi' | 'rh' | 'wind' | 'press' | 'sun' | 'soil';
+export type RangeId = 'rain' | 'temp' | 'hi' | 'rh' | 'wind' | 'press' | 'sun' | 'soil' | 'vpd' | 'stemp' | 'ec' | 'rainq' | 'ltg';
 /** Below this limit, name, range in words, community, protected area, farms, suggested action */
 export type Class = readonly [limit: number, name: string, range: string, community: string, area: string, farms: string, action: string];
-export interface Measure { id: RangeId; name: string; icon: 'rain' | 'temp' | 'heat' | 'drop' | 'wind' | 'gauge' | 'sun' | 'soil'; unit: string; graph: string; peak: string; basis: string; /** who set the limits of the ranges, in short and in full */ by: string; source: string; bars?: boolean; classes: readonly Class[] }
+export interface Measure { id: RangeId; name: string; icon: 'rain' | 'temp' | 'heat' | 'drop' | 'wind' | 'gauge' | 'sun' | 'soil' | 'leaf' | 'layers' | 'flask' | 'bolt'; unit: string; /** decimals, when not 1 */ dp?: number; graph: string; peak: string; basis: string; /** who set the limits of the ranges, in short and in full */ by: string; source: string; bars?: boolean; classes: readonly Class[] }
 export const MEASURES: readonly Measure[] = [
   { id: 'rain', name: 'Rain', icon: 'rain', unit: 'mm', graph: 'Rain per day', peak: 'mm in one hour', basis: 'Based on the wettest hour of each day.', by: 'PAGASA', source: 'PAGASA hourly rainfall intensity scale, also used in its rainfall warnings.', bars: true, classes: [
     [2.5, 'Light rain', 'up to 2.5 mm in an hour', 'Common early morning drizzle. Little disruption.', 'Keeps the forest floor humid and supports undergrowth.', 'Good for germination and light irrigation.', 'No action needed.'],
@@ -39,6 +39,13 @@ export const MEASURES: readonly Measure[] = [
     [86, 'Humid', '71 to 85%', 'Sticky feeling.', 'Tropical rainforest conditions.', 'Some risk of fungus.', 'No action needed.'],
     [Infinity, 'Near saturation', '86% or more', 'Uncomfortable, damp air.', 'Good for moss, fungi and amphibians.', 'High risk of plant disease.', 'Check nursery seedlings for fungus.'],
   ] },
+  { id: 'vpd', name: 'Air dryness', icon: 'leaf', unit: 'kPa', dp: 2, graph: 'Mean air dryness per day', peak: 'kPa', basis: 'Vapor pressure deficit: how strongly the air pulls water out of plants. Based on the mean of each day.', by: 'Office workbook', source: 'PAGASA does not report this measurement. The limits are from the office workbook, which cites FAO and IRRI crop physiology.', classes: [
+    [0.4, 'Very low', 'below 0.4 kPa', 'Air is almost saturated and feels sticky.', 'Cloud forest conditions, good for moss.', 'Risk of fungus. Plants take up little water.', 'Check nursery seedlings for fungus.'],
+    [0.8, 'Low', '0.4 to 0.8 kPa', 'Comfortable humidity.', 'Stable climate in shaded forest.', 'Good for seedlings.', 'No action needed.'],
+    [1.2, 'Optimal', '0.8 to 1.2 kPa', 'Balanced air moisture.', 'Healthy ecosystem balance.', 'Best for plant growth.', 'No action needed.'],
+    [1.6, 'Moderately high', '1.2 to 1.6 kPa', 'Feels dry.', 'Stress for streams and canopy gaps.', 'Plants lose much water.', 'Water new plantings.'],
+    [Infinity, 'High', '1.6 kPa or more', 'Very dry air and heat stress.', 'Drought stress. Risk of invasive species.', 'Leaves close and yield drops.', 'Water new plantings. Raise the fire watch.'],
+  ] },
   { id: 'wind', name: 'Wind', icon: 'wind', unit: 'km/h', graph: 'Strongest gust per day', peak: 'km/h', basis: 'Based on the strongest gust of each day.', by: 'PAGASA, from 39 km/h', source: 'PAGASA wind signal speeds. PAGASA sets them for sustained wind and this station compares its strongest gust, so a range here is not an issued wind signal. The limits below 39 km/h are from the office workbook.', bars: true, classes: [
     [20, 'Light', 'below 20 km/h', 'Cooling breeze.', 'Helps spread seeds and move air in the canopy.', 'Good for pollination and spraying.', 'No action needed.'],
     [39, 'Moderate', '20 to 38 km/h', 'Normal monsoon wind.', 'May stress young trees.', 'Tall crops like corn may lean.', 'Check stakes of new plantings.'],
@@ -68,7 +75,31 @@ export const MEASURES: readonly Measure[] = [
     [81, 'Wet', '61 to 80%', 'Puddles.', 'Flood-prone.', 'Risk of waterlogging.', 'Check slopes if heavy rain is forecast.'],
     [Infinity, 'Saturated', '81% or more', 'Flooded soil.', 'Severe disturbance of habitat.', 'Unsuitable for most crops.', 'Avoid slopes. Watch for landslides.'],
   ] },
+  { id: 'stemp', name: 'Soil temperature', icon: 'temp', unit: '°C', graph: 'Mean soil temperature per day', peak: '°C', basis: 'Based on the mean soil temperature of each day, at the depth of the TEROS 12.', by: 'Office workbook', source: 'PAGASA records soil temperature but does not classify it. The limits are from the office workbook, which cites crop science and ecological studies.', classes: [
+    [10, 'Very cold', 'below 10 °C', 'Only at high altitude, like Mt. Pulag.', 'Mossy forest soil.', 'Poor germination for tropical crops.', 'Check on sensitive seedlings.'],
+    [16, 'Cool', '10 to 15 °C', 'Highland soil.', 'Highland ecosystem, sensitive to warming.', 'Good for lettuce, cabbage and strawberries.', 'No action needed.'],
+    [26, 'Mild', '16 to 25 °C', 'Typical shaded forest floor.', 'Stable forest. Supports soil life and regeneration.', 'Optimal for germination and roots.', 'No action needed.'],
+    [33, 'Warm', '26 to 32 °C', 'Normal lowland soil.', 'Typical tropical rainforest soil.', 'Ideal for tropical crops.', 'No action needed.'],
+    [38, 'Hot', '33 to 37 °C', 'Exposed soil.', 'Sign of canopy loss. Risk of invasive species.', 'Stress for seedlings.', 'Mulch and water new plantings.'],
+    [Infinity, 'Extreme heat', '38 °C or more', 'Overheated by direct sun or fire.', 'Soil degradation and biodiversity loss.', 'Roots are harmed. Risk of crop failure.', 'Check the site for fire or cleared cover.'],
+  ] },
+  { id: 'ec', name: 'Soil salinity', icon: 'layers', unit: 'mS/cm', dp: 2, graph: 'Mean soil salinity per day', peak: 'mS/cm', basis: 'Based on the mean saturation extract EC of each day.', by: 'Office workbook', source: 'PAGASA does not report soil salinity. The limits are from the office workbook, which cites the FAO and USDA salinity classes for the saturation extract method.', classes: [
+    [2, 'Non-saline', 'below 2 mS/cm', 'Normal upland soil.', 'Healthy forest soil.', 'No limit for crops.', 'No action needed.'],
+    [4, 'Slightly saline', '2 to 4 mS/cm', 'May occur in coastal or irrigated land.', 'Early sign of salt build-up.', 'Beans and lettuce may yield less.', 'If it stays, compare with a laboratory soil test.'],
+    [8, 'Moderately saline', '4 to 8 mS/cm', 'Common in poorly drained lowlands.', 'Stress for freshwater ecosystems.', 'Only salt-tolerant crops do well.', 'Have the soil tested. Check drainage.'],
+    [16, 'Strongly saline', '8 to 16 mS/cm', 'Reclaimed coast or drought areas.', 'Shift to salt-tolerant species.', 'Most crops fail.', 'Have the soil tested. Choose salt-tolerant species.'],
+    [Infinity, 'Very strongly saline', '16 mS/cm or more', 'Rare.', 'Severe degradation.', 'Unusable for common crops.', 'Check the sensor, then have the soil tested.'],
+  ] },
+  { id: 'rainq', name: 'Rain quality', icon: 'flask', unit: 'mS/cm', dp: 3, graph: 'Highest rain conductivity per day', peak: 'mS/cm', basis: 'Conductivity (EC) of the rain: clean rain is close to 0. Based on the highest value of each day while it rained.', by: 'Office workbook', source: 'PAGASA does not classify the conductivity of rain. The limits are from the office workbook, which cites FAO, USDA and IRRI water quality guides. Dust in the gauge also raises the value.', bars: true, classes: [
+    [0.003, 'Very clean', 'below 0.003 mS/cm', 'Typical mountain rain.', 'Very little pollution.', 'Ideal for irrigation.', 'No action needed.'],
+    [0.021, 'Clean', '0.003 to 0.020 mS/cm', 'Common in rural areas.', 'Supports natural nutrient cycles.', 'Safe for crops.', 'No action needed.'],
+    [0.051, 'Coastal', '0.021 to 0.050 mS/cm', 'Sea salt in the air.', 'Light salt may affect sensitive plants.', 'Tolerable for most crops.', 'No action needed.'],
+    [0.201, 'Polluted', '0.051 to 0.200 mS/cm', 'May occur near highways or towns.', 'Air pollution reaches the area.', 'Can change soil pH.', 'Clean the gauge. If it repeats, look for burning or traffic nearby.'],
+    [Infinity, 'Highly polluted', '0.201 mS/cm or more', 'Rare. Severe air pollution.', 'Environmental stress.', 'May burn leaves.', 'Clean the gauge. If it repeats, have the rain water tested.'],
+  ] },
 ];
+/** The workbook has no ranges for lightning, so it is only counted. */
+export const LIGHTNING: Measure = { id: 'ltg', name: 'Lightning', icon: 'bolt', unit: 'strikes', graph: 'Lightning strikes per day', peak: 'strikes', basis: 'Strikes that the ATMOS 41 G2 detected, up to about 40 km away.', by: '', source: '', bars: true, classes: [] };
 /** Less rain than this in the wettest hour is a day without rain. */
 export const DRY = 0.1;
 /** The class of a value: -1 without data, or without rain. */
@@ -89,6 +120,11 @@ export function judge(m: Measure, r: Daily, g: Gauge, usual: number | null): num
     case 'press': return usual == null || r.pmin == null ? null : usual - r.pmin;
     case 'sun': return r.smax;
     case 'soil': return r.vwc;
+    case 'vpd': return r.vpd ?? null;
+    case 'stemp': return r.stemp ?? null;
+    case 'ec': return r.sat_ec ?? null;
+    case 'rainq': return r.rain_ec ?? null;
+    case 'ltg': return r.ltg ?? null;
   }
 }
 /** Who set the limits, for the measurements that have readings. */

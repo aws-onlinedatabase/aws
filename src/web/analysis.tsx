@@ -4,7 +4,7 @@ import { Count } from './motion.tsx';
 import { Chart, corr, pairs, scatterOption, trendOption, trendSpecs, weatherOption, type Slot, type Spec } from './charts.tsx';
 import { Icon } from './icons.tsx';
 import { MeasurePage } from './measure.tsx';
-import { MEASURES } from '../shared/ranges.ts';
+import { LIGHTNING, MEASURES } from '../shared/ranges.ts';
 import { usePeriod } from './period.tsx';
 import { Err, Tbl } from './ui.tsx';
 import { describeR, dropBadSolar, gaugeName, pickGauge, solarFaults, stat, total, type Daily, type Stat } from '../shared/analysis.ts';
@@ -27,6 +27,7 @@ function Scatter({ p, d }: { p: ReturnType<typeof pairs>[number]; d: Daily[] }) 
 }
 const Big = ({ l, s, v, u }: { l: string; s?: Stat | null; v?: number | null; u: string }) => { const x = v !== undefined ? v : s?.avg; return <div><span className="soft">{l}</span><strong><Count>{x == null ? '–' : x.toFixed(1)}</Count><small> {u}</small></strong></div>; };
 
+const TABS = [MEASURES[0], LIGHTNING, ...MEASURES.slice(1)];
 /** The measurement stays chosen while moving between pages. */
 let kept = 'rain';
 export function Analysis({ s }: { s: Row }) {
@@ -49,9 +50,9 @@ export function Analysis({ s }: { s: Row }) {
     {dates}
     <Err e={error} />{!data && !error && ok && <p className="soft">Loading…</p>}
     {data && !d.length && <section className="empty"><Icon n="chart" s={44} w={1.2} /><h2>No data for this period</h2><p className="soft">Choose another period{s.ts ? `. The last reading is from ${longDay(last)}.` : ' or import data first.'}</p></section>}
-    {d.length > 0 && <div className="mnav" role="group" aria-label="Measurement">{[...MEASURES, { id: 'health', name: 'Station health', icon: 'batt' as const }, { id: 'all', name: 'All graphs', icon: 'chart' as const }].map((x) => <button key={x.id} aria-pressed={tab === x.id} onClick={() => { kept = x.id; setTab(x.id); }}><Icon n={x.icon} s={20} />{x.name}</button>)}</div>}
+    {d.length > 0 && <div className="mnav" role="group" aria-label="Measurement">{[...TABS, { id: 'health', name: 'Station health', icon: 'batt' as const }, { id: 'all', name: 'All graphs', icon: 'chart' as const }].map((x) => <button key={x.id} aria-pressed={tab === x.id} onClick={() => { kept = x.id; setTab(x.id); }}><Icon n={x.icon} s={20} />{x.name}</button>)}</div>}
     {tab === 'sun' || tab === 'all' ? sunNote : null}
-    {d.length > 0 && tab !== 'all' && <MeasurePage key={`${tab} ${from} ${to}`} s={s} m={MEASURES.find((x) => x.id === tab) ?? null} d={d} past={past!} g={g} />}
+    {d.length > 0 && tab !== 'all' && <MeasurePage key={`${tab} ${from} ${to}`} s={s} m={TABS.find((x) => x.id === tab) ?? null} d={d} past={past!} g={g} />}
     {d.length > 0 && tab === 'all' && <><section className="bigs"><Big l={`Total rain, ${gaugeName(g)}`} v={total(d, g)} u="mm" /><Big l="Mean temperature" s={stat(d, 'temp')} u="°C" /><Big l="Highest heat index" v={stat(d, 'hi')?.max ?? null} u="°C" /><Big l="Mean humidity" s={stat(d, 'rh')} u="%" /><Big l="Strongest gust" v={stat(d, 'gust')?.max ?? null} u="km/h" /></section>
       <section><div className="legend"><h2>Temperature and rain</h2><span className="soft"><span><i className="k-line" />Daily mean</span><span><i className="k-band" />High to low</span><span><i className="k-bar" />Rain</span></span></div><Chart make={make} height={330} label="Daily temperature range, mean temperature and rain" /></section>
       <section className="figs">{trendSpecs.slice(1).map((x) => <Trend key={x.title} spec={x} d={d} />)}</section>

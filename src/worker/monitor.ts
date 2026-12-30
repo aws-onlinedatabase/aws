@@ -4,7 +4,7 @@ import { inPa, usedCodes, type Env, type PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
 import { daily, saveRows } from './db.ts';
 import { zentraKey } from './zentra-settings.ts';
-import { fetchPage, nextCursor, toRows, type Page } from './zentra.ts';
+import { fetchPage, toRows, type Page } from './zentra.ts';
 
 export interface Station { id: string; name: string; limits: string; auto_sync: number; sync_every: number; behind: number; auto_check: number; check_every: number; last_check_at: number | null; live: string | null; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
 interface Contact { station_id: string | null; channel: string; address: string; critical_only: number }
@@ -31,23 +31,34 @@ const faultsOf = (page: Page): Finding[] => (page.sensor_errors ?? []).map((e) =
   title: `${e.sensor_name ?? 'Sensor'}${e.port_num != null ? ` (port ${e.port_num})` : ''} fault`, detail: `ZENTRA Cloud reports: ${page.error_codes?.[e.error_code] ?? `error ${e.error_code}`}`,
 }));
 
-/** Save the new readings. Returns the faults, or 'behind' while older readings are still arriving. */
+const HALF = 43200, DAY = 86400;
+/** The first second of the UTC month after `ts`. ZENTRA answers one such month at a time. */
+const nextMonth = (ts: number) => { const d = new Date(ts * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000; };
+/** Midnight in the Philippines, at or after `ts`. The daily summaries of ZENTRA start there. */
+const midnight = (ts: number) => Math.ceil((ts + TZ_SECONDS) / DAY) * DAY - TZ_SECONDS;
+/**
+ * Save the readings that follow the last stored one, half a day per run: more would not fit in the processing time of the free plan.
+ * Returns the faults, or 'behind' while older readings are still arriving.
+ * When there are none, `next_reading_id` keeps 't' and the time to go on from. Once that is a midnight, daily summaries find the next day with data.
+ */
 export async function syncStation(env: PaEnv, s: Station, now: number): Promise<Finding[] | 'behind'> {
-  let page: Page;
-  if (s.next_reading_id) page = await read(env, s, { cursor: s.next_reading_id });
-  else {
-    // Start where the imported data ends, one day at first; later runs catch up from the cursor.
-    const last = await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>();
-    const start = last?.t ?? now - 86400;
-    page = await read(env, s, { start, end: Math.min(now, start + 86400) });
-    if (!page.values?.length && start + 86400 < now) page = await read(env, s, { start, end: now }); // the logger was off that day
+  const last = (await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? now - DAY;
+  const mark = s.next_reading_id?.startsWith('t') ? +s.next_reading_id.slice(1) : 0, put = (t: number | null) => env.DB.prepare('UPDATE stations SET next_reading_id=? WHERE id=?').bind(t === null ? null : `t${t}`, s.id).run();
+  const gap = mark > last && mark < now, start = Math.min(gap ? mark : last + 1, now - 1), search = gap && mark === midnight(mark);
+  const end = Math.min(now, nextMonth(start) - 1, ...(search ? [] : [start + HALF]), ...(gap && !search ? [midnight(start + 2) - 1] : []));
+  let page = await read(env, s, { start, end, daily: search }), { rows, unknown } = toRows(page), done = end >= now;
+  if (gap && !search && rows.length) {
+    // The logger may have sent the missing part while later days were searched: look there once more before going past it.
+    const from = nextMonth(last) - last <= 3600 ? nextMonth(last) : last + 1, late = await read(env, s, { start: from, end: Math.min(from + HALF, start - 1) }), r = toRows(late);
+    if (r.rows.length) { page = late; rows = r.rows; done = false; }
   }
-  const { rows, unknown } = toRows(page);
   if (page.values?.length && !rows.length) throw new Error(`ZENTRA sent no known measurement (${unknown.slice(0, 3).join(', ')})`);
-  await saveRows(env.DB, s.id, rows);
-  const next = nextCursor(page);
-  if (next !== null) await env.DB.prepare('UPDATE stations SET next_reading_id=? WHERE id=?').bind(String(next), s.id).run();
-  return rows.length && rows.at(-1)![0]! < now - 7200 ? 'behind' : faultsOf(page);
+  // One second before midnight, so that the next run reads the day itself.
+  if (search && rows.length) { await put(Math.max(start, rows[0][0]!) - 1); return 'behind'; }
+  if (rows.length) await saveRows(env.DB, s.id, rows);
+  // Nothing up to now: the logger has not sent anything yet. Start again from the last stored reading next time, so nothing is skipped.
+  if (rows.length || done) { if (s.next_reading_id) await put(null); } else await put(end + 1);
+  return !done && !(rows.length && rows.at(-1)![0]! >= now - 7200) ? 'behind' : faultsOf(page);
 }
 
 /** Compare findings with the open alerts. Notify on open, on escalation and on recovery, never on every check. */

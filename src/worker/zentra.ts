@@ -1,15 +1,13 @@
 import { KEYS, convert, resolveKey, type Key } from '../shared/params.ts';
 
 /** ZENTRA Cloud API v5, as described by https://api.zentracloud.io/openapi.json. Everything specific to it is in this file. */
-interface Value { timestamp: number; sensor_name: string; measurement: string; unit: string; value: number | null; error_code: number; reading_id: number | null }
+interface Value { timestamp: number; sensor_name: string; measurement: string; unit: string; value: number | null; error_code: number }
 export interface SensorError { port_num?: number | null; sensor_name?: string | null; error_code: number }
-export interface Page { values?: Value[]; sensor_errors?: SensorError[]; error_codes?: Record<string, string>; pagination?: { next_reading_id?: number | null } }
+export interface Page { values?: Value[]; sensor_errors?: SensorError[]; error_codes?: Record<string, string> }
 
-/** With a cursor, read on from it. Without one, read a time window (both ends are required). */
-export async function fetchPage(base: string, apiKey: string, device: string, from: { cursor: string } | { start: number; end: number }): Promise<Page> {
-  const q = new URLSearchParams({ units: 'metric' });
-  if ('cursor' in from) q.set('since_reading_id', from.cursor);
-  else { q.set('direction', 'ascending'); q.set('start_timestamp', String(from.start)); q.set('end_timestamp', String(from.end)); }
+/** Read a time window. The answer holds one calendar month (UTC) at most. `daily` asks for one summary per day. */
+export async function fetchPage(base: string, apiKey: string, device: string, w: { start: number; end: number; daily?: boolean }): Promise<Page> {
+  const q = new URLSearchParams({ units: 'metric', direction: 'ascending', start_timestamp: String(w.start), end_timestamp: String(w.end), ...(w.daily ? { aggregate: 'daily' } : {}) });
   const res = await fetch(`${base}/devices/${encodeURIComponent(device)}/data?${q}`, { headers: { 'X-API-Key': apiKey, Accept: 'application/json' }, signal: AbortSignal.timeout(25000) });
   if (res.status === 401) throw new Error('ZENTRA rejected the API key');
   if (res.status === 404) throw new Error('ZENTRA does not know this logger, or the key has no access to it');
@@ -17,10 +15,6 @@ export async function fetchPage(base: string, apiKey: string, device: string, fr
   if (!res.ok) throw new Error(`ZENTRA answered HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json();
 }
-export function nextCursor(p: Page): number | null {
-  return p.pagination?.next_reading_id ?? (p.values ?? []).reduce<number | null>((m, v) => (v.reading_id != null && (m === null || v.reading_id > m) ? v.reading_id : m), null);
-}
-
 export function toRows(page: Page): { rows: (number | null)[][]; unknown: string[] } {
   const by = new Map<number, (number | null)[]>(), unknown = new Set<string>();
   for (const v of page.values ?? []) {

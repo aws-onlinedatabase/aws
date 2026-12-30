@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { gaugeFaults, gaugeName, type Daily, type Gauge } from '../shared/analysis.ts';
 import { compass, heatIndex } from '../shared/classify.ts';
-import { WEEK } from '../shared/params.ts';
+import { KEYS, type Key } from '../shared/params.ts';
 import { classOf, judge as judgeDay, normalPressure, type Measure } from '../shared/ranges.ts';
 import { addDays, longDay, useApi, type Row } from './api.ts';
 import { Chart, type Theme } from './charts.tsx';
@@ -13,7 +13,7 @@ import { Err } from './ui.tsx';
 const RAMP = ['#cfe0f8', '#9cc0f2', '#5b97ea', '#1769e0', '#0f4aa3', '#0a2a5e'];
 const tone = (m: Measure, i: number) => RAMP[m.classes.length < 5 ? i + 1 : i];
 const short = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'short', day: 'numeric' }), monthDay = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'long', day: 'numeric' });
-const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`, n1 = (v: number) => v.toLocaleString('en-PH', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`, n1 = (v: number, dp = 1) => v.toLocaleString('en-PH', { minimumFractionDigits: dp, maximumFractionDigits: dp });
 const words = (t: Theme) => ({ color: t.soft, fontSize: 12, fontFamily: "'Inter Variable', system-ui, sans-serif" });
 const tip = (t: Theme) => ({ trigger: 'axis', confine: true, backgroundColor: t.surface, borderColor: t.grid, textStyle: { color: t.ink, fontSize: 12 } });
 const xAxis = (t: Theme, data: unknown[], label: object = {}) => ({ type: 'category', data, axisLine: { lineStyle: { color: '#c9cdd2' } }, axisTick: { show: false }, axisLabel: { ...words(t), hideOverlap: true, ...label } });
@@ -34,12 +34,12 @@ export function MeasurePage({ s, m, d, past, g }: { s: Row; m: Measure | null; d
   const cls = useMemo(() => cal.map((x) => (m ? classOf(m, judge(x.r)) : -1)), [cal, m, judge]), high = Math.max(...cls, 0);
   const peakOf = (c: number) => cal.reduce((b, x, i) => (cls[i] === c && (b < 0 || judge(x.r)! > judge(cal[b].r)!) ? i : b), -1);
   const weeks = useMemo(() => { const w = Math.max(1, Math.ceil(cal.length / 7)); return Array.from({ length: w }, (_, i) => cal.slice(Math.max(0, Math.min(i * 7, cal.length - 7))).slice(0, 7).map((x) => x.day)); }, [cal]);
-  const weekOf = (i: number) => Math.min(Math.floor(i / 7), weeks.length - 1), top = m ? peakOf(high) : -1;
+  const weekOf = (i: number) => Math.min(Math.floor(i / 7), weeks.length - 1), top = !m ? -1 : m.classes.length ? peakOf(high) : cal.reduce((b, x, i) => ((judge(x.r) ?? 0) > (b < 0 ? 0 : judge(cal[b].r)!) ? i : b), -1);
   const [sel, setSel] = useState(high), [wk, setWk] = useState(top < 0 ? weeks.length - 1 : weekOf(top));
   const make = useCallback((t: Theme) => {
-    const data = cal.map((x, i) => { const v = drawn(x.r), on = cls[i] === sel; return { value: v == null ? null : Math.round(v * 100) / 100, symbolSize: on ? 8 : 0, itemStyle: on ? { color: tone(m!, sel), borderColor: '#0f4aa3', borderWidth: 1 } : { color: m!.bars ? '#dfe3e8' : '#c9cdd2' } }; });
+    const data = cal.map((x, i) => { const v = drawn(x.r), on = cls[i] === sel; return { value: v == null ? null : Math.round(v * 1000) / 1000, symbolSize: on ? 8 : 0, itemStyle: on ? { color: tone(m!, sel), borderColor: '#0f4aa3', borderWidth: 1 } : { color: !m!.classes.length ? RAMP[3] : m!.bars ? '#dfe3e8' : '#c9cdd2' } }; });
     return { animation: false, aria: { enabled: true }, grid: { left: 4, right: 14, top: 28, bottom: 4, containLabel: true },
-      tooltip: { ...tip(t), formatter: (q: any) => { const i = q[0].dataIndex, r = cal[i].r, v = drawn(r), h = judge(r), c = cls[i]; return [`<b>${longDay(cal[i].day)}</b>`, v == null ? 'No data' : `${n1(v)} ${m!.unit}`, ...(m!.id === 'rain' && h != null ? [`Wettest hour: ${n1(h)} mm`] : []), ...(c >= 0 ? [m!.classes[c][1]] : m!.id === 'rain' && h != null ? ['No rain'] : [])].join('<br>'); } },
+      tooltip: { ...tip(t), formatter: (q: any) => { const i = q[0].dataIndex, r = cal[i].r, v = drawn(r), h = judge(r), c = cls[i]; return [`<b>${longDay(cal[i].day)}</b>`, v == null ? 'No data' : `${m!.id === 'ltg' ? v : n1(v, m!.dp)} ${m!.unit}`, ...(m!.id === 'ltg' && r?.ltg_km != null ? [`Nearest: ${r.ltg_km} km`] : []), ...(m!.id === 'rain' && h != null ? [`Wettest hour: ${n1(h)} mm`] : []), ...(c >= 0 ? [m!.classes[c][1]] : m!.id === 'rain' && h != null ? ['No rain'] : [])].join('<br>'); } },
       xAxis: xAxis(t, cal.map((x) => short(x.day))), yAxis: yAxis(t, { scale: !m!.bars, name: m!.unit, nameTextStyle: { ...words(t), align: 'left' } }),
       series: [m!.bars ? { type: 'bar', data, barCategoryGap: '22%', barMaxWidth: 26 } : { type: 'line', data, symbol: 'circle', showSymbol: true, showAllSymbol: true, lineStyle: { color: '#8b929b', width: 1.5 } }] };
   }, [cal, cls, sel, m, drawn, judge]);
@@ -50,24 +50,31 @@ export function MeasurePage({ s, m, d, past, g }: { s: Row; m: Measure | null; d
     {o && <p className="note"><Icon n="rain" /><span>The {gaugeName(o.low)} rain gauge caught less than half of the other gauge on {days(odd.length)} of heavy rain. Last: {longDay(o.day)}, {n1(o.low === 'rain_atmos' ? o.atmos : o.ecrn)} mm against {n1(o.low === 'rain_atmos' ? o.ecrn : o.atmos)} mm. Check it for clogging.</span></p>}
     {m && !measured && <p className="soft">{m.id === 'press' && d.some((r) => r.pmin != null) ? 'The normal pressure of this station needs at least 10 days of readings.' : `No ${m.name.toLowerCase()} readings in this period.`}</p>}
     {m && c && measured > 0 && <><p className="basis"><b>Basis for ranges: {m.by}</b><span className="soft">{m.source}</span></p><div className="mtop"><div className="steps" role="group" aria-label={`${m.name}: ranges`}>{m.classes.map((x, i) => <button key={x[1]} aria-pressed={i === sel} onClick={() => setSel(i)}><i style={{ background: tone(m, i) }} /><b>{x[1]}</b><small>{x[2]}</small><span className={count(i) ? '' : 'soft'}><Count>{days(count(i))}</Count></span></button>).reverse()}{dry > 0 && <p className="soft">No rain on {days(dry)}</p>}</div>
-      <div className="mcard" aria-live="polite"><div key={sel} className="swap"><p className="soft">{hit.length ? `${sel === high ? 'Highest range reached' : 'Selected range'}, ${days(hit.length)}` : 'Not reached in this period'}</p><h2>{c[1]}</h2><p>{best >= 0 ? `Peak: ${n1(judge(cal[best].r)!)} ${m.peak} on ${monthDay(cal[best].day)}.${hit.length > 1 && hit.length < 7 ? ` Days: ${hit.map((x) => short(x.day)).join(', ')}.` : ''}` : `No day had ${c[2]}.`}</p>
+      <div className="mcard" aria-live="polite"><div key={sel} className="swap"><p className="soft">{hit.length ? `${sel === high ? 'Highest range reached' : 'Selected range'}, ${days(hit.length)}` : 'Not reached in this period'}</p><h2>{c[1]}</h2><p>{best >= 0 ? `Peak: ${n1(judge(cal[best].r)!, m!.dp)} ${m.peak} on ${monthDay(cal[best].day)}.${hit.length > 1 && hit.length < 7 ? ` Days: ${hit.map((x) => short(x.day)).join(', ')}.` : ''}` : `No day had ${c[2]}.`}</p>
         <div className="mean"><div><h3>Community</h3><p>{c[3]}</p></div><div><h3>Protected area</h3><p>{c[4]}</p></div><div><h3>Farms</h3><p>{c[5]}</p></div></div><div className="mact"><h3>Suggested action</h3><p>{c[6]}</p></div></div></div></div>
       <section className="msec"><h2>{m.graph}</h2><p className="soft">{m.id === 'press' ? m.basis.replace('station.', `station, ${n1(usual!)} hPa.`) : m.basis} Days of the selected range are in color. Select a day to open its week.</p><Chart make={make} height={270} label={m.graph} pick={(i) => i >= 0 && i < cal.length && setWk(weekOf(i))} /></section></>}
+    {m && !m.classes.length && measured > 0 && <section className="msec"><h2>{m.graph}</h2><p className="soft">{m.basis} {top < 0 ? 'None in this period.' : `${cal.reduce((a, x) => a + (judge(x.r) ?? 0), 0).toLocaleString()} in this period, most on ${monthDay(cal[top].day)}. Select a day to open its week.`}</p><Chart make={make} height={270} label={m.graph} pick={(i) => i >= 0 && i < cal.length && setWk(weekOf(i))} /></section>}
     {weeks[0].length > 0 && <Week key={s.id} s={s} id={m?.id ?? 'health'} list={weeks} at={Math.min(wk, weeks.length - 1)} go={setWk} g={g} />}</>;
 }
 
-type Col = (typeof WEEK)[number] | 'hi';
+type Col = Key | 'hi';
 interface Graph { title: string; unit: string; kind: 'line' | 'bar' | 'sum'; lines: [name: string, col: Col, color: 0 | 1 | 2][] }
 const line = (title: string, unit: string, col: Col): Graph => ({ title, unit, kind: 'line', lines: [[title, col, 0]] });
 const GAUGES: Graph['lines'] = [['ATMOS 41 G2', 'rain_atmos', 1], ['ECRN-100', 'rain_ecrn', 2]];
 const GRAPHS: Record<Measure['id'] | 'health', Graph[]> = {
-  rain: [{ title: 'Rain', unit: 'mm', kind: 'bar', lines: GAUGES }, { title: 'Running total of the week', unit: 'mm', kind: 'sum', lines: GAUGES }],
-  temp: [{ title: 'Air temperature and dew point', unit: '°C', kind: 'line', lines: [['Air temperature', 'temp', 0], ['Dew point', 'dew', 1]] }],
-  hi: [line('Heat index', '°C', 'hi')], rh: [line('Relative humidity', '%', 'rh'), line('Vapor pressure deficit, how strongly the air dries plants', 'kPa', 'vpd')],
-  wind: [{ title: 'Wind speed and gust', unit: 'km/h', kind: 'line', lines: [['Wind speed', 'wspd', 0], ['Gust', 'gust', 1]] }], press: [line('Atmospheric pressure', 'hPa', 'press')],
+  rain: [{ title: 'Rain', unit: 'mm', kind: 'bar', lines: GAUGES }, { title: 'Running total of the week', unit: 'mm', kind: 'sum', lines: GAUGES },
+    { title: 'Strongest rain rate', unit: 'mm/h', kind: 'bar', lines: [['ATMOS 41 G2', 'rate_atmos', 1], ['ECRN-100', 'rate_ecrn', 2]] }, line('Drop counts, small drops', 'drops', 'drops'), line('Spoon tips, heavy rain', 'tips', 'spoon')],
+  ltg: [{ title: 'Lightning strikes', unit: 'strikes', kind: 'bar', lines: [['Strikes', 'ltg', 1]] }, { title: 'Distance of the lightning', unit: 'km', kind: 'bar', lines: [['Distance', 'ltg_km', 0]] }],
+  rainq: [line('Conductivity of the rain', 'mS/cm', 'rain_ec'), { title: 'Rain', unit: 'mm', kind: 'bar', lines: GAUGES }],
+  vpd: [line('Vapor pressure deficit', 'kPa', 'vpd'), line('Vapor pressure', 'kPa', 'vp')],
+  stemp: [{ title: 'Soil and air temperature', unit: '°C', kind: 'line', lines: [['Soil', 'stemp', 0], ['Air', 'temp', 1]] }],
+  ec: [line('Saturation extract EC', 'mS/cm', 'sat_ec'), line('Pore water EC', 'mS/cm', 'pore_ec'), line('Bulk EC', 'mS/cm', 'bulk_ec')],
+  temp: [{ title: 'Air temperature and dew point', unit: '°C', kind: 'line', lines: [['Air temperature', 'temp', 0], ['Dew point', 'dew', 1]] }, { title: 'Highest and lowest in each 15 minutes', unit: '°C', kind: 'line', lines: [['Highest', 'tmax', 1], ['Lowest', 'tmin', 0]] }],
+  hi: [line('Heat index', '°C', 'hi')], rh: [line('Relative humidity', '%', 'rh')],
+  wind: [{ title: 'Wind speed and gust', unit: 'km/h', kind: 'line', lines: [['Wind speed', 'wspd', 0], ['Gust', 'gust', 1]] }], press: [{ title: 'Atmospheric pressure', unit: 'hPa', kind: 'line', lines: [['ATMOS 41 G2', 'press', 0], ['Logger barometer', 'ref_press', 1]] }],
   sun: [line('Solar radiation', 'W/m²', 'solar'), { title: 'Water lost to the air, reference evapotranspiration', unit: 'mm', kind: 'bar', lines: [['Reference ET', 'et0', 1]] }],
-  soil: [line('Soil moisture', '%', 'vwc'), line('Soil temperature', '°C', 'stemp')],
-  health: [line('Battery voltage', 'mV', 'batt_mv'), line('Signal strength', '%', 'signal'), line('Tilt of the station', '°', 'tilt'), line('Battery charge', '%', 'batt')],
+  soil: [line('Soil moisture', '%', 'vwc')],
+  health: [line('Battery voltage', 'mV', 'batt_mv'), line('Signal strength', '%', 'signal'), line('Tilt of the station', '°', 'tilt'), line('Battery charge', '%', 'batt'), { title: 'Temperature inside the equipment', unit: '°C', kind: 'line', lines: [['Logger', 'log_temp', 0], ['Humidity sensor', 'rhtemp', 1]] }],
 };
 const STEP = 900, start = (day: string) => Date.parse(day) / 1000 - 28800;
 const clock = (i: number) => { const x = i % 96, h = x >> 2; return `${h % 12 || 12}:${String((x % 4) * 15).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -114,8 +121,8 @@ function Week({ s, id, list, at, go, g }: { s: Row; id: Measure['id'] | 'health'
   const w = list[at], { data, error } = useApi<(number | null)[][]>(`stations/${s.id}/week?from=${w[0]}`);
   const v = useMemo(() => {
     if (!data) return null;
-    const N = w.length * 96, out = Object.fromEntries([...WEEK, 'hi'].map((k) => [k, Array(N).fill(null)])) as Values, t = WEEK.indexOf('temp') + 1, h = WEEK.indexOf('rh') + 1, a = start(w[0]);
-    for (const r of data) { const i = Math.round((r[0]! - a) / STEP); if (i < 0 || i >= N) continue; WEEK.forEach((k, j) => { out[k][i] = r[j + 1]; }); if (r[t] != null && r[h] != null) out.hi[i] = Math.round(heatIndex(r[t]!, r[h]!) * 10) / 10; }
+    const N = w.length * 96, out = Object.fromEntries([...KEYS, 'hi'].map((k) => [k, Array(N).fill(null)])) as Values, t = KEYS.indexOf('temp') + 1, h = KEYS.indexOf('rh') + 1, a = start(w[0]);
+    for (const r of data) { const i = Math.round((r[0]! - a) / STEP); if (i < 0 || i >= N) continue; KEYS.forEach((k, j) => { out[k][i] = r[j + 1]; }); if (r[t] != null && r[h] != null) out.hi[i] = Math.round(heatIndex(r[t]!, r[h]!) * 10) / 10; }
     return out;
   }, [data, w]);
   const has = (x: Graph) => x.lines.some(([, c]) => v![c].some((y) => y != null)), show = v ? GRAPHS[id].filter(has) : [];

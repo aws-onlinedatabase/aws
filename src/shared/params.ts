@@ -17,8 +17,6 @@ export const PARAMS = {
 
 export type Key = keyof typeof PARAMS;
 export const KEYS = Object.keys(PARAMS) as Key[];
-/** The measurements shown in 15-minute detail on the Analysis page. */
-export const WEEK = ['rain_atmos', 'rain_ecrn', 'temp', 'dew', 'rh', 'vpd', 'wspd', 'gust', 'wdir', 'press', 'solar', 'et0', 'vwc', 'stemp', 'batt', 'batt_mv', 'signal', 'tilt'] as const satisfies readonly Key[];
 /** Minutes between two status checks and between two data syncs. */
 export const CHECK_EVERY = [[5, 'Every 5 minutes'], [15, 'Every 15 minutes'], [30, 'Every 30 minutes'], [60, 'Every hour']] as const;
 export const SYNC_EVERY = [[15, 'Every 15 minutes'], [60, 'Every hour'], [360, 'Every 6 hours'], [1440, 'Once a day']] as const;

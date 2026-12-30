@@ -244,7 +244,7 @@ describe('protected areas', () => {
     await call('admin', 'stations/z6-334/readings?pa=TPPL', 'POST', [row(T0, 99)]);
     expect((await call('admin', 'stations/z6-334/daily?pa=TPPL&from=2025-01-01&to=2025-01-01')).body[0].hi).toBeGreaterThan(98);
   }, 60000);
-  it('fills the summaries of data stored before them with the same sums', () => { expect(readFileSync('migrations-pa/0005_wettest_hour.sql', 'utf8')).toContain(DAY_SQL); });
+  it('fills the summaries of data stored before them with the same sums', () => { expect(readFileSync('migrations-pa/0007_rain_quality_lightning.sql', 'utf8')).toContain(DAY_SQL); });
   it('keeps an activity log that only administrators see', async () => {
     const get = async (q = '') => (await call('admin', `activity?${q}`)).body;
     await call('lbpl', 'auth/login', 'POST', { username: 'lbpl', password: 'my wrong password' });
@@ -306,7 +306,7 @@ describe('protected areas', () => {
     const d = (await call('admin', 'stations/z6-555/daily?pa=SPL&from=2024-03-04&to=2024-03-06')).body;
     expect(d.map((x: any) => [x.r1_atmos, x.r1_ecrn])).toEqual([[12, null], [8, 2], [null, null]]);
     const w = (await call('admin', 'stations/z6-555/week?pa=SPL&from=2024-03-04')).body;
-    expect(w.length).toBe(9); expect(w[0].slice(0, 4)).toEqual([T1, 1, null, 20]); expect(w.at(-1)[3]).toBe(23);
+    expect(w.length).toBe(9); const of = (r: number[], k: any) => r[KEYS.indexOf(k) + 1]; expect([w[0][0], of(w[0], 'rain_atmos'), of(w[0], 'rain_ecrn'), of(w[0], 'temp'), of(w.at(-1), 'temp')]).toEqual([T1, 1, null, 20, 23]);
     expect((await call('admin', 'stations/z6-555/week?pa=SPL&from=x')).status).toBe(400);
     expect((await call('lbpl', 'stations/z6-555/week?pa=SPL&from=2024-03-04')).status).toBe(403);
     expect((await call('lbpl', 'stations/z6-555/week?from=2024-03-04')).body).toEqual([]);
@@ -334,7 +334,7 @@ describe('protected areas', () => {
     for (const b of [{ check_every: 1 }, { sync_every: 5 }]) expect((await call('admin', `stations/${id}?pa=SPL`, 'PUT', b)).status).toBe(400);
     expect((await call('lbpl', 'stations/z6-111', 'PUT', { auto_check: 0 })).status).toBe(403);
     const real = globalThis.fetch, asked: string[] = [], M: [string, string, number | null][] = [['Battery', 'Battery Percent', 97], ['ZL6', 'Signal Strength', 80], ['TEROS 12', 'Water Content', null]];
-    globalThis.fetch = (async (u: string) => { asked.push(new URL(u).searchParams.has('since_reading_id') ? 'on' : 'window'); return new Response(JSON.stringify({ values: Array.from({ length: 12 }, (_, i) => M.map(([sensor_name, measurement, value]) => ({ timestamp: now - (11 - i) * 900, sensor_name, measurement, unit: '%', value, error_code: 0, reading_id: i + 1 }))).flat() })); }) as any;
+    globalThis.fetch = (async (u: string) => { const q = new URL(u).searchParams; asked.push(+q.get('end_timestamp')! - +q.get('start_timestamp')! === 10800 ? 'check' : 'sync'); return new Response(JSON.stringify({ values: Array.from({ length: 12 }, (_, i) => M.map(([sensor_name, measurement, value]) => ({ timestamp: now - (11 - i) * 900, sensor_name, measurement, unit: '%', value, error_code: 0, reading_id: i + 1 }))).flat() })); }) as any;
     const count = async () => (await area.DB.prepare('SELECT COUNT(*) n FROM readings WHERE station_id=?').bind(id).first<{ n: number }>())!.n;
     try {
       await runNow(area, now, id, { check: true, sync: false });
@@ -342,7 +342,7 @@ describe('protected areas', () => {
       expect((await call('admin', 'overview')).body.alerts.filter((a: any) => a.station_id === id).map((a: any) => a.rule)).toEqual(['missing_teros']);
       expect((await st()).last_sync_at).toBeNull();
       await runNow(area, now, id, { check: false, sync: true }); expect(await count()).toBe(12); expect((await st()).last_check_at).toBe(now);
-      asked.length = 0; await runNow(area, now + 60, id); expect(asked).toEqual(['on']); // one question serves both
+      asked.length = 0; await runNow(area, now + 60, id); expect(asked).toEqual(['sync']); // one question serves both
       // Only this station: the others rest.
       for (const c of ['LBPL', 'TPPL', 'BPNML', 'SPL']) await ((env as any)[`PA_${c}`] as D1Database).prepare('UPDATE stations SET auto_check=0, auto_sync=0 WHERE id<>?').bind(id).run();
       await call('admin', `stations/${id}?pa=SPL`, 'PUT', { auto_sync: 1 });
@@ -350,6 +350,28 @@ describe('protected areas', () => {
       await runAll(env, now + 360); expect(await at()).toEqual([360, 60]);
       await runAll(env, now + 3660); expect(await at()).toEqual([3660, 3660]);
       await runAll(env, now + 3700); expect(await at()).toEqual([3660, 3660]);
+    } finally { globalThis.fetch = real; }
+  });
+  it('catches up half a day at a time, over a new month and over weeks without data', async () => {
+    const t0 = Date.UTC(2026, 0, 31, 22) / 1000, back = Date.UTC(2026, 2, 20) / 1000, now = back + 20 * 3600, area = inPa(env, 'SPL')!, id = 'z6-777';
+    await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Gap' });
+    // Like ZENTRA: only the first calendar month (UTC) of the window, one row per day when asked for daily.
+    const have = [...Array.from({ length: 17 }, (_, i) => t0 + i * 900), ...Array.from({ length: 73 }, (_, i) => back + 3600 + i * 900)], real = globalThis.fetch, big: number[] = [];
+    globalThis.fetch = (async (u: string) => {
+      const q = new URL(u).searchParams, a = +q.get('start_timestamp')!, z = +q.get('end_timestamp')!, m = new Date(a * 1000).getUTCMonth(); let got = have.filter((x) => x >= a && x <= z && new Date(x * 1000).getUTCMonth() === m);
+      if (q.get('aggregate') === 'daily') got = [...new Set(got.map((x) => Math.floor((x + 28800) / 86400) * 86400 - 28800))].filter((x) => x >= a); big.push(got.length);
+      return Response.json({ values: got.map((timestamp) => ({ timestamp, sensor_name: 'Battery', measurement: 'Battery Percent', unit: '%', value: 90, error_code: 0 })) });
+    }) as any;
+    const st = () => area.DB.prepare('SELECT behind, next_reading_id c, (SELECT COUNT(*) FROM readings WHERE station_id=stations.id) n FROM stations WHERE id=?').bind(id).first<{ behind: number; c: string | null; n: number }>(), go = (at = now) => runNow(area, at, id, { check: false, sync: true });
+    try {
+      await area.DB.prepare('INSERT INTO readings (station_id, ts, batt) VALUES (?,?,90)').bind(id, t0).run();
+      let i = 0; do await go(); while ((await st())!.behind && ++i < 20);
+      expect(await st()).toEqual({ behind: 0, c: null, n: have.length }); expect(i).toBeLessThan(13); expect(Math.max(...big)).toBeLessThanOrEqual(49);
+      // The logger is silent for two days, then sends everything at once: nothing is lost.
+      const later = now + 2 * 86400; const seen: number[] = []; for (i = 0; i < 6; i++) { await go(later); seen.push((await st())!.behind); } expect(seen).toContain(0);
+      have.push(...Array.from({ length: 192 }, (_, k) => now - 3600 + 900 + (k + 1) * 900)); i = 0; do await go(later); while ((await st())!.behind && ++i < 20); await go(later);
+      const kept = new Set((await area.DB.prepare('SELECT ts FROM readings WHERE station_id=?').bind(id).all<{ ts: number }>()).results.map((r) => r.ts)); expect(have.filter((x) => !kept.has(x)).map((x) => (x - now) / 900)).toEqual([]);
+      expect((await st())!.n).toBe(new Set(have).size);
     } finally { globalThis.fetch = real; }
   });
 });

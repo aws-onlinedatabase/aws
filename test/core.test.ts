@@ -7,7 +7,7 @@ import { KEYS, convert } from '../src/shared/params.ts';
 import { compass, heatBand, heatIndex, tempBand } from '../src/shared/classify.ts';
 import { gaugeFaults, pearson, periodRange, pickGauge, windMean, type Daily } from '../src/shared/analysis.ts';
 import { dataFaults, DEFAULT_LIMITS, evaluate, type Reading } from '../src/shared/rules.ts';
-import { nextCursor, toRows } from '../src/worker/zentra.ts';
+import { toRows } from '../src/worker/zentra.ts';
 
 const at = (row: (number | null)[], k: (typeof KEYS)[number]) => row[KEYS.indexOf(k) + 1];
 const day = (d: string, o: Partial<Daily>) => ({ day: d, n: 96, dark: 0, ...o }) as Daily;
@@ -81,7 +81,7 @@ it('maps API values into rows', () => {
     { timestamp: 1800000000, sensor_name: 'X', measurement: 'Mystery', unit: '', value: 1, ...base },
     { timestamp: 1800000000, sensor_name: 'ATMOS 41 G2', measurement: 'Air Temperature', unit: '°C', value: -9999, ...base, error_code: 134 }] };
   const { rows, unknown } = toRows(page);
-  expect(at(rows[0], 'temp')).toBeNull(); expect(nextCursor(page)).toBe(41);
+  expect(at(rows[0], 'temp')).toBeNull();
   expect(at(rows[0], 'wspd')).toBe(7.2); expect(at(rows[0], 'vwc')).toBe(25.7); expect(unknown).toEqual(['X/Mystery']);
 });
 
@@ -108,6 +108,7 @@ describe('account types', () => {
     expect([null, 0, 0.09, 0.1, 2.4, 2.5, 7.5, 15, 30].map((v) => name('rain', v))).toEqual([undefined, undefined, undefined, 'Light rain', 'Light rain', 'Moderate rain', 'Heavy rain', 'Intense rain', 'Torrential rain']);
     expect([38.9, 39, 62, 89, 118].map((v) => name('wind', v))).toEqual(['Moderate', 'Signal 1 strength', 'Signal 2 strength', 'Signal 3 strength', 'Signal 4 or 5 strength']);
     expect([-3, 4, 35].map((v) => name('press', v))).toEqual(['Normal', 'Slightly low', 'Storm nearby']);
+    expect([0, 0.003, 0.0205, 0.21].map((v) => name('rainq', v))).toEqual(['Very clean', 'Clean', 'Clean', 'Highly polluted']); expect([name('ec', 2.26), name('vpd', 1.2), name('stemp', 25.9)]).toEqual(['Slightly saline', 'Moderately high', 'Mild']);
     expect(normalPressure(Array.from({ length: 9 }, () => ({ press: 991 })))).toBeNull();
     expect(normalPressure([...Array.from({ length: 11 }, () => ({ press: 991 })), { press: 950 }, { press: null }])).toBe(991);
   });
