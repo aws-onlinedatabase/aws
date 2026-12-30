@@ -1,27 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
 import { GridComponent, LegendComponent, TooltipComponent, AriaComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
+import type { IconName } from './icons.tsx';
 import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
 echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer]);
 
-const LIGHT = { surface: '#ffffff', ink: '#191919', soft: '#666666', grid: '#e7e7e7', s: ['#257de0', '#f47230', '#00b894'] };
-const DARK = { surface: '#191919', ink: '#efefef', soft: '#9c9c9c', grid: '#333333', s: ['#338ced', '#e76624', '#00a888'] };
+/** Ink for the main line, blue for rain and the second series, orange for the third. */
+const LIGHT = { surface: '#ffffff', ink: '#111418', soft: '#5f6670', grid: '#e6e8eb', s: ['#111418', '#1769e0', '#d9730d'] };
 type Theme = typeof LIGHT;
-export interface Series { name: string; key: keyof Daily; type: 'line' | 'bar'; dash?: boolean }
-export interface Spec { title: string; unit: string; series: Series[]; zero?: boolean }
+export interface Series { name: string; key: keyof Daily; type: 'line' | 'bar'; color?: 0 | 1 | 2 }
+export interface Spec { title: string; unit: string; icon: IconName; series: Series[]; zero?: boolean }
 
 export const trendSpecs: Spec[] = [
-  { title: 'Air Temperature', unit: '°C', series: [{ name: 'Daily mean', key: 'temp', type: 'line' }, { name: 'Daily maximum', key: 'tmax', type: 'line' }, { name: 'Daily minimum', key: 'tmin', type: 'line' }] },
-  { title: 'Precipitation, daily total of both gauges', unit: 'mm', zero: true, series: [{ name: 'ATMOS 41 G2', key: 'rain_atmos', type: 'bar' }, { name: 'ECRN-100', key: 'rain_ecrn', type: 'bar' }] },
-  { title: 'Wind Speed', unit: 'km/h', zero: true, series: [{ name: 'Daily mean', key: 'wspd', type: 'line' }, { name: 'Strongest gust', key: 'gust', type: 'line' }] },
-  { title: 'Atmospheric Pressure', unit: 'hPa', series: [{ name: 'Daily mean', key: 'press', type: 'line' }, { name: 'Daily minimum', key: 'pmin', type: 'line' }] },
-  { title: 'Relative Humidity', unit: '%', series: [{ name: 'Daily mean', key: 'rh', type: 'line' }, { name: 'Daily minimum', key: 'rhmin', type: 'line' }] },
-  { title: 'Solar Radiation, daily mean', unit: 'W/m²', zero: true, series: [{ name: 'Daily mean', key: 'solar', type: 'line' }] },
-  { title: 'Soil Moisture', unit: '%', series: [{ name: 'Daily mean', key: 'vwc', type: 'line' }] },
-  { title: 'Soil Electrical Conductivity (saturation extract)', unit: 'mS/cm', series: [{ name: 'Daily mean', key: 'sat_ec', type: 'line' }] },
-  { title: 'Heat Index, daily maximum', unit: '°C', series: [{ name: 'Daily maximum', key: 'hi', type: 'line' }] },
+  { title: 'Air Temperature', unit: '°C', icon: 'temp', series: [{ name: 'Daily mean', key: 'temp', type: 'line' }, { name: 'Daily maximum', key: 'tmax', type: 'line', color: 2 }, { name: 'Daily minimum', key: 'tmin', type: 'line', color: 1 }] },
+  { title: 'Precipitation, daily total of both gauges', unit: 'mm', icon: 'rain', zero: true, series: [{ name: 'ATMOS 41 G2', key: 'rain_atmos', type: 'bar', color: 1 }, { name: 'ECRN-100', key: 'rain_ecrn', type: 'bar', color: 2 }] },
+  { title: 'Wind Speed', unit: 'km/h', icon: 'wind', zero: true, series: [{ name: 'Daily mean', key: 'wspd', type: 'line' }, { name: 'Strongest gust', key: 'gust', type: 'line' }] },
+  { title: 'Atmospheric Pressure', unit: 'hPa', icon: 'gauge', series: [{ name: 'Daily mean', key: 'press', type: 'line' }, { name: 'Daily minimum', key: 'pmin', type: 'line' }] },
+  { title: 'Relative Humidity', unit: '%', icon: 'drop', series: [{ name: 'Daily mean', key: 'rh', type: 'line' }, { name: 'Daily minimum', key: 'rhmin', type: 'line' }] },
+  { title: 'Solar Radiation, daily mean', unit: 'W/m²', icon: 'sun', zero: true, series: [{ name: 'Daily mean', key: 'solar', type: 'line' }] },
+  { title: 'Soil Moisture', unit: '%', icon: 'soil', series: [{ name: 'Daily mean', key: 'vwc', type: 'line' }] },
+  { title: 'Soil Electrical Conductivity (saturation extract)', unit: 'mS/cm', icon: 'soil', series: [{ name: 'Daily mean', key: 'sat_ec', type: 'line' }] },
+  { title: 'Heat Index, daily maximum', unit: '°C', icon: 'temp', series: [{ name: 'Daily maximum', key: 'hi', type: 'line' }] },
 ];
 export const pairs = (g: Gauge): { title: string; x: keyof Daily; y: keyof Daily; xl: string; yl: string }[] => [
   { title: 'Air temperature and precipitation', x: 'temp', y: g, xl: 'Mean air temperature (°C)', yl: 'Daily rain (mm)' },
@@ -30,7 +31,7 @@ export const pairs = (g: Gauge): { title: string; x: keyof Daily; y: keyof Daily
   { title: 'Relative humidity and precipitation', x: 'rh', y: g, xl: 'Mean relative humidity (%)', yl: 'Daily rain (mm)' },
 ];
 const r2 = (v: unknown) => (typeof v === 'number' ? Math.round(v * 100) / 100 : null);
-const text = (t: Theme, size: number) => ({ color: t.soft, fontSize: size, fontFamily: 'system-ui, sans-serif' });
+const text = (t: Theme, size: number) => ({ color: t.soft, fontSize: size, fontFamily: "'Geist Variable', system-ui, sans-serif" });
 
 export function trendOption(spec: Spec, d: Daily[], t: Theme, size = 12, still = false): echarts.EChartsCoreOption {
   // Show a missing day as a gap, not as a line drawn across it.
@@ -38,36 +39,57 @@ export function trendOption(spec: Spec, d: Daily[], t: Theme, size = 12, still =
   if (d.length) for (let x = Date.parse(d[0].day); x <= Date.parse(d.at(-1)!.day); x += 864e5) days.push(new Date(x).toISOString().slice(0, 10));
   const many = spec.series.length > 1;
   return {
-    animation: false, backgroundColor: t.surface, color: t.s, aria: { enabled: true },
-    grid: { left: 8, right: 14, top: many ? 52 : 30, bottom: 4, containLabel: true },
+    animation: false, backgroundColor: t.surface, color: spec.series.map((s, i) => t.s[s.color ?? i]), aria: { enabled: true },
+    grid: { left: 8, right: 22, top: many ? 52 : 30, bottom: 4, containLabel: true },
     legend: many ? { top: 0, left: 0, icon: 'roundRect', itemWidth: 12, itemHeight: 4, textStyle: text(t, size) } : undefined,
     tooltip: still ? undefined : { trigger: 'axis', backgroundColor: t.surface, borderColor: t.grid, textStyle: { color: t.ink, fontSize: 12 }, valueFormatter: (v: unknown) => (v == null ? 'no data' : `${v} ${spec.unit}`) },
     xAxis: { type: 'category', data: days, axisLine: { lineStyle: { color: t.grid } }, axisTick: { show: false }, axisLabel: { ...text(t, size), hideOverlap: true, formatter: (v: string) => new Date(v).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'short', day: 'numeric' }) } },
     yAxis: { type: 'value', scale: !spec.zero, name: spec.unit, nameLocation: 'end', nameTextStyle: { ...text(t, size), align: 'left' }, axisLabel: text(t, size), splitLine: { lineStyle: { color: t.grid } } },
-    series: spec.series.map((s) => ({ name: s.name, type: s.type, data: days.map((x) => r2(by.get(x)?.[s.key])), showSymbol: false, lineStyle: { width: 2 }, barMaxWidth: 14, barGap: '15%', itemStyle: s.type === 'bar' ? { borderRadius: [4, 4, 0, 0] } : undefined })),
+    series: spec.series.map((s) => ({ name: s.name, type: s.type, data: days.map((x) => r2(by.get(x)?.[s.key])), showSymbol: false, lineStyle: { width: 2 }, barMaxWidth: 14, barGap: '15%', itemStyle: s.type === 'bar' ? { borderRadius: [2, 2, 0, 0] } : undefined })),
   };
 }
 export function scatterOption(p: ReturnType<typeof pairs>[number], d: Daily[], t: Theme, size = 12, still = false): echarts.EChartsCoreOption {
   const pts = d.filter((r) => r[p.x] !== null && r[p.y] !== null).map((r) => [r2(r[p.x]), r2(r[p.y]), r.day]);
   const ax = (name: string) => ({ type: 'value', scale: true, name, nameLocation: 'middle', nameTextStyle: text(t, size), axisLabel: text(t, size), splitLine: { lineStyle: { color: t.grid } } });
   return {
-    animation: false, backgroundColor: t.surface, color: t.s, aria: { enabled: true }, grid: { left: 28, right: 14, top: 12, bottom: 28, containLabel: true },
+    animation: false, backgroundColor: t.surface, color: [t.s[1]], aria: { enabled: true }, grid: { left: 28, right: 14, top: 12, bottom: 28, containLabel: true },
     tooltip: still ? undefined : { backgroundColor: t.surface, borderColor: t.grid, textStyle: { color: t.ink, fontSize: 12 }, formatter: (q: any) => `${q.value[2]}<br>${p.xl}: ${q.value[0]}<br>${p.yl}: ${q.value[1]}` },
     xAxis: { ...ax(p.xl), nameGap: 26 }, yAxis: { ...ax(p.yl), nameGap: 40 },
     series: [{ type: 'scatter', data: pts, symbolSize: 8, itemStyle: { opacity: 0.75, borderColor: t.surface, borderWidth: 1 } }],
   };
 }
+/** One slot on the time axis: an hour or a day. `lo` and `hi` draw the grey band. */
+export interface Slot { label: string; full: string; t: number | null; lo?: number | null; hi?: number | null; rain: number | null }
+/** Temperature above, rain below, on one time axis. Each has its own scale and its own space. */
+export function weatherOption(d: Slot[], t: Theme, every: (i: number) => boolean): echarts.EChartsCoreOption {
+  const band = d.some((x) => x.hi != null), top = Math.max(...d.map((x) => x.rain ?? 0)), n1 = (v: number) => v.toFixed(1), one = (k: 'hi' | 't') => { let b = -1; d.forEach((x, i) => { if (x[k] != null && (b < 0 || x[k]! > d[b][k]!)) b = i; }); return b; };
+  const peak = one(band ? 'hi' : 't'), wet = top > 0 ? d.findIndex((x) => x.rain === top) : -1, label = (i: number, f: string) => ({ show: true, position: 'top', formatter: f, ...text(t, 13) });
+  const x = (gridIndex: number, show: boolean) => ({ type: 'category', gridIndex, data: d.map((s) => s.label), axisLine: { show: false }, axisTick: { show: false }, axisLabel: { show, interval: (i: number) => every(i), ...text(t, 13) } });
+  const y = (gridIndex: number, scale: boolean) => ({ type: 'value', gridIndex, scale, show: false, boundaryGap: scale ? ['4%', '4%'] : [0, 0], min: scale ? undefined : 0, max: scale ? undefined : Math.max(top, 2) });
+  const quiet = { type: 'line', stack: 'band', symbol: 'none', silent: true, lineStyle: { opacity: 0 } };
+  return {
+    animation: false, aria: { enabled: true }, axisPointer: { link: [{ xAxisIndex: 'all' }], lineStyle: { color: '#b8bdc4' } },
+    grid: [{ left: 4, right: 10, top: 28, height: '52%' }, { left: 4, right: 10, bottom: 28, height: '21%' }],
+    tooltip: { trigger: 'axis', backgroundColor: t.surface, borderColor: t.grid, textStyle: { color: t.ink, fontSize: 13 }, formatter: (q: any) => { const s = d[(Array.isArray(q) ? q[0] : q).dataIndex]; return [`<b>${s.full}</b>`, s.t == null ? 'No temperature' : `Mean ${n1(s.t)} °C`, ...(s.hi != null && s.lo != null ? [`High ${n1(s.hi)}, low ${n1(s.lo)} °C`] : []), s.rain == null ? 'No rain data' : `Rain ${n1(s.rain)} mm`].join('<br>'); } },
+    xAxis: [x(0, false), x(1, true)], yAxis: [y(0, true), y(1, false)],
+    series: [
+      ...(band ? [{ ...quiet, data: d.map((s) => s.lo ?? null) }, { ...quiet, data: d.map((s, i) => { const v = s.hi != null && s.lo != null ? s.hi - s.lo : null; return i === peak ? { value: v, symbol: 'circle', symbolSize: 1, label: label(i, `${n1(s.hi!)}°`) } : v; }), showSymbol: true, areaStyle: { color: '#e9ebee', opacity: 1 } }] : []),
+      { type: 'line', smooth: 0.35, smoothMonotone: 'x', symbol: 'circle', symbolSize: 1, showSymbol: true, z: 4, lineStyle: { width: 2, color: t.ink }, itemStyle: { color: t.ink }, data: d.map((s, i) => (!band && i === d.length - 1 ? { value: s.t, symbolSize: 9 } : !band && i === peak ? { value: s.t, label: label(i, `${n1(s.t!)}°`) } : s.t)) },
+      { type: 'bar', xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 26, barCategoryGap: band ? '25%' : '42%', barMinHeight: 2, itemStyle: { color: '#8db9f2', borderRadius: [2, 2, 0, 0] }, data: d.map((s, i) => (s.rain == null ? null : i === wet ? { value: s.rain, label: label(i, `${n1(s.rain)} mm`) } : s.rain > 0.04 ? s.rain : { value: 0, itemStyle: { color: t.grid } })) },
+    ],
+  };
+}
 export const corr = (p: ReturnType<typeof pairs>[number], d: Daily[]) => pearson(d.map((r) => r[p.x] as number | null), d.map((r) => r[p.y] as number | null));
 
-const darkQ = matchMedia('(prefers-color-scheme: dark)');
 export function Chart({ make, height = 230, label }: { make: (t: Theme) => echarts.EChartsCoreOption; height?: number; label: string }) {
-  const el = useRef<HTMLDivElement>(null), [dark, setDark] = useState(darkQ.matches);
-  useEffect(() => { const f = () => setDark(darkQ.matches); darkQ.addEventListener('change', f); return () => darkQ.removeEventListener('change', f); }, []);
+  const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const c = echarts.init(el.current!); c.setOption(make(dark ? DARK : LIGHT));
+    const c = echarts.init(el.current!); c.setOption(make(LIGHT));
     const o = new ResizeObserver(() => c.resize()); o.observe(el.current!);
-    return () => { o.disconnect(); c.dispose(); };
-  }, [make, dark]);
+    // Canvas text does not redraw by itself when the font arrives.
+    let live = true; document.fonts.load("13px 'Geist Variable'").then(() => live && c.setOption(make(LIGHT), true), () => {});
+    return () => { live = false; o.disconnect(); c.dispose(); };
+  }, [make]);
   return <div ref={el} role="img" aria-label={label} style={{ height }} />;
 }
 /** Render a chart off screen, always in light colours, for the Word file. */

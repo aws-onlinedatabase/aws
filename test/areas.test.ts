@@ -58,6 +58,17 @@ describe('protected areas', () => {
     expect((await call('lbpl', 'contacts')).status).toBe(403);
     expect((await call('lbpl', 'users/1', 'PUT', { role: 'viewer', pa: 'LBPL' })).status).toBe(403);
   });
+  it('lets encoders report and clear a clogged gauge, in their own area only', async () => {
+    const rain = (ts: number, a: number, e: number) => [ts, ...KEYS.map((k) => (k === 'rain_atmos' ? a : k === 'rain_ecrn' ? e : null))];
+    expect((await call('lbpl', 'stations/z6-111/notify', 'POST', {})).body.error).toMatch(/no open problem/);
+    await call('lbpl', 'stations/z6-111/readings', 'POST', [rain(T + 900, 30, 0.2)]);
+    expect((await call('lbpl', 'stations/z6-111/notify', 'POST', {})).body.error).toMatch(/No one is set/);
+    await call('admin', 'contacts?pa=LBPL', 'POST', { name: 'Team', channel: 'email', address: 'a@b.c' });
+    expect((await call('lbpl', 'stations/z6-111/notify', 'POST', {})).body.error).toMatch(/not sent/);
+    for (const w of ['notify', 'gauge-cleaned']) { expect((await call('look', `stations/z6-111/${w}`, 'POST', {})).status).toBe(403); expect((await call('lbpl', `stations/z6-222/${w}`, 'POST', {})).status).toBe(400); }
+    expect((await call('lbpl', 'stations/z6-111/gauge-cleaned', 'POST', {})).status).toBe(200);
+    expect((await call('lbpl', 'stations/z6-111/notify', 'POST', {})).body.error).toMatch(/no open problem/);
+  });
   it('requires an area for encoders and viewers, and applies a move at once', async () => {
     expect((await call('admin', 'users', 'POST', { username: 'nopa', role: 'user', password: PW })).status).toBe(400);
     expect((await call('admin', 'users', 'POST', { username: 'nopa', role: 'user', pa: 'XXXX', password: PW })).status).toBe(400);

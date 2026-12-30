@@ -48,12 +48,14 @@ Administrators add accounts in **Settings**. Encoders and viewers need a protect
 | Account type | May do |
 |---|---|
 | Admin | Everything, with accounts, stations and alert contacts |
-| Encoder | In their own protected area: import data, keep records, edit and download reports |
+| Encoder | In their own protected area: import data, keep records, edit and download reports, notify the team of a problem, mark the rain gauge as cleaned |
 | Viewer | In their own protected area: look at the data and download reports |
 
 ## Alerts
 
 Sensor faults reported by ZENTRA, offline, weak signal, low battery, tilt, a sensor with no values, stuck or impossible values, clogged rain gauge (the two gauges disagree by more than half on a day of 10 mm or more), solar sensor failure, PAGASA rainfall levels, dangerous heat index, and ZENTRA subscription ending. A message is sent when a problem starts, becomes critical, or clears. Limits can be changed per station.
+
+**Notify the team** sends the open problems of a station to its contacts at once. **Mark as cleaned** closes the clogged gauge alert; it returns if the gauges disagree again on a later day. A station without automatic sync is checked from its imported data for rain gauge and solar sensor faults only.
 
 These alerts support, and do not replace, official PAGASA warnings.
 

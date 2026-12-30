@@ -11,8 +11,18 @@ export const DEFAULT_LIMITS: Limits = { signalWarn: 50, signalCrit: 30, battWarn
 const RANGE: Partial<Record<Key, [number, number]>> = { temp: [-5, 50], rh: [5, 100], press: [700, 1080], solar: [0, 1750], vwc: [0, 100], stemp: [-5, 60], wspd: [0, 216] };
 const mean = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
 
+/** Instrument faults visible in the daily values alone, so they are also found in imported files. */
+export function dataFaults(daily: Daily[], cleanedOn?: string | null): Finding[] {
+  const out: Finding[] = [];
+  const g = gaugeFaults(daily).filter((x) => !cleanedOn || x.day > cleanedOn).at(-1);
+  if (g) out.push({ rule: 'rain_gauge', severity: 'warning', title: `${gaugeName(g.low)} may be clogged`, detail: `On ${g.day} the ATMOS 41 G2 recorded ${g.atmos.toFixed(1)} mm and the ECRN-100 ${g.ecrn.toFixed(1)} mm. Clean the ${gaugeName(g.low)} funnel and test it with water.` });
+  const sun = solarFaults(daily.slice(-3));
+  if (sun.length) out.push({ rule: 'solar', severity: 'warning', title: 'Solar radiation sensor failure', detail: `No sunlight recorded at midday on ${sun.at(-1)}. Clean the sensor on top of the ATMOS 41 G2. If zeros continue, request service from the supplier.` });
+  return out;
+}
+
 /** Pure rules. `recent` = readings of the last 24 h, oldest first. `daily` = last 14 days. */
-export function evaluate(recent: Reading[], daily: Daily[], now: number, lim: Limits, lastTs: number | null, subscriptionEnds?: string | null): Finding[] {
+export function evaluate(recent: Reading[], daily: Daily[], now: number, lim: Limits, lastTs: number | null, subscriptionEnds?: string | null, cleanedOn?: string | null): Finding[] {
   const out: Finding[] = [];
   const add = (rule: string, severity: Severity, title: string, detail: string) => out.push({ rule, severity, title, detail });
   const last = (k: Key, n: number) => recent.slice(-n).map((r) => r[k]);
@@ -52,10 +62,7 @@ export function evaluate(recent: Reading[], daily: Daily[], now: number, lim: Li
     if (w) add('heavy_rain', w === 'Red' ? 'critical' : 'warning', `Heavy rain – ${w} level`, `${mm.toFixed(1)} mm in the last hour at this station. Watch for flooding and landslides; follow PAGASA advisories.`);
     if (r?.temp != null && r.rh != null && heatIndex(r.temp, r.rh) >= 42) add('heat', 'warning', `Heat index – ${heatBand(heatIndex(r.temp, r.rh))}`, `Heat index is ${heatIndex(r.temp, r.rh).toFixed(0)} °C. Limit outdoor work.`);
   }
-  const g = gaugeFaults(daily).at(-1);
-  if (g) add('rain_gauge', 'warning', `${gaugeName(g.low)} may be clogged`, `On ${g.day} the ATMOS 41 G2 recorded ${g.atmos.toFixed(1)} mm and the ECRN-100 ${g.ecrn.toFixed(1)} mm. Clean the ${gaugeName(g.low)} funnel and test it with water.`);
-  const sun = solarFaults(daily.slice(-3));
-  if (sun.length) add('solar', 'warning', 'Solar radiation sensor failure', `No sunlight recorded at midday on ${sun.at(-1)}. Clean the sensor on top of the ATMOS 41 G2. If zeros continue, request service from the supplier.`);
+  out.push(...dataFaults(daily, cleanedOn));
   if (subscriptionEnds) {
     const d = Math.floor((Date.parse(subscriptionEnds) / 1000 - now) / 86400);
     if (d <= 60) add('subscription', d < 7 ? 'critical' : 'warning', 'ZENTRA subscription ending', d < 0 ? `Expired on ${subscriptionEnds}.` : `Ends on ${subscriptionEnds}, in ${d} days.`);

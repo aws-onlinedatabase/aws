@@ -3,8 +3,8 @@ import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
 import { Bad } from './errors.ts';
 import { can } from '../shared/roles.ts';
 import { daily, dayStart, saveRows } from './db.ts';
-import { KEYS } from '../shared/params.ts';
-import { runAll, send, type Station } from './monitor.ts';
+import { KEYS, TZ_SECONDS } from '../shared/params.ts';
+import { notifyTeam, runAll, send, type Station } from './monitor.ts';
 
 const TABLES: Record<string, string[]> = {
   stations: ['id', 'name', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync'],
@@ -62,6 +62,14 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
     if (!(await db.prepare('SELECT 1 FROM stations WHERE id=?').bind(id).first())) throw new Bad('Unknown station.');
     await saveRows(db, id, rows as (number | null)[][]);
     return { saved: rows.length };
+  }
+  if (a === 'stations' && m === 'POST' && (sub === 'notify' || sub === 'gauge-cleaned')) {
+    const s = await db.prepare('SELECT * FROM stations WHERE id=?').bind(id).first<Station>();
+    if (!s) throw new Bad('Unknown station.');
+    if (sub === 'notify') return notifyTeam(area, s);
+    const now = Math.floor(Date.now() / 1000), day = new Date((now + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
+    await db.batch([db.prepare('UPDATE stations SET gauge_cleaned_on=? WHERE id=?').bind(day, id), db.prepare("UPDATE alerts SET resolved_at=? WHERE station_id=? AND rule='rain_gauge' AND resolved_at IS NULL").bind(now, id)]);
+    return { ok: true };
   }
   if (a === 'report-texts') {
     if (m === 'GET') return (await db.prepare('SELECT section, body FROM report_texts WHERE station_id=? AND period=?').bind(q.get('station'), q.get('period')).all()).results;

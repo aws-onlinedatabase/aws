@@ -7,5 +7,5 @@ export function can(role: Role, method: string, resource: string, sub?: string):
   if (role === 'admin') return true;
   if (['users', 'contacts', 'test-contact'].includes(resource)) return false;
   if (method === 'GET') return true;
-  return role === 'user' && (ENCODER.includes(resource) || (resource === 'stations' && sub === 'readings' && method === 'POST'));
+  return role === 'user' && (ENCODER.includes(resource) || (resource === 'stations' && ['readings', 'notify', 'gauge-cleaned'].includes(sub ?? '') && method === 'POST'));
 }

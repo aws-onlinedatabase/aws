@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { periodRange, type Daily } from '../shared/analysis.ts';
 import { api, mayEdit, type Row } from './api.ts';
 import { toDataUrl } from './charts.tsx';
+import { Icon } from './icons.tsx';
 import { build, type Input } from './content.ts';
 import { cover, FILL, parts, PERMANENT, type Block, type Item } from './report.ts';
 import { Err, Modal, RECORD_TITLES, RecordEditor, type RecordKind } from './ui.tsx';
@@ -47,7 +48,7 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
   const last = new Date(((s.ts ?? Date.now() / 1000) + 28800) * 1000), now = new Date().getFullYear();
   const [year, setYear] = useState(last.getUTCFullYear()), [q, setQ] = useState(Math.floor(last.getUTCMonth() / 3) + 1), period = q ? `${year}-Q${q}` : `${year}`, r = periodRange(period);
   const [data, setData] = useState<{ period: string; input: Input; saved: Record<string, string> } | null>(null), [n, bump] = useState(0), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const [on, setOn] = useState(new Set(ALL)), [edit, setEdit] = useState<Item | null>(null);
+  const [on, setOn] = useState(new Set(ALL)), [open, setOpen] = useState(''), [edit, setEdit] = useState<Item | null>(null);
   useEffect(() => { let live = true; setErr(null);
     (async () => {
       const st = `station=${s.id}`, rest = stations.filter((x) => x.id !== s.id && x.ts);
@@ -66,18 +67,18 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
   } catch (e: any) { setErr(`The Word file could not be created: ${e.message}`); } setBusy(false); };
   const flip = (id: string) => { const x = new Set(on); x.has(id) ? x.delete(id) : x.add(id); setOn(x); };
 
-  return <><h1>AWS Report</h1><p className="soft">Choose the parts to include. The preview updates as you change the period or the parts.</p>
-    <div className="toolbar"><label>Report period <select value={year} onChange={(e) => setYear(+e.target.value)}>{[...Array(Math.max(1, now - 2024)).keys()].map((i) => <option key={i} value={now - i}>CY {now - i}</option>)}</select></label>
-      <div className="seg" role="group" aria-label="Quarter">{[[1, '1st Quarter'], [2, '2nd Quarter'], [3, '3rd Quarter'], [4, '4th Quarter'], [0, 'Annual']].map(([k, l]) => <button key={k} aria-pressed={q === k} onClick={() => setQ(k as number)}>{l}</button>)}</div>
-      <button className="primary push" disabled={!ready || busy || !shown.length} onClick={word}>{busy ? 'Creating…' : 'Generate Word (.docx)'}</button></div>
-    <Err e={err} />{!data && !err && <p>Loading…</p>}
-    {data?.period === period && !ready && <p className="note">There is no data for {r.label}. Choose another period or <a href="#/import">import data</a>.</p>}
-    {ready && c && <div className="report"><section className="card parts"><div className="row"><h2>Report parts</h2><span><button onClick={() => setOn(new Set(ALL))}>Select all</button> <button onClick={() => setOn(new Set())}>Clear all</button></span></div>
-      {ps.map((p) => <div className="part" key={p.id}><label><input type="checkbox" checked={on.has(p.id)} onChange={() => flip(p.id)} /> <b>{p.title}</b></label>
-        <ul>{p.items.map((x) => <li key={x.id} className={x.ok ? '' : 'todo'}><button className="link" disabled={!on.has(p.id)} onClick={() => document.getElementById(`r-${x.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{x.label}</button><span className="soft">{x.status}</span>{x.edit && mayEdit('report-texts') ? <button className="pen" aria-label={`Edit ${x.label}`} title="Edit" onClick={() => setEdit(x)}>✎</button> : <span className="pen" />}</li>)}</ul></div>)}
-      <p className="soft">Figures, tables and draft text come from the station data. Event tables come from Records.</p></section>
-      <section className="card preview"><div className="row bar"><span><b>Preview</b> <span className="soft">{s.protected_area || s.name} · {c.label} · {ready.input.daily.reduce((a, d) => a + d.n, 0).toLocaleString()} readings{todo ? ` · ${todo} to fill in` : ''}</span></span><span className="badge">DENR prescribed format</span></div>
-        <div className="desk" tabIndex={0} aria-label="Report preview">{shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></section></div>}
+  const editable = mayEdit('report-texts'), show = (id: string) => document.getElementById(`r-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return <><div className="head"><div><h1>{q ? 'Quarterly report' : 'Annual report'}</h1><p className="soft">{s.protected_area || s.name}. DENR Region 1 format.{ready ? (todo ? ` ${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : ' Ready to download.') : ''}</p></div>
+      <div className="tools"><select aria-label="Report period" value={`${year}-${q}`} onChange={(e) => { const [y, k] = e.target.value.split('-').map(Number); setYear(y); setQ(k); }}>{[...Array(Math.max(1, Math.max(now, last.getUTCFullYear()) - 2024)).keys()].map((i) => Math.max(now, last.getUTCFullYear()) - i).flatMap((y) => [4, 3, 2, 1, 0].map((k) => <option key={`${y}-${k}`} value={`${y}-${k}`}>{k ? periodRange(`${y}-Q${k}`).label : `Annual ${y}`}</option>))}</select>
+        <button className="primary" disabled={!ready || busy || !shown.length} onClick={word}><Icon n="down" s={18} />{busy ? 'Creating…' : 'Download Word'}</button></div></div>
+    <Err e={err} />{!data && !err && <p className="soft">Loading…</p>}
+    {data?.period === period && !ready && <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/import">import data</a></> : ''}.</p></section>}
+    {ready && c && <div className="report"><aside>
+      {todo > 0 && <><h2>To fill in</h2><div className="todo">{shown.flatMap((p) => p.items.filter((x) => !x.ok)).map((x) => <button key={x.id} onClick={() => { show(x.id); if (editable && x.edit) setEdit(x); }}><span><b>{x.label}</b><br /><span className="soft">{x.status}</span></span><Icon n="arrow" s={18} /></button>)}</div></>}
+      <h2>Parts</h2><p className="soft">Untick a part to leave it out. Open it to see or edit what is inside.</p>
+      {ps.map((p) => <div className="part" key={p.id}><div className="row"><label><input type="checkbox" checked={on.has(p.id)} onChange={() => flip(p.id)} />{p.title.replace(/^\d+\. /, '')}</label><button className="text" aria-expanded={open === p.id} aria-label={`${open === p.id ? 'Close' : 'Open'} ${p.title}`} onClick={() => setOpen(open === p.id ? '' : p.id)}>{open === p.id ? 'Close' : 'Open'}</button></div>
+        {open === p.id && <ul>{p.items.map((x) => <li key={x.id} className={x.ok ? '' : 'todo-i'}><button className="link" disabled={!on.has(p.id)} onClick={() => show(x.id)}>{x.label}<br /><span className="soft">{x.status}</span></button>{x.edit && editable && <button className="pen" aria-label={`Edit ${x.label}`} title="Edit" onClick={() => setEdit(x)}><Icon n="edit" s={18} /></button>}</li>)}</ul>}</div>)}</aside>
+      <div className="desk" tabIndex={0} role="region" aria-label="Report preview">{shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></div>}
     {edit && ready && c && <Modal title={edit.edit !== 'text' && edit.edit !== 'map' ? RECORD_TITLES[edit.edit as RecordKind] : edit.label} close={() => setEdit(null)}>
       {edit.edit === 'text' ? <TextEdit value={ready.saved[edit.id] ?? c.texts[edit.id] ?? ''} auto={c.texts[edit.id] ?? ''} permanent={PERMANENT.includes(edit.id)} save={save(edit.id)} /> : edit.edit === 'map' ? <MapEdit has={!!ready.saved.map} save={save('map')} />
         : <>{edit.edit === 'instruments' && <p className="soft">Without its own location, an instrument uses the station location from <a href="#/settings">Settings</a>.</p>}<p className="soft">{['disasters', 'programs', 'requests'].includes(edit.edit!) && `Only entries dated within ${r.label} appear in this report.`}</p><RecordEditor kind={edit.edit as RecordKind} station={s.id} onChange={() => bump((x) => x + 1)} /></>}</Modal>}</>;

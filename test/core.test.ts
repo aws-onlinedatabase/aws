@@ -4,7 +4,7 @@ import { parseCsv, toTs } from '../src/shared/csv.ts';
 import { KEYS, convert } from '../src/shared/params.ts';
 import { compass, heatBand, heatIndex, tempBand } from '../src/shared/classify.ts';
 import { gaugeFaults, pearson, periodRange, pickGauge, windMean, type Daily } from '../src/shared/analysis.ts';
-import { DEFAULT_LIMITS, evaluate, type Reading } from '../src/shared/rules.ts';
+import { dataFaults, DEFAULT_LIMITS, evaluate, type Reading } from '../src/shared/rules.ts';
 import { nextCursor, toRows } from '../src/worker/zentra.ts';
 
 const at = (row: (number | null)[], k: (typeof KEYS)[number]) => row[KEYS.indexOf(k) + 1];
@@ -66,6 +66,7 @@ describe('alert rules', () => {
   it('battery, tilt', () => expect(run(mk({ batt: 15, tilt: 5 }))).toEqual(['battery:critical', 'tilt:warning']));
   it('sensor that stops reporting', () => { const r = mk({}); r.slice(-8).forEach((x) => (x.wspd = null)); expect(run(r)).toEqual(['missing_wind:warning']); });
   it('PAGASA rain levels over one hour', () => { const r = mk({}); r.slice(-4).forEach((x) => (x.rain_atmos = 8)); expect(run(r)).toEqual(['heavy_rain:critical']); });
+  it('forgets a clogged gauge once it was cleaned, until it happens again', () => { const d = [day('2027-01-10', { rain_atmos: 31, rain_ecrn: 0.2 })]; expect(dataFaults(d).map((f) => f.rule)).toEqual(['rain_gauge']); expect(dataFaults(d, '2027-01-10')).toEqual([]); expect(dataFaults([...d, day('2027-01-12', { rain_atmos: 20, rain_ecrn: 0 })], '2027-01-10')[0].detail).toContain('2027-01-12'); });
   it('clogged gauge and subscription', () => expect(run(mk({}), now, [day('2027-01-10', { rain_atmos: 31, rain_ecrn: 0.2 })], new Date((now + 10 * 86400) * 1000).toISOString().slice(0, 10))).toEqual(['rain_gauge:warning', 'subscription:warning']));
 });
 

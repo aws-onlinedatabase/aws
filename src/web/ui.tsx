@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, mayEdit, useApi, type Row } from './api.ts';
 
 export const Err = ({ e }: { e: string | null }) => (e ? <p className="err" role="alert">{e}</p> : null);
+export const Head = ({ t, sub }: { t: string; sub?: string }) => <div className="head"><div><h1>{t}</h1>{sub && <p className="soft">{sub}</p>}</div></div>;
 export const Tbl = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => <div className="scroll"><table><thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table></div>;
 
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -17,9 +18,9 @@ export function Form({ fields, init = {}, onSave, button = 'Add' }: { fields: Fi
     return <label key={n} className={t === 'long' ? 'wide' : ''}>{l}{Array.isArray(t) ? <select value={v[n] ?? t[0]} onChange={(e) => on(e.target.value)}>{t.map((o) => <option key={o}>{o}</option>)}</select> : t === 'long' ? <textarea rows={2} value={v[n] ?? ''} onChange={(e) => on(e.target.value)} /> : t === 'check' ? <input type="checkbox" checked={!!v[n]} onChange={(e) => on(e.target.checked ? 1 : 0)} /> : <input type={t ?? 'text'} step="any" value={v[n] ?? ''} onChange={(e) => on(t === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)} />}</label>; })}</div><button className="primary">{button}</button> {ok && <span role="status">Saved</span>}<Err e={err} /></form>;
 }
 export function List({ table, station, fields, extra = {}, only, show, onChange }: { table: string; station?: string; fields: Field[]; extra?: Row; only?: (r: Row) => boolean; show: (r: Row) => ReactNode; onChange?: () => void }) {
-  const { data, error, reload } = useApi<Row[]>(table + (station ? `?station=${station}` : '')), [msg, setMsg] = useState(''), edit = mayEdit(table);
-  return <><Err e={error} /><ul className="list">{(data ?? []).filter(only ?? (() => true)).map((r) => <li key={r.id}><span>{show(r)}</span>{edit && <span>{table === 'contacts' && <button onClick={() => api(`test-contact/${r.id}`, 'POST', {}).then(() => setMsg('Test sent'), (e) => setMsg(e.message))}>Send test</button>} <button onClick={() => confirm('Remove this entry?') && api(`${table}/${r.id}`, 'DELETE').then(() => { reload(); onChange?.(); }, (e) => setMsg(e.message))}>Remove</button></span>}</li>)}</ul>{msg && <p role="status">{msg}</p>}
-    {edit && <Form fields={fields} init={extra} onSave={async (v) => { await api(table, 'POST', { ...v, ...extra }); reload(); onChange?.(); }} />}</>;
+  const { data, error, reload } = useApi<Row[]>(table + (station ? `?station=${station}` : '')), [msg, setMsg] = useState(''), [adding, setAdding] = useState(false), edit = mayEdit(table);
+  return <><Err e={error} />{data && !data.some(only ?? (() => true)) && <p className="soft">Nothing recorded yet.</p>}<ul className="list">{(data ?? []).filter(only ?? (() => true)).map((r) => <li key={r.id}><span>{show(r)}</span>{edit && <span>{table === 'contacts' && <button onClick={() => api(`test-contact/${r.id}`, 'POST', {}).then(() => setMsg('Test sent'), (e) => setMsg(e.message))}>Send test</button>} <button onClick={() => confirm('Remove this entry?') && api(`${table}/${r.id}`, 'DELETE').then(() => { reload(); onChange?.(); }, (e) => setMsg(e.message))}>Remove</button></span>}</li>)}</ul>{msg && <p role="status">{msg}</p>}
+    {edit && !adding && <p><button onClick={() => setAdding(true)}>Add an entry</button></p>}{edit && adding && <Form fields={fields} init={extra} onSave={async (v) => { await api(table, 'POST', { ...v, ...extra }); reload(); onChange?.(); }} />}</>;
 }
 
 const EVENT: Field[] = [['name', 'Name'], ['date_from', 'From', 'date'], ['date_to', 'To', 'date'], ['location', 'Location'], ['description', 'Description', 'long']];

@@ -15,15 +15,16 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
   return j;
 }
 export function useApi<T = any>(path: string | null) {
-  const [data, set] = useState<T | null>(null), [error, setErr] = useState<string | null>(null), [n, bump] = useState(0);
+  const [got, set] = useState<{ path: string; data: T } | null>(null), [error, setErr] = useState<string | null>(null), [n, bump] = useState(0);
   useEffect(() => {
     if (!path) return;
     let live = true;
     setErr(null);
-    api<T>(path).then((d) => live && set(d), (e) => live && setErr(e.message));
+    api<T>(path).then((data) => live && set({ path, data }), (e) => live && setErr(e.message));
     return () => { live = false; };
   }, [path, n]);
-  return { data, error, reload: useCallback(() => bump((x) => x + 1), []) };
+  // Never show the previous station's data under a new one while it loads.
+  return { data: got && got.path === path ? got.data : null, error, reload: useCallback(() => bump((x) => x + 1), []) };
 }
 export const manila = (ts: number, o: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', ...o }).format(ts * 1000);
 export const longDay = (d: string) => new Intl.DateTimeFormat('en-PH', { timeZone: 'UTC', dateStyle: 'long' }).format(Date.parse(d));

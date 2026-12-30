@@ -1,10 +1,11 @@
-import { DEFAULT_LIMITS, evaluate, type Finding, type Reading } from '../shared/rules.ts';
+import { dataFaults, DEFAULT_LIMITS, evaluate, type Finding, type Reading } from '../shared/rules.ts';
 import { TZ_SECONDS } from '../shared/params.ts';
 import { inPa, paCodes, type Env, type PaEnv } from './env.ts';
+import { Bad } from './errors.ts';
 import { daily, saveRows } from './db.ts';
 import { fetchPage, nextCursor, toRows, type Page } from './zentra.ts';
 
-export interface Station { id: string; name: string; limits: string; auto_sync: number; subscription_ends: string | null; next_reading_id: string | null; installed_on: string | null }
+export interface Station { id: string; name: string; limits: string; auto_sync: number; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null }
 interface Contact { station_id: string | null; channel: string; address: string; critical_only: number }
 
 export async function send(env: Env, c: Pick<Contact, 'channel' | 'address'>, subject: string, text: string): Promise<void> {
@@ -63,13 +64,32 @@ export async function applyFindings(env: PaEnv, s: Station, found: Finding[], no
   await Promise.all(contacts.flatMap((c) => messages.filter((m) => m.critical || !c.critical_only).map((m) => send(env, c, m.subject, m.text).catch((e) => console.error('notify failed', c.channel, String(e))))));
 }
 
+const localDay = (t: number) => new Date((t + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
+
+/** Someone pressed "Notify the team": send the current problems of one station to its contacts. */
+export async function notifyTeam(env: PaEnv, s: Station): Promise<{ sent: number; failed: number }> {
+  let found = (await env.DB.prepare('SELECT rule, severity, title, detail FROM alerts WHERE station_id=? AND resolved_at IS NULL').bind(s.id).all<Finding>()).results;
+  if (!s.auto_sync) {
+    const last = await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>();
+    if (last?.t) found = dataFaults(await daily(env.DB, s.id, localDay(last.t - 13 * 86400), localDay(last.t)), s.gauge_cleaned_on);
+  }
+  if (!found.length) throw new Bad('This station has no open problem to report.');
+  const critical = found.some((f) => f.severity === 'critical');
+  const to = (await env.DB.prepare('SELECT station_id, channel, address, critical_only FROM contacts WHERE station_id IS NULL OR station_id=?').bind(s.id).all<Contact>()).results.filter((c) => critical || !c.critical_only);
+  if (!to.length) throw new Bad('No one is set to receive this yet. An administrator can add contacts in Settings.');
+  const text = found.map((f) => `${f.title}\n${f.detail}`).join('\n\n');
+  const res = await Promise.allSettled(to.map((c) => send(env, c, `${s.name}: please check the station`, text)));
+  const failed = res.filter((x) => x.status === 'rejected');
+  if (failed.length === to.length) throw new Bad(`The message was not sent: ${(failed[0] as PromiseRejectedResult).reason?.message ?? 'unknown error'}.`);
+  return { sent: to.length - failed.length, failed: failed.length };
+}
+
 export async function checkStation(env: PaEnv, s: Station, now: number, faults: Finding[] | null) {
   const last = (await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? null;
   const recent = (await env.DB.prepare('SELECT * FROM readings WHERE station_id=? AND ts>? ORDER BY ts').bind(s.id, now - 86400).all<Reading>()).results;
-  const day = (t: number) => new Date((t + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
-  const d = await daily(env.DB, s.id, day(now - 13 * 86400), day(now));
+  const d = await daily(env.DB, s.id, localDay(now - 13 * 86400), localDay(now));
   // When the sync failed, the state of ZENTRA's own fault list is unknown: leave those alerts as they are.
-  await applyFindings(env, s, [...(faults ?? []), ...evaluate(recent, d, now, { ...DEFAULT_LIMITS, ...JSON.parse(s.limits) }, last, s.subscription_ends)], now, (rule) => faults === null && rule.startsWith('zentra_'));
+  await applyFindings(env, s, [...(faults ?? []), ...evaluate(recent, d, now, { ...DEFAULT_LIMITS, ...JSON.parse(s.limits) }, last, s.subscription_ends, s.gauge_cleaned_on)], now, (rule) => faults === null && rule.startsWith('zentra_'));
 }
 
 export async function runAll(env: Env, now = Math.floor(Date.now() / 1000)) {
