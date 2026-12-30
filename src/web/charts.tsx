@@ -3,13 +3,16 @@ import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, TooltipComponent, AriaComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
+import { isDark } from './look.ts';
 import { moving } from './motion.tsx';
 import type { IconName } from './icons.tsx';
 import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
 echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent]);
 
 /** Ink for the main line, blue for rain and the second series, orange for the third. */
-const LIGHT = { surface: '#ffffff', ink: '#10272b', soft: '#586b6f', grid: '#e2e9ea', s: ['#024851', '#0a9ea1', '#c77700'] };
+const LIGHT = { surface: '#ffffff', ink: '#10272b', soft: '#586b6f', grid: '#e2e9ea', s: ['#024851', '#0a9ea1', '#c77700'], ramp: ['#cdebec', '#93d3d5', '#3fb3b7', '#048294', '#03606e', '#023740'], rain: '#7ccdcf', band: '#e9ebee', idle: '#dfe3e8', edge: '#c9cdd2', mid: '#8b929b', rim: '#03606e' };
+/** The same roles on a dark page: more is lighter there. The report always uses the light ones. */
+const DARK: typeof LIGHT = { surface: '#141d20', ink: '#e6eef0', soft: '#9db0b4', grid: '#2a383c', s: ['#8fd9db', '#2b9a9e', '#d98a2b'], ramp: ['#1d4a50', '#1f6a72', '#22929b', '#4bb8bf', '#8ed9dd', '#d9f4f5'], rain: '#2f7f84', band: '#24333a', idle: '#33434a', edge: '#3c4c51', mid: '#7d8d91', rim: '#d9f4f5' };
 export type Theme = typeof LIGHT;
 export interface Series { name: string; key: keyof Daily; type: 'line' | 'bar'; color?: 0 | 1 | 2 }
 export interface Spec { title: string; unit: string; icon: IconName; series: Series[]; zero?: boolean }
@@ -69,14 +72,14 @@ export function weatherOption(d: Slot[], t: Theme, every: (i: number) => boolean
   const y = (gridIndex: number, scale: boolean) => ({ type: 'value', gridIndex, scale, show: false, boundaryGap: scale ? ['4%', '4%'] : [0, 0], min: scale ? undefined : 0, max: scale ? undefined : Math.max(top, 2) });
   const quiet = { type: 'line', stack: 'band', symbol: 'none', silent: true, lineStyle: { opacity: 0 } };
   return {
-    animation: false, aria: { enabled: true }, axisPointer: { link: [{ xAxisIndex: 'all' }], lineStyle: { color: '#b8bdc4' } },
+    animation: false, aria: { enabled: true }, axisPointer: { link: [{ xAxisIndex: 'all' }], lineStyle: { color: t.edge } },
     grid: [{ left: 4, right: 10, top: 28, height: '52%' }, { left: 4, right: 10, bottom: 28, height: '21%' }],
     tooltip: { trigger: 'axis', backgroundColor: t.surface, borderColor: t.grid, textStyle: { color: t.ink, fontSize: 13 }, formatter: (q: any) => { const s = d[(Array.isArray(q) ? q[0] : q).dataIndex]; return [`<b>${s.full}</b>`, s.t == null ? 'No temperature' : `Mean ${n1(s.t)} °C`, ...(s.hi != null && s.lo != null ? [`High ${n1(s.hi)}, low ${n1(s.lo)} °C`] : []), s.rain == null ? 'No rain data' : `Rain ${n1(s.rain)} mm`].join('<br>'); } },
     xAxis: [x(0, false), x(1, true)], yAxis: [y(0, true), y(1, false)],
     series: [
-      ...(band ? [{ ...quiet, data: d.map((s) => s.lo ?? null) }, { ...quiet, data: d.map((s, i) => { const v = s.hi != null && s.lo != null ? s.hi - s.lo : null; return i === peak ? { value: v, symbol: 'circle', symbolSize: 1, label: label(i, `${n1(s.hi!)}°`) } : v; }), showSymbol: true, areaStyle: { color: '#e9ebee', opacity: 1 } }] : []),
+      ...(band ? [{ ...quiet, data: d.map((s) => s.lo ?? null) }, { ...quiet, data: d.map((s, i) => { const v = s.hi != null && s.lo != null ? s.hi - s.lo : null; return i === peak ? { value: v, symbol: 'circle', symbolSize: 1, label: label(i, `${n1(s.hi!)}°`) } : v; }), showSymbol: true, areaStyle: { color: t.band, opacity: 1 } }] : []),
       { type: 'line', smooth: 0.35, smoothMonotone: 'x', symbol: 'circle', symbolSize: 1, showSymbol: true, z: 4, lineStyle: { width: 2, color: t.s[0] }, itemStyle: { color: t.s[0] }, data: d.map((s, i) => (!band && i === d.length - 1 ? { value: s.t, symbolSize: 9 } : !band && i === peak ? { value: s.t, label: label(i, `${n1(s.t!)}°`) } : s.t)) },
-      { type: 'bar', xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 26, barCategoryGap: band ? '25%' : '42%', barMinHeight: 2, itemStyle: { color: '#7ccdcf', borderRadius: [2, 2, 0, 0] }, data: d.map((s, i) => (s.rain == null ? null : i === wet ? { value: s.rain, label: label(i, `${n1(s.rain)} mm`) } : s.rain > 0.04 ? s.rain : { value: 0, itemStyle: { color: t.grid } })) },
+      { type: 'bar', xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 26, barCategoryGap: band ? '25%' : '42%', barMinHeight: 2, itemStyle: { color: t.rain, borderRadius: [2, 2, 0, 0] }, data: d.map((s, i) => (s.rain == null ? null : i === wet ? { value: s.rain, label: label(i, `${n1(s.rain)} mm`) } : s.rain > 0.04 ? s.rain : { value: 0, itemStyle: { color: t.grid } })) },
     ],
   };
 }
@@ -99,9 +102,10 @@ export function Chart({ make, height = 230, label, pick }: { make: (t: Theme) =>
     return () => { live = false; shown.current = false; clearTimeout(t); o.disconnect(); v.disconnect(); removeEventListener('beforeprint', print); c.dispose(); chart.current = null; };
   }, []);
   useEffect(() => {
-    draw.current = () => { const c = chart.current!, again = !!chosen.current; if (!again) c.clear(); c.setOption({ ...make(LIGHT), animation: moving(), animationDuration: 900, animationEasing: 'cubicOut', animationDelay: (i: number) => Math.min(i * 5, 450), animationDurationUpdate: 350, animationDelayUpdate: 0 }); };
+    draw.current = () => { const c = chart.current!, again = !!chosen.current; if (!again) c.clear(); c.setOption({ ...make(isDark() ? DARK : LIGHT), animation: moving(), animationDuration: 900, animationEasing: 'cubicOut', animationDelay: (i: number) => Math.min(i * 5, 450), animationDurationUpdate: 350, animationDelayUpdate: 0 }); };
     // A graph with days to select only recolors them; the others start again with their new data.
     if (shown.current) draw.current();
+    const look = () => { if (shown.current) { chart.current!.clear(); draw.current?.(); } }; addEventListener('look', look); return () => removeEventListener('look', look);
   }, [make]);
   return <div ref={el} role="img" aria-label={label} style={{ height, cursor: pick && 'pointer' }} />;
 }

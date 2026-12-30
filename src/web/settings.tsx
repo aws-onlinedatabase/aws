@@ -11,6 +11,7 @@ import { DEFAULT_LIMITS } from '../shared/rules.ts';
 import { InstallApp, Notifications } from './push.tsx';
 import { Import } from './database.tsx';
 import { CHECK_EVERY, SYNC_EVERY } from '../shared/params.ts';
+import { ACCENTS, accent, mode, setLook, type Mode } from './look.ts';
 const StationMap = lazy(() => import('./map.tsx'));
 export interface Area { code: string; name: string; short: string | null; zentra: boolean }
 export interface Ctx { areas: Area[]; area?: Area; /** of the chosen area */ stations: Row[]; /** of every area this account may see */ all: Row[]; /** databases waiting for a new protected area */ spare: number; configured: Record<string, boolean>; reload: () => void; choose: (pa: string) => void; setSite: (s: Site) => void }
@@ -141,9 +142,17 @@ function RoleManager() {
     <Err e={err} /><div className="end"><button className="tbtn" disabled={busy} onClick={() => confirm('Put every role back to the default permissions?') && run(async () => setMine(await api('roles', 'PUT', { reset: true })))}>Reset to defaults</button><span className="grow" />{msg && <span role="status">{msg}</span>}<button className="primary" disabled={busy || !mine} onClick={() => run(async () => setMine(await api('roles', 'PUT', { roles: v })))}>Save roles</button></div></>;
 }
 
+function Appearance() {
+  const [, redraw] = useState(0), set = (k: 'look-accent' | 'look-theme', v: string) => { setLook(k, v); redraw((n) => n + 1); }, a = accent(), own = a && !ACCENTS.some(([, c]) => c === a);
+  return <><p className="soft">The color of buttons, links and selected items, and light or dark mode. Only for you, saved on this device. Graphs and the report keep their colors.</p>
+    <span className="lb">Accent color</span><div className="accents">{ACCENTS.map(([n, c]) => <button key={n} aria-pressed={a === c} onClick={() => set('look-accent', c)}><i style={{ background: c || 'linear-gradient(135deg,#024851 50%,#05a7a9 50%)' }} />{n}</button>)}</div>
+    <label className="custom"><input type="color" aria-label="Custom color" value={a || '#048294'} onChange={(e) => set('look-accent', e.target.value)} />{own ? `Custom color, ${a}` : 'Custom color…'}</label><hr />
+    <span className="lb">Theme</span><div className="themes">{([['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as device']] as [Mode, string][]).map(([k, l]) => <button key={k} aria-pressed={mode() === k} onClick={() => set('look-theme', k)}>{l}</button>)}</div></>;
+}
+
 interface Section { id: string; label: string; icon: IconName; ok: () => boolean; area?: boolean; wide?: boolean; el: (c: Ctx) => ReactNode }
 const GROUPS: Section[][] = [
-  [{ id: 'account', label: 'Account', icon: 'user', ok: () => true, el: () => <Account /> }, { id: 'app', label: 'Install app', icon: 'down', ok: () => true, el: () => <InstallApp /> }, { id: 'notify', label: 'Notifications', icon: 'phone', ok: () => true, el: () => <Notifications /> }],
+  [{ id: 'account', label: 'Account', icon: 'user', ok: () => true, el: () => <Account /> }, { id: 'look', label: 'Appearance', icon: 'palette', ok: () => true, el: () => <Appearance /> }, { id: 'app', label: 'Install app', icon: 'down', ok: () => true, el: () => <InstallApp /> }, { id: 'notify', label: 'Notifications', icon: 'phone', ok: () => true, el: () => <Notifications /> }],
   [{ id: 'title', label: 'Title and Logo', icon: 'image', ok: admin, el: (c) => <Title c={c} /> }, { id: 'about', label: 'About', icon: 'info', ok: () => true, el: (c) => <About c={c} /> }],
   [{ id: 'zentra', label: 'ZENTRA', icon: 'cloud', ok: () => has('st_zentra'), el: (c) => <Zentra c={c} /> }, { id: 'stations', label: 'Stations and instruments', icon: 'rain', area: true, ok: () => has('st_station'), el: (c) => <Stations c={c} /> }, { id: 'alerts', label: 'Alerts', icon: 'bell', area: true, ok: () => has('st_alerts'), el: (c) => <AlertSet c={c} /> }, { id: 'map', label: 'Map', icon: 'pin', area: true, ok: () => has('st_map'), el: (c) => <MapSet c={c} /> }],
   [{ id: 'users', label: 'Users', icon: 'users', wide: true, ok: admin, el: (c) => <Accounts areas={c.areas} /> }, { id: 'roles', label: 'Role Manager', icon: 'shield', ok: admin, el: () => <RoleManager /> }],

@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import './style.css';
+import './look.ts';
 import { Database, dbPages } from './database.tsx';
 import { initials, Settings, type Area } from './settings.tsx';
 import { ForcedPassword, Login } from './login.tsx';

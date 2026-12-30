@@ -355,6 +355,23 @@ describe('protected areas', () => {
       await runAll(env, now + 3700); expect(await at()).toEqual([3660, 3660]);
     } finally { globalThis.fetch = real; }
   });
+  it('keeps what ZENTRA knows about the logger, without the SIM number, and asks once a day', async () => {
+    const now = Math.floor(Date.now() / 1000), area = inPa(env, 'SPL')!, id = 'z6-779', real = globalThis.fetch; let lists = 0, down = true;
+    await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Device' });
+    globalThis.fetch = (async (u: string) => {
+      if (!u.includes('/devices?')) return Response.json({ values: [] });
+      lists++; if (down) return new Response('{}', { status: 429 });
+      return Response.json({ devices: [{ device_id: 'z6-1' }, { device_id: id, hardware: { firmware_version: 2.18 }, connectivity: { module: '4G', sim: '8900000000' }, settings: { logging_interval: 15, upload_frequency: 15, upload_hours: { enabled_count: 24 } }, subscription: { status: 'active', expiration_date: Date.UTC(2030, 0, 1, 4) / 1000 }, location: { latitude: 10, longitude: 120, elevation: 5 }, ports: [{ port_num: 3, sensor_short_name: 'TEROS 12', sensor_serial_number: 'T12-1', position: { value: -30, unit: 'cm' } }] }] });
+    }) as any;
+    const st = async () => (await area.DB.prepare('SELECT * FROM stations WHERE id=?').bind(id).first<any>())!, check = (at: number) => runNow(area, at, id, { check: true, sync: false });
+    try {
+      await check(now); expect(lists).toBe(1); expect((await st()).last_check_error).toBeNull(); // a refusal does not stop the check
+      await check(now + 600); expect(lists).toBe(1); down = false; await check(now + 3700); expect(lists).toBe(2);
+      const s = await st(); expect(s).toMatchObject({ subscription_ends: '2030-01-01', lat: 10, lon: 120, elevation_m: 5 }); expect(s.device).not.toContain('8900000000');
+      expect(JSON.parse(s.device).ports).toEqual([{ n: 3, name: 'TEROS 12', serial: 'T12-1', fw: null, pos: -30, cal: null }]);
+      await call('admin', `stations/${id}?pa=SPL`, 'PUT', { lat: 11, lon: 121 }); await check(now + 3800); expect(lists).toBe(2); await check(now + 95000); expect(lists).toBe(3); expect((await st()).lat).toBe(11); // the chosen place stays
+    } finally { globalThis.fetch = real; }
+  });
   it('stops catching up until Sync now or a CSV file with recent readings', async () => {
     const now = Math.floor(Date.now() / 1000), area = inPa(env, 'SPL')!, id = 'z6-778', real = globalThis.fetch; let asked = 0;
     await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Stop' });

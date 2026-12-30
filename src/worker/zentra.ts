@@ -15,6 +15,17 @@ export async function fetchPage(base: string, apiKey: string, device: string, w:
   if (!res.ok) throw new Error(`ZENTRA answered HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json();
 }
+/** What ZENTRA knows about one logger. The SIM number is left out on purpose. */
+export interface Device { at: number; firmware?: number | null; module?: string | null; every?: number | null; upload?: number | null; hours?: number | null; plan?: string | null; ends?: number | null; lat?: number | null; lon?: number | null; elev?: number | null; since?: number | null; ports?: { n: number; name: string; serial: string | null; fw: number | null; pos: number | null; cal: string | null }[] }
+export async function fetchDevice(base: string, apiKey: string, device: string, now: number): Promise<Device | null> {
+  const res = await fetch(`${base}/devices?units=metric&limit=1000&expand=max_min_timestamp,settings,ports,location,hardware,connectivity,subscription`, { headers: { 'X-API-Key': apiKey, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`ZENTRA answered HTTP ${res.status} for the list of loggers`);
+  const d = ((await res.json()) as { devices?: any[] }).devices?.find((x) => x.device_id === device);
+  if (!d) return null;
+  return { at: now, firmware: d.hardware?.firmware_version, module: d.connectivity?.module, every: d.settings?.logging_interval, upload: d.settings?.upload_frequency, hours: d.settings?.upload_hours?.enabled_count,
+    plan: d.subscription?.status, ends: d.subscription?.expiration_date, lat: d.location?.latitude, lon: d.location?.longitude, elev: d.location?.elevation, since: d.data_range?.first_measurement,
+    ports: (d.ports ?? []).filter((p: any) => p.sensor_short_name).map((p: any) => ({ n: p.port_num, name: p.sensor_short_name, serial: p.sensor_serial_number ?? null, fw: p.sensor_firmware_version ?? null, pos: p.position?.value ?? null, cal: p.calibration ?? null })) };
+}
 /** The last `seconds`, also in the first hours of a month, when ZENTRA would answer with the end of the old month only. */
 export async function fetchRecent(base: string, apiKey: string, device: string, now: number, seconds: number): Promise<Page> {
   const d = new Date(now * 1000), month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000, start = now - seconds;

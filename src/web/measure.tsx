@@ -10,13 +10,13 @@ import { Icon } from './icons.tsx';
 import { Err } from './ui.tsx';
 
 /** One hue, light to dark: the darker, the higher the class. */
-const RAMP = ['#cdebec', '#93d3d5', '#3fb3b7', '#048294', '#03606e', '#023740'];
-const tone = (m: Measure, i: number) => RAMP[m.classes.length < 5 ? i + 1 : i];
+/** The step of a range on the light to dark scale. */
+const step = (m: Measure, i: number) => (m.classes.length < 5 ? i + 1 : i), tone = (m: Measure, i: number) => `var(--r${step(m, i)})`;
 const short = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'short', day: 'numeric' }), monthDay = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'long', day: 'numeric' });
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`, n1 = (v: number, dp = 1) => v.toLocaleString('en-PH', { minimumFractionDigits: dp, maximumFractionDigits: dp });
 const words = (t: Theme) => ({ color: t.soft, fontSize: 12, fontFamily: "'Inter Variable', system-ui, sans-serif" });
 const tip = (t: Theme) => ({ trigger: 'axis', confine: true, backgroundColor: t.surface, borderColor: t.grid, textStyle: { color: t.ink, fontSize: 12 } });
-const xAxis = (t: Theme, data: unknown[], label: object = {}) => ({ type: 'category', data, axisLine: { lineStyle: { color: '#c9cdd2' } }, axisTick: { show: false }, axisLabel: { ...words(t), hideOverlap: true, ...label } });
+const xAxis = (t: Theme, data: unknown[], label: object = {}) => ({ type: 'category', data, axisLine: { lineStyle: { color: t.edge } }, axisTick: { show: false }, axisLabel: { ...words(t), hideOverlap: true, ...label } });
 const yAxis = (t: Theme, o: object) => ({ type: 'value', axisLabel: words(t), splitLine: { lineStyle: { color: t.grid } }, ...o });
 
 /** Every calendar day from the first to the last with data; a day without data stays empty. */
@@ -37,11 +37,11 @@ export function MeasurePage({ s, m, d, past, g }: { s: Row; m: Measure | null; d
   const weekOf = (i: number) => Math.min(Math.floor(i / 7), weeks.length - 1), top = !m ? -1 : m.classes.length ? peakOf(high) : cal.reduce((b, x, i) => ((judge(x.r) ?? 0) > (b < 0 ? 0 : judge(cal[b].r)!) ? i : b), -1);
   const [sel, setSel] = useState(high), [wk, setWk] = useState(top < 0 ? weeks.length - 1 : weekOf(top));
   const make = useCallback((t: Theme) => {
-    const data = cal.map((x, i) => { const v = drawn(x.r), on = cls[i] === sel; return { value: v == null ? null : Math.round(v * 1000) / 1000, symbolSize: on ? 8 : 0, itemStyle: on ? { color: tone(m!, sel), borderColor: '#03606e', borderWidth: 1 } : { color: !m!.classes.length ? RAMP[3] : m!.bars ? '#dfe3e8' : '#c9cdd2' } }; });
+    const data = cal.map((x, i) => { const v = drawn(x.r), on = cls[i] === sel; return { value: v == null ? null : Math.round(v * 1000) / 1000, symbolSize: on ? 8 : 0, itemStyle: on ? { color: t.ramp[step(m!, sel)], borderColor: t.rim, borderWidth: 1 } : { color: !m!.classes.length ? t.ramp[3] : m!.bars ? t.idle : t.edge } }; });
     return { animation: false, aria: { enabled: true }, grid: { left: 4, right: 14, top: 28, bottom: 4, containLabel: true },
       tooltip: { ...tip(t), formatter: (q: any) => { const i = q[0].dataIndex, r = cal[i].r, v = drawn(r), h = judge(r), c = cls[i]; return [`<b>${longDay(cal[i].day)}</b>`, v == null ? 'No data' : `${m!.id === 'ltg' ? v : n1(v, m!.dp)} ${m!.unit}`, ...(m!.id === 'ltg' && r?.ltg_km != null ? [`Nearest: ${r.ltg_km} km`] : []), ...(m!.id === 'rain' && h != null ? [`Wettest hour: ${n1(h)} mm`] : []), ...(c >= 0 ? [m!.classes[c][1]] : m!.id === 'rain' && h != null ? ['No rain'] : [])].join('<br>'); } },
       xAxis: xAxis(t, cal.map((x) => short(x.day))), yAxis: yAxis(t, { scale: !m!.bars, name: m!.unit, nameTextStyle: { ...words(t), align: 'left' } }),
-      series: [m!.bars ? { type: 'bar', data, barCategoryGap: '22%', barMaxWidth: 26 } : { type: 'line', data, symbol: 'circle', showSymbol: true, showAllSymbol: true, lineStyle: { color: '#8b929b', width: 1.5 } }] };
+      series: [m!.bars ? { type: 'bar', data, barCategoryGap: '22%', barMaxWidth: 26 } : { type: 'line', data, symbol: 'circle', showSymbol: true, showAllSymbol: true, lineStyle: { color: t.mid, width: 1.5 } }] };
   }, [cal, cls, sel, m, drawn, judge]);
 
   const c = m?.classes[sel], hit = cal.filter((_, i) => cls[i] === sel), best = m ? peakOf(sel) : -1, count = (i: number) => cls.filter((x) => x === i).length, measured = cal.filter((x) => judge(x.r) != null).length, dry = m?.id === 'rain' ? cls.filter((x, i) => x < 0 && judge(cal[i].r) != null).length : 0;
@@ -87,7 +87,7 @@ function WeekChart({ x, v, list }: { x: Graph; v: Values; list: string[] }) {
     const run = (a: (number | null)[]) => { if (x.kind !== 'sum' || a.every((y) => y == null)) return a; let z = 0; return a.map((y) => Math.round((z += y ?? 0) * 100) / 100); };
     return { animation: false, aria: { enabled: true }, grid: { left: 4, right: 14, top: 40, bottom: 4, containLabel: true },
       legend: x.lines.length > 1 ? { left: 0, top: 2, itemWidth: 12, itemHeight: 4, icon: 'roundRect', textStyle: words(t) } : undefined,
-      toolbox: { right: 2, top: 0, itemSize: 16, itemGap: 14, iconStyle: { borderColor: t.soft, borderWidth: 1.6 }, emphasis: { iconStyle: { borderColor: '#048294' } }, feature: { dataZoom: { yAxisIndex: 'none', icon: { zoom: TOOL.zoom, back: TOOL.undo }, title: { zoom: 'Zoom', back: 'Undo zoom' } }, saveAsImage: { icon: TOOL.save, title: 'Save image', name: `${x.title}, ${list[0]}`, backgroundColor: '#ffffff', pixelRatio: 2, excludeComponents: ['toolbox'] } } },
+      toolbox: { right: 2, top: 0, itemSize: 16, itemGap: 14, iconStyle: { borderColor: t.soft, borderWidth: 1.6 }, emphasis: { iconStyle: { borderColor: t.s[1] } }, feature: { dataZoom: { yAxisIndex: 'none', icon: { zoom: TOOL.zoom, back: TOOL.undo }, title: { zoom: 'Zoom', back: 'Undo zoom' } }, saveAsImage: { icon: TOOL.save, title: 'Save image', name: `${x.title}, ${list[0]}`, backgroundColor: t.surface, pixelRatio: 2, excludeComponents: ['toolbox'] } } },
       tooltip: { ...tip(t), formatter: (q: any) => `<b>${monthDay(list[Math.floor(q[0].dataIndex / 96)])}, ${clock(q[0].dataIndex)}</b>` + q.map((y: any) => `<br>${y.marker}${y.seriesName}: ${y.value == null ? 'no data' : `${y.value} ${x.unit}`}`).join('') },
       xAxis: xAxis(t, Array.from({ length: list.length * 96 }, (_, i) => i), { interval: (i: number) => i % 96 === 0, formatter: (i: string) => short(list[Math.floor(+i / 96)]) }),
       yAxis: yAxis(t, { scale: x.kind === 'line' && x.unit !== '%', max: x.unit === '%' ? (y: { max: number }) => Math.max(100, Math.ceil(y.max)) : undefined }),
@@ -99,7 +99,7 @@ function Totals({ v, list, unit, title }: { v: (number | null)[]; list: string[]
   const t = list.map((_, i) => { const p = v.slice(i * 96, i * 96 + 96); return p.every((x) => x == null) ? null : p.reduce<number>((a, x) => a + (x ?? 0), 0); });
   return <><h3>{title}, total per day</h3><div className="totals">{t.map((x, i) => <div key={list[i]}><span>{short(list[i])}</span><b><Count>{x == null ? '–' : n1(x)}</Count></b></div>)}<div className="all"><span>{list.length} days</span><b><Count>{`${n1(t.reduce<number>((a, x) => a + (x ?? 0), 0))} ${unit}`}</Count></b></div></div></>;
 }
-const SPEEDS = [5, 10, 20, Infinity], SPEED_NAMES = ['2 to 5', '5 to 10', '10 to 20', 'more than 20'], SPEED_TONES = [RAMP[1], RAMP[2], RAMP[3], RAMP[5]];
+const SPEEDS = [5, 10, 20, Infinity], SPEED_NAMES = ['2 to 5', '5 to 10', '10 to 20', 'more than 20'], SPEED_TONES = [1, 2, 3, 5];
 const POINTS = Array.from({ length: 16 }, (_, i) => compass(i * 22.5)), NAMES: Record<string, string> = { N: 'north', E: 'east', S: 'south', W: 'west' };
 const spell = (p: string) => (p.length === 3 ? `${NAMES[p[0]]}-${NAMES[p[1]]}${NAMES[p[2]]}` : [...p].map((x) => NAMES[x]).join(''));
 function Rose({ v }: { v: Values }) {
@@ -110,10 +110,10 @@ function Rose({ v }: { v: Values }) {
     return { all, calm, main, sum, share: n.map((x) => x.map((y) => (all ? Math.round((y / all) * 1000) / 10 : 0))) };
   }, [v]);
   const make = useCallback((t: Theme) => ({ animation: false, aria: { enabled: true }, polar: { radius: ['8%', '78%'] },
-    angleAxis: { type: 'category', data: POINTS, startAngle: 101.25, axisLine: { lineStyle: { color: '#c9cdd2' } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { ...words(t), interval: 0, formatter: (x: string) => (x.length < 3 ? x : '') } },
+    angleAxis: { type: 'category', data: POINTS, startAngle: 101.25, axisLine: { lineStyle: { color: t.edge } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { ...words(t), interval: 0, formatter: (x: string) => (x.length < 3 ? x : '') } },
     radiusAxis: { axisLabel: { ...words(t), formatter: '{value}%' }, axisLine: { show: false }, axisTick: { show: false }, splitNumber: 3, splitLine: { lineStyle: { color: t.grid } } },
     tooltip: { ...tip(t), trigger: 'item', formatter: (x: any) => `From the ${spell(x.name)}, ${x.seriesName} km/h: ${x.value}% of the time` },
-    series: SPEED_NAMES.map((name, i) => ({ type: 'bar', coordinateSystem: 'polar', stack: 'a', name, color: SPEED_TONES[i], data: r.share[i], itemStyle: { borderColor: '#fff', borderWidth: 1 } })) }), [r]);
+    series: SPEED_NAMES.map((name, i) => ({ type: 'bar', coordinateSystem: 'polar', stack: 'a', name, color: t.ramp[SPEED_TONES[i]], data: r.share[i], itemStyle: { borderColor: t.surface, borderWidth: 1 } })) }), [r]);
   if (!r.all) return null;
   return <div className="mtop rose"><div><h2>Where the wind comes from</h2><p className="soft">{r.sum[r.main] ? `Mostly from the ${spell(POINTS[r.main])}, ${Math.round((r.sum[r.main] / r.all) * 100)}% of the time. ` : ''}Calm, below 2 km/h: {Math.round((r.calm / r.all) * 100)}%. Useful for fire spread, smoke and seed dispersal.</p><p className="rkey">{SPEED_NAMES.map((x, i) => <span key={x}><i style={{ background: SPEED_TONES[i] }} />{x} km/h</span>)}</p></div><Chart make={make} height={360} label="Wind rose: how often the wind comes from each direction" /></div>;
 }

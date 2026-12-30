@@ -5,10 +5,10 @@ import { Bad } from './errors.ts';
 import { daily, saveRows } from './db.ts';
 import { zentraKey } from './zentra-settings.ts';
 import { pushArea } from './push.ts';
-import { fetchPage, fetchRecent, toRows, type Page } from './zentra.ts';
+import { fetchDevice, fetchPage, fetchRecent, toRows, type Page, type Device } from './zentra.ts';
 
 /** `behind`: 1 while older readings are being caught up, 2 when someone stopped that. */
-export interface Station { id: string; name: string; limits: string; auto_sync: number; sync_every: number; behind: number; auto_check: number; check_every: number; last_check_at: number | null; live: string | null; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
+export interface Station { id: string; name: string; limits: string; auto_sync: number; sync_every: number; behind: number; auto_check: number; check_every: number; last_check_at: number | null; live: string | null; device: string | null; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
 interface Contact { station_id: string | null; channel: string; address: string; critical_only: number }
 
 export async function send(env: Env, c: Pick<Contact, 'channel' | 'address'>, subject: string, text: string): Promise<void> {
@@ -148,6 +148,18 @@ export async function runAll(env: Env, now = Math.floor(Date.now() / 1000)) {
   for (const { area, s, job } of due.slice(0, PER_RUN)) await runStation(area, s, now, job).catch((e) => console.error('station', s.id, String(e)));
 }
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Once a day, or an hour after it failed: serial numbers, network, location and subscription. A problem here never stops the check itself. */
+async function refreshDevice(env: PaEnv, s: Station, now: number) {
+  const old = s.device ? (JSON.parse(s.device) as Device) : null;
+  if (old && old.at > now - DAY) return;
+  let d: Device | null = null;
+  try { d = await fetchDevice(...at(env, s), now); } catch (e) { console.error('device', s.id, message(e)); }
+  const ends = d?.ends ? localDay(d.ends) : null, spot = d?.lat != null && d.lon != null;
+  // ZENTRA knows the subscription best. A place that someone set on the map stays.
+  await env.DB.prepare('UPDATE stations SET device=?1, subscription_ends=COALESCE(?2,subscription_ends), elevation_m=COALESCE(elevation_m,?5), lat=CASE WHEN lat IS NULL OR lon IS NULL THEN COALESCE(?3,lat) ELSE lat END, lon=CASE WHEN lat IS NULL OR lon IS NULL THEN COALESCE(?4,lon) ELSE lon END WHERE id=?6')
+    .bind(JSON.stringify(d ?? { ...old, at: now - DAY + 3600 }), ends, spot ? d!.lat : null, spot ? d!.lon : null, d?.elev ?? null, s.id).run().catch((e) => console.error('device', s.id, message(e)));
+  if (ends) s.subscription_ends = ends;
+}
 async function runStation(area: PaEnv, s: Station, now: number, job: Jobs) {
   const env = { ...area, ZENTRA_API_KEY: await zentraKey(area).catch((e) => { console.error('key', area.pa, String(e)); return undefined; }) };
   let faults: Finding[] | null = null;
@@ -157,6 +169,7 @@ async function runStation(area: PaEnv, s: Station, now: number, job: Jobs) {
     await env.DB.prepare('UPDATE stations SET last_sync_at=?1, last_sync_error=?2, behind=CASE WHEN behind=2 AND ?3=1 THEN 2 ELSE ?3 END WHERE id=?4').bind(now, err, behind, s.id).run();
   }
   if (!job.check) return;
+  await refreshDevice(env, s, now);
   if (faults) return checkStation(env, s, now, faults); // the sync has just read everything
   let fresh: Reading[] = [], err: string | null = null;
   try {
