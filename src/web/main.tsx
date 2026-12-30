@@ -82,4 +82,7 @@ function Root() {
   if (!st.user) return <Login setup={st.setup_needed} done={enter} />;
   return st.user.must_change ? <ForcedPassword done={enter} out={out} /> : <App key={st.user.id} me={st.user} out={out} />;
 }
+if (!(window as { retrying?: boolean }).retrying) sessionStorage.removeItem('retry');
+// A tab left open during an update asks for a file of the old version: load the new version, once.
+addEventListener('vite:preloadError', () => { const at = +(sessionStorage.getItem('reloaded') ?? 0); if (Date.now() - at > 6e4) { sessionStorage.setItem('reloaded', String(Date.now())); location.reload(); } });
 createRoot(document.getElementById('root')!).render(<StrictMode><Root /></StrictMode>);

@@ -1,3 +1,14 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>Automated Weather Station Monitoring</title></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>Automated Weather Station Monitoring</title>
+<script>
+// Right after an update, a file of the new version can be missing for a moment. Wait and load the page again.
+addEventListener('error', function (e) {
+  var t = e.target, root = document.getElementById('root'), n = +(sessionStorage.getItem('retry') || 0);
+  if (!t || !(t.tagName === 'SCRIPT' || (t.tagName === 'LINK' && t.rel === 'stylesheet')) || window.retrying) return;
+  window.retrying = true;
+  var say = function () { var r = document.getElementById('root'); if (r) { r.textContent = n < 20 ? 'The system is being updated. This page opens by itself in a moment.' : 'The page could not be loaded. Check your connection, then refresh.'; r.style.cssText = 'padding:48px 24px;text-align:center;font:15px system-ui,sans-serif'; } };
+  root ? say() : addEventListener('DOMContentLoaded', say);
+  if (n < 20) { sessionStorage.setItem('retry', n + 1); setTimeout(function () { location.reload(); }, 3000); }
+}, true);
+</script></head>
 <body><div id="root"></div><script type="module" src="/src/web/main.tsx"></script></body></html>
