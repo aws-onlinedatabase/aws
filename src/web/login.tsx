@@ -4,6 +4,7 @@ import { api, session, type Me } from './api.ts';
 import { accent, isDark, setLook } from './look.ts';
 import { Modal } from './ui.tsx';
 import { readSun, type Sun } from './sun.ts';
+import { fly } from './sunpath.ts';
 import { MIN_PASSWORD } from '../shared/roles.ts';
 
 export const DEV = 'Developed by John Paul V. Ibo';
@@ -29,19 +30,16 @@ function GetApp() {
 function Stage({ children, after }: { children: ReactNode; after?: ReactNode }) {
   const [, redraw] = useState(0), dark = isDark();
   useEffect(() => { const f = () => redraw((n) => n + 1); addEventListener('look', f); return () => removeEventListener('look', f); }, []);
-  // The drop that lands on the station jumps on into the logo and becomes its sun, so tell it how far that is.
-  const aws = useRef<SVGSVGElement>(null), logo = useRef<HTMLImageElement>(null), [sun, setSun] = useState<Sun | null>();
-  useLayoutEffect(() => {
-    const s = aws.current!, l = logo.current!, aim = () => { const a = s.getBoundingClientRect(), b = l.parentElement!.getBoundingClientRect(), k = a.height / 430, w = l.offsetWidth, at = sun ?? { x: 0.5, y: 0.5, r: 0.15 };
-    s.style.setProperty('--dx', `${((b.left + l.offsetLeft + w * at.x - a.left - a.width / 2) / k).toFixed(1)}px`); s.style.setProperty('--dy', `${((b.top + l.offsetTop + w * at.y - a.top) / k - 32).toFixed(1)}px`); s.style.setProperty('--ds', ((w * at.r) / k / 17).toFixed(3)); };
-    aim(); const o = new ResizeObserver(aim); [s, l.parentElement!, s.closest('main')!].forEach((e) => o.observe(e)); return () => o.disconnect();
-  }, [sun]);
+  // The drop that lands on the station jumps on into the logo and becomes its sun.
+  const scene = useRef<HTMLDivElement>(null), logo = useRef<HTMLImageElement>(null), [sun, setSun] = useState<Sun | null>();
+  useLayoutEffect(() => (sun === undefined ? undefined : fly(scene.current!, logo.current!, sun)), [sun]);
   return <main className={`login${accent() ? ' own' : ''}${sun === undefined ? '' : sun ? ' sunny-logo' : ' plain-logo'}`}>
-    <div className="scene" aria-hidden="true"><div className="night" /><div className="stars">{STARS.map((s, i) => <i key={i} style={s} />)}</div><div className="sunup" /><div className="cloud" /><div className="cloud" />
+    <div className="scene" aria-hidden="true" ref={scene}><div className="night" /><div className="stars">{STARS.map((s, i) => <i key={i} style={s} />)}</div><div className="sunup" /><div className="cloud" /><div className="cloud" />
       {HILLS.map((d, i) => <div key={i} className="far"><svg viewBox="0 0 2400 140" preserveAspectRatio="none"><path d={d} /></svg></div>)}
-      <svg className="aws" ref={aws} viewBox="-120 -40 240 430">{[0, 1, 2, 3].map((i) => <path key={i} className="arc" vectorEffect="non-scaling-stroke" d="M-484 -133A500 500 0 0 1 484 -133" />)}
-        <g className="mast"><path d="M0 74V372M0 150H92V122M0 322L-66 386M0 322L66 386" /><rect x="-25" y="26" width="50" height="52" rx="9" /><path className="solid" d="M-21 22H21L12 8H-12Z" /><rect x="74" y="88" width="36" height="36" rx="5" /><rect x="-32" y="200" width="64" height="84" rx="9" /><rect className="lcd" x="-20" y="212" width="40" height="24" rx="4" /><circle className="led" cy="262" r="5" /></g>
-        <circle className="halo" cy="-2" r="60" /><circle className="hit" cy="-8" r="17" /><g className="hop"><circle className="ear" cy="-8" r="17" /></g><radialGradient id="halo"><stop stopColor="#39b3f0" stopOpacity=".5" /><stop offset="1" stopColor="#39b3f0" stopOpacity="0" /></radialGradient></svg>
+      <svg className="aws" viewBox="-120 -40 240 430">{[0, 1, 2, 3].map((i) => <path key={i} className="arc" vectorEffect="non-scaling-stroke" d="M-484 -133A500 500 0 0 1 484 -133" />)}</svg>
+      <svg className="aws" viewBox="-120 -40 240 430">
+        <g className="mast"><path d="M0 74V372M0 150H92V122M0 322L-66 386M0 322L66 386" /><rect x="-25" y="26" width="50" height="52" rx="9" /><path className="solid" d="M-21 22H21L12 8H-12Z" /><rect x="74" y="88" width="36" height="36" rx="5" /><rect x="-32" y="200" width="64" height="84" rx="9" /><rect className="lcd" x="-20" y="212" width="40" height="24" rx="4" /><circle className="led" cy="262" r="5" /></g></svg>
+      <div className="halo" /><div className="hit" /><div className="fly"><div className="fly-y"><div className="orb" /></div></div>
       <div className="near">{GRASS.map((d, i) => <svg key={i} className="grass" viewBox="0 0 5200 240"><path d={d} /></svg>)}<svg viewBox="0 0 5200 240"><path d={NEAR} /></svg></div></div>
     <div className="brand"><img ref={logo} src={session.site.logo || '/logo.png'} alt="" onLoad={(e) => setSun(readSun(e.currentTarget))} onError={() => setSun(null)} style={sun ? { '--sx': `${sun.x * 100}%`, '--sy': `${sun.y * 100}%`, '--sr': `${sun.r * 118}%` } as CSSProperties : undefined} /><b>{session.site.subtitle || session.site.name}</b><span>Someone is listening.</span><GetApp /></div>
     <div className="gate"><button type="button" className="mode" aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>{children}</div><p className="dev">{DEV}</p>{after}
