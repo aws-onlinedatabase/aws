@@ -144,7 +144,7 @@ function RoleManager() {
 
 function Appearance() {
   const [, redraw] = useState(0), set = (k: 'look-accent' | 'look-theme', v: string) => { setLook(k, v); redraw((n) => n + 1); }, a = accent(), own = a && !ACCENTS.some(([, c]) => c === a);
-  return <><p className="soft">The color of buttons, links and selected items, and light or dark mode. Only for you, saved on this device. Graphs and the report keep their colors.</p>
+  return <><p className="soft">The color of buttons, links and selected items, and light or dark mode. Only for you, saved on this device. Graphs follow it too. The report keeps the standard colors, so every copy looks the same.</p>
     <span className="lb">Accent color</span><div className="accents">{ACCENTS.map(([n, c]) => <button key={n} aria-pressed={a === c} onClick={() => set('look-accent', c)}><i style={{ background: c || 'linear-gradient(135deg,#015892 50%,#fd8312 50%)' }} />{n}</button>)}</div>
     <label className="custom"><input type="color" aria-label="Custom color" value={a || '#0b6fb3'} onChange={(e) => set('look-accent', e.target.value)} />{own ? `Custom color, ${a}` : 'Custom color…'}</label><hr />
     <span className="lb">Theme</span><div className="themes">{([['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as device']] as [Mode, string][]).map(([k, l]) => <button key={k} aria-pressed={mode() === k} onClick={() => set('look-theme', k)}>{l}</button>)}</div></>;

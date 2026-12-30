@@ -1,5 +1,5 @@
 /** The colour and theme each person chose in Settings, kept on this device only. */
-export const ACCENTS: [name: string, hex: string][] = [['Logo', ''], ['Teal', '#048294'], ['Green', '#1d6b43'], ['Purple', '#6d4bd8'], ['Pink', '#d0427f'], ['Red', '#d23b3b'], ['Orange', '#e0701a'], ['Slate', '#475569']];
+export const ACCENTS: [name: string, hex: string][] = [['Logo', ''], ['Blue', '#2563eb'], ['Teal', '#048294'], ['Green', '#1d6b43'], ['Purple', '#6d4bd8'], ['Pink', '#d0427f'], ['Red', '#d23b3b'], ['Orange', '#e0701a'], ['Slate', '#475569']];
 export type Mode = 'light' | 'dark' | 'system';
 const VARS = ['--blue', '--deep', '--tint', '--tint-ink', '--tint2', '--tint-line', '--quiet', '--hover'], device = matchMedia('(prefers-color-scheme: dark)');
 type Rgb = [number, number, number];
@@ -16,12 +16,22 @@ export function shades(accent: string, dark: boolean): Record<string, string> {
     : [until(a, BLACK, WHITE, 4.6), until(mix(a, BLACK, 0.78), BLACK, WHITE, 7), tint, until(a, BLACK, tint, 6), mix(a, page, 0.07), mix(a, page, 0.42), mix(a, page, 0.035), mix(a, page, 0.09)];
   return Object.fromEntries(VARS.map((k, i) => [k, hex(v[i])]));
 }
+/** The colours of the graphs from one colour: the main line, the second and the third series, and five steps from few to many. */
+export function graph(accent: string, dark: boolean) {
+  const page = dark ? NIGHT : WHITE, to = dark ? WHITE : BLACK, a = until(rgb(accent), to, page, dark ? 5.5 : 4.6); let n = a;
+  // Leave room on both sides of a colour that is almost black or white.
+  for (let p = 1; p > 0 && contrast(n, page) > 8; p -= 0.03) n = mix(a, page, p);
+  const [r, g, b] = rgb(accent), hi = Math.max(r, g, b), warm = r === hi && hi - Math.min(r, g, b) > 40;
+  const ramp = dark ? [mix(n, page, 0.25), mix(n, page, 0.42), mix(n, page, 0.68), n, mix(n, to, 0.6), mix(n, to, 0.2)] : [mix(n, page, 0.18), mix(n, page, 0.44), mix(n, page, 0.74), n, mix(n, to, 0.74), mix(n, to, 0.48)];
+  return { s: [hex(mix(n, to, 0.46)), hex(until(mix(n, page, 0.82), to, page, 3.1)), warm ? (dark ? '#2f8fd0' : '#1079bd') : dark ? '#e0802a' : '#e06c00'], ramp: ramp.map(hex), rain: hex(mix(n, page, dark ? 0.55 : 0.5)), rim: hex(ramp[dark ? 5 : 4]) };
+}
 export const mode = () => (localStorage.getItem('look-theme') as Mode | null) ?? 'light', accent = () => { const a = localStorage.getItem('look-accent') ?? ''; return /^#[0-9a-f]{6}$/.test(a) ? a : ''; };
 export const isDark = () => (mode() === 'system' ? device.matches : mode() === 'dark');
+const LINES = ['--main', '--rain', '--r0', '--r1', '--r2', '--r3', '--r4', '--r5'], lines = (a: string, dark: boolean) => { const g = graph(a, dark); return Object.fromEntries([g.s[0], g.rain, ...g.ramp].map((v, i) => [LINES[i], v])); };
 export function applyLook() {
   const r = document.documentElement, dark = isDark(), a = accent();
   r.dataset.theme = dark ? 'dark' : 'light';
-  VARS.forEach((k) => r.style.removeProperty(k)); if (a) Object.entries(shades(a, dark)).forEach(([k, v]) => r.style.setProperty(k, v));
+  [...VARS, ...LINES].forEach((k) => r.style.removeProperty(k)); if (a) Object.entries({ ...shades(a, dark), ...lines(a, dark) }).forEach(([k, v]) => r.style.setProperty(k, v));
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#121b27' : '#ffffff');
   dispatchEvent(new Event('look'));
 }

@@ -3,7 +3,7 @@ import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, TooltipComponent, AriaComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
-import { isDark } from './look.ts';
+import { accent, graph, isDark } from './look.ts';
 import { moving } from './motion.tsx';
 import type { IconName } from './icons.tsx';
 import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
@@ -14,6 +14,8 @@ const LIGHT = { surface: '#ffffff', ink: '#0f2233', soft: '#56687a', grid: '#e1e
 /** The same roles on a dark page: more is lighter there. The report always uses the light ones. */
 const DARK: typeof LIGHT = { surface: '#121b27', ink: '#e6edf4', soft: '#9bacc0', grid: '#263447', s: ['#a9dcf8', '#2f8fd0', '#e0802a'], ramp: ['#17395a', '#1b5a8a', '#2483bf', '#4fb4f0', '#93d3f5', '#dcf1fc'], rain: '#2b6f9c', band: '#1f2e40', idle: '#2f4056', edge: '#3a4a5f', mid: '#7b8a9c', rim: '#dcf1fc' };
 export type Theme = typeof LIGHT;
+/** What this person chose in Appearance. */
+const chosenTheme = (): Theme => { const t = isDark() ? DARK : LIGHT, a = accent(); return a ? { ...t, ...graph(a, isDark()) } : t; };
 export interface Series { name: string; key: keyof Daily; type: 'line' | 'bar'; color?: 0 | 1 | 2 }
 export interface Spec { title: string; unit: string; icon: IconName; series: Series[]; zero?: boolean }
 
@@ -102,14 +104,14 @@ export function Chart({ make, height = 230, label, pick }: { make: (t: Theme) =>
     return () => { live = false; shown.current = false; clearTimeout(t); o.disconnect(); v.disconnect(); removeEventListener('beforeprint', print); c.dispose(); chart.current = null; };
   }, []);
   useEffect(() => {
-    draw.current = () => { const c = chart.current!, again = !!chosen.current; if (!again) c.clear(); c.setOption({ ...make(isDark() ? DARK : LIGHT), animation: moving(), animationDuration: 900, animationEasing: 'cubicOut', animationDelay: (i: number) => Math.min(i * 5, 450), animationDurationUpdate: 350, animationDelayUpdate: 0 }); };
+    draw.current = () => { const c = chart.current!, again = !!chosen.current; if (!again) c.clear(); c.setOption({ ...make(chosenTheme()), animation: moving(), animationDuration: 900, animationEasing: 'cubicOut', animationDelay: (i: number) => Math.min(i * 5, 450), animationDurationUpdate: 350, animationDelayUpdate: 0 }); };
     // A graph with days to select only recolors them; the others start again with their new data.
     if (shown.current) draw.current();
     const look = () => { if (shown.current) { chart.current!.clear(); draw.current?.(); } }; addEventListener('look', look); return () => removeEventListener('look', look);
   }, [make]);
   return <div ref={el} role="img" aria-label={label} style={{ height, cursor: pick && 'pointer' }} />;
 }
-/** Render a chart off screen, always in light colours, for the Word file. */
+/** Render a chart off screen for the report, always in the standard light colours, so every copy looks the same. */
 export type Make = (t: Theme) => echarts.EChartsCoreOption;
 export function toDataUrl(make: Make, w = 900, h = 360): string {
   const el = document.createElement('div');
