@@ -71,22 +71,24 @@ const link = (env: PaEnv, s: Station) => `/?pa=${encodeURIComponent(env.pa)}&sta
 /** Compare findings with the open alerts. Notify on open, on escalation and on recovery, never on every check. */
 export async function applyFindings(env: PaEnv, s: Station, found: Finding[], now: number, keep: (rule: string) => boolean = () => false) {
   const open = (await env.DB.prepare('SELECT id, rule, severity, title, detail FROM alerts WHERE station_id=? AND resolved_at IS NULL').bind(s.id).all<{ id: number; rule: string; severity: string; title: string; detail: string }>()).results;
-  const stmts: D1PreparedStatement[] = [], messages: { critical: boolean; subject: string; text: string; title: string }[] = [];
+  const stmts: D1PreparedStatement[] = [], messages: { critical: boolean; subject: string; text: string; title: string; rule: string }[] = [];
   for (const f of found) {
     const o = open.find((x) => x.rule === f.rule);
     if (!o) stmts.push(env.DB.prepare('INSERT INTO alerts (station_id, rule, severity, title, detail, opened_at) VALUES (?,?,?,?,?,?)').bind(s.id, f.rule, f.severity, f.title, f.detail, now));
     else if (o.severity !== f.severity || o.title !== f.title || o.detail !== f.detail) stmts.push(env.DB.prepare('UPDATE alerts SET severity=?, title=?, detail=? WHERE id=?').bind(f.severity, f.title, f.detail, o.id));
-    if (!o || (o.severity !== 'critical' && f.severity === 'critical')) messages.push({ critical: f.severity === 'critical', subject: `[${f.severity.toUpperCase()}] ${s.name}: ${f.title}`, text: f.detail, title: f.title });
+    if (!o || (o.severity !== 'critical' && f.severity === 'critical')) messages.push({ critical: f.severity === 'critical', subject: `[${f.severity.toUpperCase()}] ${s.name}: ${f.title}`, text: f.detail, title: f.title, rule: f.rule });
   }
   for (const o of open) if (!keep(o.rule) && !found.some((f) => f.rule === o.rule)) {
     stmts.push(env.DB.prepare('UPDATE alerts SET resolved_at=? WHERE id=?').bind(now, o.id));
-    messages.push({ critical: o.severity === 'critical', subject: `[RESOLVED] ${s.name}: ${o.title}`, text: 'The condition has cleared.', title: `Solved: ${o.title}` });
+    messages.push({ critical: o.severity === 'critical', subject: `[RESOLVED] ${s.name}: ${o.title}`, text: 'The condition has cleared.', title: `Solved: ${o.title}`, rule: o.rule });
   }
   if (stmts.length) await env.DB.batch(stmts);
   if (!messages.length) return;
-  // One notification per station and run, the most serious first.
-  const first = messages.find((m) => m.critical && !m.title.startsWith('Solved')) ?? messages[0], rest = messages.filter((m) => m !== first).map((m) => m.title);
-  await pushArea(env, { title: `${s.name}: ${first.title}`, body: [first.text, rest.length ? `Also: ${rest.slice(0, 4).join(', ')}` : ''].filter(Boolean).join('\n').slice(0, 900), tag: s.id, url: link(env, s), critical: messages.some((m) => m.critical) }).catch((e) => console.error('push', s.id, String(e)));
+  // One notification per station and run, the most serious first, with only the kinds the person chose.
+  await pushArea(env, (wants) => {
+    const mine = messages.filter((m) => wants(m.rule, m.critical)), first = mine.find((m) => m.critical && !m.title.startsWith('Solved')) ?? mine[0], rest = mine.filter((m) => m !== first).map((m) => m.title);
+    return first ? { title: `${s.name}: ${first.title}`, body: [first.text, rest.length ? `Also: ${rest.slice(0, 4).join(', ')}` : ''].filter(Boolean).join('\n').slice(0, 900), tag: s.id, url: link(env, s), critical: mine.some((m) => m.critical) } : null;
+  }).catch((e) => console.error('push', s.id, String(e)));
   const contacts = (await env.DB.prepare('SELECT station_id, channel, address, critical_only FROM contacts WHERE station_id IS NULL OR station_id=?').bind(s.id).all<Contact>()).results;
   await Promise.all(contacts.flatMap((c) => messages.filter((m) => m.critical || !c.critical_only).map((m) => send(env, c, m.subject, m.text).catch((e) => console.error('notify failed', c.channel, String(e))))));
 }

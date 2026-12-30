@@ -8,6 +8,7 @@ import { inPa, type Env } from '../src/worker/env.ts';
 import { zentraKey } from '../src/worker/zentra-settings.ts';
 import { DAY_SQL } from '../src/worker/db.ts';
 import { applyFindings, runAll, runNow } from '../src/worker/monitor.ts';
+import { KINDS } from '../src/shared/notices.ts';
 import { KEYS } from '../src/shared/params.ts';
 
 let env: Env, close: () => Promise<void>;
@@ -433,7 +434,7 @@ describe('protected areas', () => {
     expect((await call('bessang', 'push', 'POST', { ...dev.bessang.body, keys: { p256dh: 'AAAA', auth: 'AAAA' } })).status).toBe(400);
     // Another account can neither test nor remove this device.
     expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.bessang.body.endpoint })).status).toBe(400); await call('lbpl', 'push/off', 'POST', { endpoint: dev.bessang.body.endpoint });
-    expect((await call('bessang', 'push/state', 'POST', { endpoint: dev.bessang.body.endpoint })).body).toEqual({ on: true, critical_only: false });
+    expect((await call('bessang', 'push/state', 'POST', { endpoint: dev.bessang.body.endpoint })).body).toEqual({ on: true, critical_only: false, muted: [] });
     const real = globalThis.fetch, got: [string, any][] = []; let status = 201;
     globalThis.fetch = (async (u: string, o: any) => {
       const who = new URL(u).pathname.split('/').pop()!; got.push([who, JSON.parse(await decrypt(o.body, dev[who].pair, dev[who].auth))]);
@@ -448,6 +449,15 @@ describe('protected areas', () => {
       await applyFindings(area, st, [f('signal', 'warning', 'Weak signal'), f('offline', 'critical', 'Station offline')], now); expect(got.map((x) => [x[0], x[1].title]).sort()).toEqual([['admin', 'z6-222: Station offline'], ['bessang', 'z6-222: Station offline']]); got.length = 0;
       await applyFindings(area, st, [f('signal', 'warning', 'Weak signal'), f('offline', 'critical', 'Station offline')], now); expect(got).toEqual([]); // nothing new, nothing sent
       await env.DB.prepare("UPDATE users SET disabled=1 WHERE username='bessang'").run(); await applyFindings(area, st, [], now); expect(got.map((x) => x[1].title)).toEqual(['z6-222: Solved: Station offline']); await env.DB.prepare("UPDATE users SET disabled=0 WHERE username='bessang'").run();
+      // Each device gets only the kinds its owner chose: weak signal alone here, everything but tilt there.
+      got.length = 0; await applyFindings(area, st, [], now); got.length = 0;
+      const only = KINDS.map((k) => k.id).filter((k) => k !== 'signal'), three = [f('tilt', 'warning', 'Not level'), f('signal', 'warning', 'Weak signal'), f('zentra_2_100', 'critical', 'Fault')];
+      await call('bessang', 'push', 'POST', { ...dev.bessang.body, muted: [...only, 'nonsense'] }); await call('admin', 'push', 'POST', { ...dev.admin.body, critical_only: false, muted: ['tilt'] });
+      expect((await call('bessang', 'push/state', 'POST', { endpoint: dev.bessang.body.endpoint })).body.muted).toEqual(only);
+      const by = () => Object.fromEntries(got.map((x) => [x[0], [x[1].title, x[1].body, x[1].critical]]));
+      await applyFindings(area, st, three, now); expect(by()).toEqual({ bessang: ['z6-222: Weak signal', 'Weak signal.', false], admin: ['z6-222: Fault', 'Fault.\nAlso: Weak signal', true] }); got.length = 0;
+      await applyFindings(area, st, three.slice(1), now); expect(got).toEqual([]); // tilt was solved, nobody asked for it
+      await applyFindings(area, st, [], now); expect(by().bessang[0]).toBe('z6-222: Solved: Weak signal'); expect(got.length).toBe(2);
       expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.lbpl.body.endpoint })).status).toBe(200);
       status = 410; expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.lbpl.body.endpoint })).status).toBe(400); expect((await call('lbpl', 'push/state', 'POST', { endpoint: dev.lbpl.body.endpoint })).body.on).toBe(false);
     } finally { globalThis.fetch = real; await env.DB.prepare('DELETE FROM push_subs').run(); }

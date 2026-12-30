@@ -1,3 +1,4 @@
+import { KINDS } from '../shared/notices.ts';
 import { useEffect, useState } from 'react';
 import { api, openSettings, session } from './api.ts';
 import { Icon } from './icons.tsx';
@@ -14,10 +15,10 @@ const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navig
 const able = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const bytes = (s: string) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const current = async () => (able ? (await (await ready)?.pushManager.getSubscription()) ?? null : null);
-const save = async (s: PushSubscription, critical_only: boolean) => { await api('push', 'POST', { ...s.toJSON(), critical_only }); localStorage.setItem('push-user', String(session.me!.id)); };
+const save = async (s: PushSubscription, critical_only = false, muted: string[] = []) => { await api('push', 'POST', { ...s.toJSON(), critical_only, muted }); localStorage.setItem('push-user', String(session.me!.id)); };
 
 /** The device belongs to whoever is signed in: another account on it takes over the alerts. */
-export async function claimDevice() { const s = await current(); if (s && localStorage.getItem('push-user') !== String(session.me!.id)) await save(s, false); }
+export async function claimDevice() { const s = await current(); if (s && localStorage.getItem('push-user') !== String(session.me!.id)) await save(s); }
 /** Called before signing out, so a shared phone stops receiving alerts. */
 export async function releaseDevice() { const s = await current(); if (!s) return; await api('push/off', 'POST', { endpoint: s.endpoint }).catch(() => {}); await s.unsubscribe().catch(() => {}); localStorage.removeItem('push-user'); }
 
@@ -29,7 +30,7 @@ async function turnOn() {
   // A subscription made with another key cannot be used.
   if (s && btoa(String.fromCharCode(...new Uint8Array(s.options.applicationServerKey ?? new ArrayBuffer(0)))) !== btoa(String.fromCharCode(...bytes(key)))) { await s.unsubscribe(); s = null; }
   s ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) });
-  await save(s, false);
+  await save(s);
 }
 
 export function InstallApp() {
@@ -40,13 +41,16 @@ export function InstallApp() {
         : <p className="soft">Open the menu of your browser and choose <b>Install app</b> or <b>Add to Home screen</b>. Chrome and Edge support this. If the app is already installed, open it from your home screen or desktop.</p>}</>;
 }
 export function Notifications() {
-  const [on, setOn] = useState<boolean | null>(null), [crit, setCrit] = useState(false), [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { current().then(async (s) => { if (!s || Notification.permission !== 'granted') return setOn(false); const r = await api('push/state', 'POST', { endpoint: s.endpoint }); setOn(r.on); setCrit(r.critical_only); }).catch((e) => { setOn(false); setErr(e.message); }); }, []);
+  const [on, setOn] = useState<boolean | null>(null), [crit, setCrit] = useState(false), [muted, setMuted] = useState<string[]>([]), [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { current().then(async (s) => { if (!s || Notification.permission !== 'granted') return setOn(false); const r = await api('push/state', 'POST', { endpoint: s.endpoint }); setOn(r.on); setCrit(r.critical_only); setMuted(r.muted); }).catch((e) => { setOn(false); setErr(e.message); }); }, []);
   const run = async (f: () => Promise<string>) => { setErr(null); setMsg(''); setBusy(true); try { setMsg(await f()); } catch (e: any) { setErr(e.message); } setBusy(false); };
-  const flip = (v: boolean) => run(async () => { if (v) { await turnOn(); setOn(true); setCrit(false); return 'Notifications are on for this device'; } await releaseDevice(); setOn(false); return 'Notifications are off for this device'; });
+  const flip = (v: boolean) => run(async () => { if (v) { await turnOn(); setOn(true); setCrit(false); setMuted([]); return 'Notifications are on for this device'; } await releaseDevice(); setOn(false); return 'Notifications are off for this device'; });
+  const choose = (c: boolean, m: string[]) => run(async () => { await save((await current())!, c, m); setCrit(c); setMuted(m); return m.length === KINDS.length ? 'Saved. No kind is on, so this device gets no alerts.' : 'Saved'; });
   return <>{!able ? <p>{apple ? 'On iPhone and iPad, notifications work only in the installed app. Install it first.' : 'This browser does not support notifications. Use Chrome, Edge or Firefox.'}</p> : <>
-      <label className="line-r sw-r"><span><b>Alerts on this device</b><small>Station offline, weak signal, low battery and instrument problems, and when they are solved. Works while the app is closed.</small></span><input className="sw" type="checkbox" aria-label="Alerts on this device" checked={!!on} disabled={busy || on === null} onChange={(e) => flip(e.target.checked)} /></label>
-      {on && <><label className="line-r sw-r"><span><b>Critical alerts only</b><small>Skips warnings, like a weak signal.</small></span><input className="sw" type="checkbox" aria-label="Critical alerts only" checked={crit} disabled={busy} onChange={(e) => { const v = e.target.checked; run(async () => { await save((await current())!, v); setCrit(v); return 'Saved'; }); }} /></label>
+      <label className="line-r sw-r"><span><b>Alerts on this device</b><small>Tells you when a problem starts and when it is solved, even while the app is closed.</small></span><input className="sw" type="checkbox" aria-label="Alerts on this device" checked={!!on} disabled={busy || on === null} onChange={(e) => flip(e.target.checked)} /></label>
+      {on && <><hr /><div className="line-r"><b>Notify me about</b><span className="acts"><button disabled={busy || !muted.length} onClick={() => choose(crit, [])}>All on</button><button disabled={busy || muted.length === KINDS.length} onClick={() => choose(crit, KINDS.map((k) => k.id))}>All off</button></span></div>
+        {(['Logger', 'Instruments', 'Weather'] as const).map((g) => <div className="kinds" key={g}><span className="lb">{g}</span>{KINDS.filter((k) => k.group === g).map((k) => <label className="line-r sw-r" key={k.id}><span><b>{k.name}</b><small>{k.note}</small></span><input className="sw" type="checkbox" aria-label={k.name} checked={!muted.includes(k.id)} disabled={busy} onChange={(e) => choose(crit, e.target.checked ? muted.filter((x) => x !== k.id) : [...muted, k.id])} /></label>)}</div>)}<hr />
+        <label className="line-r sw-r"><span><b>Critical alerts only</b><small>For the kinds above, skips warnings and sends only serious problems.</small></span><input className="sw" type="checkbox" aria-label="Critical alerts only" checked={crit} disabled={busy} onChange={(e) => choose(e.target.checked, muted)} /></label>
         <div className="line-r"><span className="soft">Repeat this on each phone or computer that should receive alerts.</span><button disabled={busy} onClick={() => run(async () => { await api('push/test', 'POST', { endpoint: (await current())!.endpoint }); return 'Sent. It should appear in a few seconds.'; })}>Send a test</button></div></>}</>}
     <Err e={err} />{msg && <p role="status">{msg}</p>}</>;
 }

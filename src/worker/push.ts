@@ -1,3 +1,4 @@
+import { KINDS, kindOf } from '../shared/notices.ts';
 import type { User } from './auth.ts';
 import type { Env, PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
@@ -33,14 +34,14 @@ async function vapid(env: Env): Promise<{ public: string; sealed: string }> {
 /** The push services of Chrome, Edge, Firefox and Safari. Nothing else may be called with an address that a browser sent. */
 const known = (u: string) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.port && !x.username && /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|([a-z0-9-]+\.)+notify\.windows\.com|([a-z0-9-]+\.)*push\.apple\.com)$/.test(x.hostname); } catch { return false; } };
 
-/** Sends to each device. A device that is gone is forgotten. */
-async function deliver(env: Env, subs: Sub[], m: Message): Promise<{ sent: number; failed: string[] }> {
+/** Sends to each device its own message. A device that is gone is forgotten. */
+async function deliver(env: Env, subs: (Sub & { m: Message })[]): Promise<{ sent: number; failed: string[] }> {
   if (!subs.length) return { sent: 0, failed: [] };
   const v = await vapid(env), key = await crypto.subtle.importKey('jwk', JSON.parse(await unseal(env, 'push', v.sealed)), SIGN, false, ['sign']), tokens = new Map<string, Promise<string>>(), gone: string[] = [], failed: string[] = [];
   const token = (aud: string) => { let t = tokens.get(aud); if (!t) tokens.set(aud, (t = (async () => { const h = `${b64u(enc.encode('{"typ":"JWT","alg":"ES256"}'))}.${b64u(enc.encode(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 43200, sub: 'https://github.com/aws-onlinedatabase/aws' })))}`; return `${h}.${b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(h)))}`; })())); return t; };
   await Promise.all(subs.map(async (s) => {
     try {
-      const r = await fetch(s.endpoint, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000), body: await encrypt(s, JSON.stringify(m)), headers: { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '86400', Urgency: m.critical ? 'high' : 'normal', Authorization: `vapid t=${await token(new URL(s.endpoint).origin)}, k=${v.public}` } });
+      const r = await fetch(s.endpoint, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000), body: await encrypt(s, JSON.stringify(s.m)), headers: { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '86400', Urgency: s.m.critical ? 'high' : 'normal', Authorization: `vapid t=${await token(new URL(s.endpoint).origin)}, k=${v.public}` } });
       if (r.status === 404 || r.status === 410) { gone.push(s.endpoint); failed.push('this device is no longer registered. Turn notifications off and on again'); } else if (!r.ok) failed.push(`the push service answered HTTP ${r.status}`);
     } catch (e) { failed.push(e instanceof Error ? e.message : String(e)); }
   }));
@@ -49,30 +50,36 @@ async function deliver(env: Env, subs: Sub[], m: Message): Promise<{ sent: numbe
   return { sent: subs.length - failed.length, failed };
 }
 /** To everyone who may see this protected area: its own accounts and the administrators. One run can call 50 outside addresses. */
-export async function pushArea(env: PaEnv, m: Message) {
-  const subs = (await env.central.prepare("SELECT endpoint, p256dh, auth FROM push_subs p JOIN users u ON u.id=p.user_id WHERE u.disabled=0 AND (u.role='admin' OR u.pa=?) AND (p.critical_only=0 OR ?) ORDER BY p.created_at DESC LIMIT 40").bind(env.pa, m.critical ? 1 : 0).all<Sub>()).results;
-  return deliver({ ...env, DB: env.central }, subs, m);
+export async function pushArea(env: PaEnv, m: Message | ((wants: (rule: string, critical: boolean) => boolean) => Message | null)) {
+  const subs = (await env.central.prepare("SELECT endpoint, p256dh, auth, critical_only, muted FROM push_subs p JOIN users u ON u.id=p.user_id WHERE u.disabled=0 AND (u.role='admin' OR u.pa=?) ORDER BY p.created_at DESC LIMIT 40").bind(env.pa).all<Sub & { critical_only: number; muted: string }>()).results;
+  return deliver({ ...env, DB: env.central }, subs.flatMap((s) => {
+    if (typeof m !== 'function') return m.critical || !s.critical_only ? [{ ...s, m }] : [];
+    // Each person chooses the kinds of alerts for each device. A rule without a kind is always sent.
+    const muted: string[] = JSON.parse(s.muted), own = m((rule, critical) => (critical || !s.critical_only) && !muted.includes(kindOf(rule) ?? ''));
+    return own ? [{ ...s, m: own }] : [];
+  }));
 }
 
 export async function pushRoute(req: Request, env: Env, me: User, action: string | undefined) {
   if (req.method === 'GET') return { key: (await vapid(env)).public };
   if (req.method !== 'POST') return undefined;
-  const b = await req.json<{ endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown }; critical_only?: unknown }>(), endpoint = String(b.endpoint ?? '');
+  const b = await req.json<{ endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown }; critical_only?: unknown; muted?: unknown }>(), endpoint = String(b.endpoint ?? '');
   if (endpoint.length > 1000 || !known(endpoint)) throw new Bad('This browser uses a push service that is not supported.');
-  const mine = () => env.DB.prepare('SELECT endpoint, p256dh, auth, critical_only FROM push_subs WHERE endpoint=? AND user_id=?').bind(endpoint, me.id).first<Sub & { critical_only: number }>();
-  if (action === 'state') { const s = await mine(); return { on: !!s, critical_only: !!s?.critical_only }; }
+  const mine = () => env.DB.prepare('SELECT endpoint, p256dh, auth, critical_only, muted FROM push_subs WHERE endpoint=? AND user_id=?').bind(endpoint, me.id).first<Sub & { critical_only: number; muted: string }>();
+  if (action === 'state') { const s = await mine(); return { on: !!s, critical_only: !!s?.critical_only, muted: s ? JSON.parse(s.muted) : [] }; }
   if (action === 'off') { await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=? AND user_id=?').bind(endpoint, me.id).run(); return { ok: true }; }
   if (action === 'test') {
     const s = await mine(); if (!s) throw new Bad('Turn on notifications first.');
-    const r = await deliver(env, [s], { title: 'Test notification', body: 'Alerts of your weather station will arrive like this.', tag: 'test', url: '/#/alerts', critical: false });
+    const r = await deliver(env, [{ ...s, m: { title: 'Test notification', body: 'Alerts of your weather station will arrive like this.', tag: 'test', url: '/#/alerts', critical: false } }]);
     if (r.failed.length) throw new Bad(`Not sent: ${r.failed[0]}.`);
     return { ok: true };
   }
   if (action) return undefined;
   const p = String(b.keys?.p256dh ?? ''), a = String(b.keys?.auth ?? '');
   try { if (un64u(p).length !== 65 || un64u(a).length !== 16) throw 0; await crypto.subtle.importKey('raw', un64u(p), P256, false, []); } catch { throw new Bad('The browser sent an invalid key.'); }
+  const muted = KINDS.map((k) => k.id).filter((k) => Array.isArray(b.muted) && b.muted.includes(k));
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO push_subs VALUES (?,?,?,?,?,?) ON CONFLICT (endpoint) DO UPDATE SET user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth, critical_only=excluded.critical_only').bind(endpoint, me.id, p, a, b.critical_only ? 1 : 0, Math.floor(Date.now() / 1000)),
+    env.DB.prepare('INSERT INTO push_subs (endpoint, user_id, p256dh, auth, critical_only, created_at, muted) VALUES (?,?,?,?,?,?,?) ON CONFLICT (endpoint) DO UPDATE SET user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth, critical_only=excluded.critical_only, muted=excluded.muted').bind(endpoint, me.id, p, a, b.critical_only ? 1 : 0, Math.floor(Date.now() / 1000), JSON.stringify(muted)),
     // Ten devices per account; the oldest make room.
     env.DB.prepare('DELETE FROM push_subs WHERE user_id=?1 AND endpoint NOT IN (SELECT endpoint FROM push_subs WHERE user_id=?1 ORDER BY created_at DESC, rowid DESC LIMIT 10)').bind(me.id),
   ]);

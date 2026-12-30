@@ -125,3 +125,4 @@ tbody tr:not(.paper *){animation:fade .4s backwards}tbody tr:nth-child(2):not(.p
 .site{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:32px;align-items:stretch}.site .map{height:100%;min-height:300px}.site dl{margin:0;display:grid}.site dl>div{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}.site dl>div:last-child{border:0}.site dt{color:var(--soft)}.site dd{margin:0;text-align:right;font-weight:500;overflow-wrap:anywhere}.site.solo{grid-template-columns:minmax(0,1fr)}
 @media(max-width:900px){.site{grid-template-columns:minmax(0,1fr);gap:16px}.site .map{height:280px;min-height:0}.accents{grid-template-columns:repeat(3,minmax(0,1fr))}.kit{gap:16px}}
 .attn{margin:0 0 32px}.attn h2{margin-bottom:4px}
+.kinds{margin-top:14px}.kinds .lb{color:var(--soft)}.kinds .line-r{margin:0;padding:11px 0;border-bottom:1px solid var(--line)}.kinds .line-r:last-child{border:0}
