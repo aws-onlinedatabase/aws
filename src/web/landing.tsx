@@ -19,23 +19,29 @@ const pic = (n: string) => `/landing/${n}.jpg`;
 /** "Tirad Pass Protected Landscape" as a name and what kind of area it is. */
 export const split = (n: string) => { const m = /^(.+?) ((?:Protected|Natural|National|Wildlife|Marine|Resource|Strict|Watershed)\b.*)$/.exec(n); return m ? [m[1], m[2]] : [n, '']; };
 
-function Player({ videos, close }: { videos: Videos; close: () => void }) {
-  const box = useRef<HTMLDialogElement>(null), film = useRef<HTMLVideoElement>(null), pick = () => (innerHeight > innerWidth && videos.tall) || !videos.wide ? 'tall' : 'wide', [kind, setKind] = useState<'wide' | 'tall'>(pick), at = useRef(0);
-  useEffect(() => { box.current!.showModal(); const f = () => { at.current = film.current?.currentTime ?? 0; setKind(pick()); }; addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
+/** The vertical video on a phone or tablet held upright, the horizontal one on everything else. */
+const fits = (v: Videos): 'wide' | 'tall' => { const up = innerHeight > innerWidth && (innerWidth <= 900 || matchMedia('(pointer: coarse)').matches); return (up && v.tall) || !v.wide ? 'tall' : 'wide'; };
+const start = (f: HTMLVideoElement) => { f.play().catch((e) => { if (e.name === 'NotAllowedError') { f.muted = true; f.play().catch(() => {}); } }); };
+/** Always on the page, so the beginning of the video is there before anyone asks for it and it starts within the tap. */
+function useFilm(videos: Videos) {
+  const box = useRef<HTMLDialogElement>(null), film = useRef<HTMLVideoElement>(null), [kind, setKind] = useState(() => fits(videos)), at = useRef(0);
+  useEffect(() => { const f = () => { if (box.current?.open) at.current = film.current?.currentTime ?? 0; setKind(fits(videos)); }; addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
+  const v = videos[kind];
   // Turning the phone changes to the other video and goes on from the same second.
-  return <dialog className="lp-show" ref={box} onClose={close} aria-label="Video"><button type="button" aria-label="Close video" onClick={() => box.current!.close()}><Icon n="x" s={24} /></button>
-    <video key={kind} ref={film} src={`/api/video/${kind}?v=${videos[kind]!.at}`} controls autoPlay playsInline onLoadedMetadata={(e) => { if (at.current) e.currentTarget.currentTime = at.current; }} onEnded={() => box.current!.close()} /></dialog>;
+  const view = v && <dialog className="lp-show" ref={box} onClose={() => { film.current?.pause(); at.current = 0; }} aria-label="Video"><button type="button" aria-label="Close video" onClick={() => box.current!.close()}><Icon n="x" s={24} /></button>
+    <video key={kind} ref={film} src={`/api/video/${kind}?v=${v.at}`} preload="auto" controls playsInline onLoadedMetadata={(e) => { if (!box.current?.open) return; if (at.current) e.currentTarget.currentTime = at.current; start(e.currentTarget); }} onEnded={() => box.current!.close()} /></dialog>;
+  return { view, show: () => { const f = film.current!; box.current!.showModal(); if (f.currentTime) f.currentTime = 0; start(f); } };
 }
 
 /** `back` is there for someone already signed in. `still`: the preview in Settings, where Sign in does nothing. */
 export default function Landing({ areas, videos, land = session.site.land, back, still }: { areas: string[]; videos: Videos; land?: Land; back?: { label: string; go: () => void }; still?: boolean }) {
-  const [play, setPlay] = useState(false), [privacy, setPrivacy] = useState(false), [, redraw] = useState(0), dark = isDark(), night = dark ? '-dark' : '';
+  const film = useFilm(videos), [privacy, setPrivacy] = useState(false), [, redraw] = useState(0), dark = isDark(), night = dark ? '-dark' : '';
   useEffect(() => { const f = () => redraw((n) => n + 1); addEventListener('look', f); return () => removeEventListener('look', f); }, []);
   const go = (id: string) => () => document.getElementById(id)!.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   const enter = still ? <button type="button" className="lp-btn">Sign in</button> : back ? <button type="button" className="lp-btn" onClick={back.go}>{back.label}</button> : <a className="lp-btn" href="#/login">Sign in</a>, cover = <img src={pic(`cover${night}`)} alt="The app on a computer" width="1280" height="720" />;
   return <div className="lp">
     <nav aria-label="Main"><button type="button" onClick={go('reads')}>What it measures</button><button type="button" onClick={go('does')}>What it does</button><ModeButton dark={dark} />{enter}</nav>
-    <Stage h1={land.h1} h2={land.h2} land={<div className="lp-acts"><GetApp /></div>}>{videos.wide || videos.tall ? <button type="button" className="lp-play" onClick={() => setPlay(true)}>{cover}<span><i />Watch the video</span></button> : <div className="lp-play">{cover}</div>}</Stage>
+    <Stage h1={land.h1} h2={land.h2} land={<div className="lp-acts"><GetApp /></div>}>{videos.wide || videos.tall ? <button type="button" className="lp-play" onClick={film.show}>{cover}<span><i />Watch the video</span></button> : <div className="lp-play">{cover}</div>}</Stage>
     <main>
       <section id="reads" className="lp-reads">{READS.map(([where, by, what], k) => <div key={where} className={`lay l${k}`}>
         {k ? <svg className="wv" viewBox="0 0 1200 40" preserveAspectRatio="none" aria-hidden="true"><path d={wave(k)} /></svg> : <div className="lp-w head"><h2>It reads the air, the rain and the soil</h2><p>{land.intro || LAND_TEXT.intro}</p></div>}
@@ -50,6 +56,6 @@ export default function Landing({ areas, videos, land = session.site.land, back,
       {land.areas && <section className="lp-areas"><div className="lp-w"><div className="lp-top"><h2>Each protected area sees only its own data</h2>{enter}</div><ul>{areas.map((n) => { const [a, b] = split(n); return <li key={n}><b>{a}</b>{b}</li>; })}</ul></div></section>}
     </main>
     <footer><div className="lp-w"><span>{DEV}</span><button type="button" onClick={() => setPrivacy(true)}>Privacy Notice</button></div></footer>
-    {play && <Player videos={videos} close={() => setPlay(false)} />}{privacy && <Privacy close={() => setPrivacy(false)} />}
+    {film.view}{privacy && <Privacy close={() => setPrivacy(false)} />}
   </div>;
 }
