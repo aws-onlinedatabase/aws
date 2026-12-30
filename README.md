@@ -27,8 +27,8 @@ Tests: `npm test` and `npm run typecheck`.
 
 Cloudflare builds and deploys every push to `main`.
 
-1. In the Worker's **Settings > Build**, set the deploy command to `npm run deploy`. It deploys the app, creates the database the first time, and updates the tables.
-2. Turn on Cloudflare Access for the Worker and list who may sign in. Then add two variables in **Settings > Variables and Secrets**: `ACCESS_TEAM_DOMAIN` (`name.cloudflareaccess.com`) and `ACCESS_AUD` (the application's AUD tag). **Until this is done the API refuses every request.**
+1. After a change in `migrations/`, run `npm run db:migrate` with a Cloudflare token that can edit D1. The build token Cloudflare makes by itself does not list that permission.
+2. Set up Zero Trust once for the account. Then open the Worker's **Access** tab, choose **Protect this Worker behind Access** for all traffic, and list who may sign in. Add two variables in **Settings > Variables and Secrets**: `ACCESS_TEAM_DOMAIN` (`name.cloudflareaccess.com`) and `ACCESS_AUD` (the application's AUD tag). **Until this is done the API refuses every request.**
 3. In the same place add the keys as type **Secret**: `ZENTRA_API_KEY`, and `TELEGRAM_BOT_TOKEN` or `RESEND_API_KEY` (email also needs the variable `ALERT_EMAIL_FROM`). Never write keys in a file.
 4. In the app, import the CSV history, add contacts in Settings and send a test, then switch on automatic sync for each station.
 
