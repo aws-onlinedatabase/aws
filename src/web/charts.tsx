@@ -9,7 +9,7 @@ import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
 echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent]);
 
 /** Ink for the main line, blue for rain and the second series, orange for the third. */
-const LIGHT = { surface: '#ffffff', ink: '#111418', soft: '#5f6670', grid: '#e6e8eb', s: ['#111418', '#1769e0', '#d9730d'] };
+const LIGHT = { surface: '#ffffff', ink: '#10272b', soft: '#586b6f', grid: '#e2e9ea', s: ['#024851', '#0a9ea1', '#c77700'] };
 export type Theme = typeof LIGHT;
 export interface Series { name: string; key: keyof Daily; type: 'line' | 'bar'; color?: 0 | 1 | 2 }
 export interface Spec { title: string; unit: string; icon: IconName; series: Series[]; zero?: boolean }
@@ -75,8 +75,8 @@ export function weatherOption(d: Slot[], t: Theme, every: (i: number) => boolean
     xAxis: [x(0, false), x(1, true)], yAxis: [y(0, true), y(1, false)],
     series: [
       ...(band ? [{ ...quiet, data: d.map((s) => s.lo ?? null) }, { ...quiet, data: d.map((s, i) => { const v = s.hi != null && s.lo != null ? s.hi - s.lo : null; return i === peak ? { value: v, symbol: 'circle', symbolSize: 1, label: label(i, `${n1(s.hi!)}°`) } : v; }), showSymbol: true, areaStyle: { color: '#e9ebee', opacity: 1 } }] : []),
-      { type: 'line', smooth: 0.35, smoothMonotone: 'x', symbol: 'circle', symbolSize: 1, showSymbol: true, z: 4, lineStyle: { width: 2, color: t.ink }, itemStyle: { color: t.ink }, data: d.map((s, i) => (!band && i === d.length - 1 ? { value: s.t, symbolSize: 9 } : !band && i === peak ? { value: s.t, label: label(i, `${n1(s.t!)}°`) } : s.t)) },
-      { type: 'bar', xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 26, barCategoryGap: band ? '25%' : '42%', barMinHeight: 2, itemStyle: { color: '#8db9f2', borderRadius: [2, 2, 0, 0] }, data: d.map((s, i) => (s.rain == null ? null : i === wet ? { value: s.rain, label: label(i, `${n1(s.rain)} mm`) } : s.rain > 0.04 ? s.rain : { value: 0, itemStyle: { color: t.grid } })) },
+      { type: 'line', smooth: 0.35, smoothMonotone: 'x', symbol: 'circle', symbolSize: 1, showSymbol: true, z: 4, lineStyle: { width: 2, color: t.s[0] }, itemStyle: { color: t.s[0] }, data: d.map((s, i) => (!band && i === d.length - 1 ? { value: s.t, symbolSize: 9 } : !band && i === peak ? { value: s.t, label: label(i, `${n1(s.t!)}°`) } : s.t)) },
+      { type: 'bar', xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 26, barCategoryGap: band ? '25%' : '42%', barMinHeight: 2, itemStyle: { color: '#7ccdcf', borderRadius: [2, 2, 0, 0] }, data: d.map((s, i) => (s.rain == null ? null : i === wet ? { value: s.rain, label: label(i, `${n1(s.rain)} mm`) } : s.rain > 0.04 ? s.rain : { value: 0, itemStyle: { color: t.grid } })) },
     ],
   };
 }

@@ -31,8 +31,8 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
     (u) => { if (setup) location.hash = ''; done(u); },
     (v) => (!v.username.trim() ? 'Enter a username.' : !v.password ? 'Enter a password.' : setup ? twice(v) : ''));
   return <main className="login"><div className="side"><form className="lform" onSubmit={f.submit} noValidate>
-      {setup ? <><span className="blue"><Icon n="rain" s={40} w={1.5} /></span><h1>Set up the app</h1><p className="sub">Create the first administrator account. This screen appears only once, before anyone has signed in.</p>{!code.current && <Input label="Setup code" name="code" auto="off" />}<Input label="Full name" name="name" auto="name" /></>
-        : <><span className="blue">{session.site.logo ? <img src={session.site.logo} alt="" height={56} /> : <Icon n="rain" s={40} w={1.5} />}</span><h1>{saved ? 'Welcome back' : 'Sign in'}</h1><p className="sub">{session.site.subtitle || session.site.name}</p></>}
+      {setup ? <><span><img src="/logo.png" alt="" height={64} /></span><h1>Set up the app</h1><p className="sub">Create the first administrator account. This screen appears only once, before anyone has signed in.</p>{!code.current && <Input label="Setup code" name="code" auto="off" />}<Input label="Full name" name="name" auto="name" /></>
+        : <><span className="blue"><img src={session.site.logo || '/logo.png'} alt="" height={64} /></span><h1>{saved ? 'Welcome back' : 'Sign in'}</h1><p className="sub">{session.site.subtitle || session.site.name}</p></>}
       <Input label={setup ? 'Choose a username' : 'Username'} name="username" auto="username" value={setup ? '' : saved} />
       <Input label={setup ? `Password (at least ${MIN_PASSWORD} characters)` : 'Password'} name="password" type="password" auto={setup ? 'new-password' : 'current-password'} />
       {setup && <Input label="Repeat password" name="repeat" type="password" auto="new-password" />}

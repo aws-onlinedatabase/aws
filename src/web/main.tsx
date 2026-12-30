@@ -29,7 +29,7 @@ function Alerts({ ov, s, problems, reload }: { ov: Ov; s: Row; problems: Problem
 
 type Go = [page: string, label: string, icon: IconName];
 const NAV: Go[] = [['', 'Overview', 'home'], ['analysis', 'Analysis', 'chart'], ['report', 'Report', 'file']];
-const Logo = ({ s = 26 }: { s?: number }) => (session.site.logo ? <img src={session.site.logo} alt="" width={s + 10} height={s + 10} /> : <Icon n="rain" s={s} w={1.9} />);
+const Logo = ({ s = 26 }: { s?: number }) => <img src={session.site.logo || '/logo.png'} alt="" width={s + 10} height={s + 10} />;
 const NONE: Row[] = [];
 // A notification opens the station it is about.
 const from = new URLSearchParams(location.search);

@@ -10,7 +10,7 @@ import { Icon } from './icons.tsx';
 import { Err } from './ui.tsx';
 
 /** One hue, light to dark: the darker, the higher the class. */
-const RAMP = ['#cfe0f8', '#9cc0f2', '#5b97ea', '#1769e0', '#0f4aa3', '#0a2a5e'];
+const RAMP = ['#cdebec', '#93d3d5', '#3fb3b7', '#048294', '#03606e', '#023740'];
 const tone = (m: Measure, i: number) => RAMP[m.classes.length < 5 ? i + 1 : i];
 const short = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'short', day: 'numeric' }), monthDay = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'long', day: 'numeric' });
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`, n1 = (v: number, dp = 1) => v.toLocaleString('en-PH', { minimumFractionDigits: dp, maximumFractionDigits: dp });
@@ -37,7 +37,7 @@ export function MeasurePage({ s, m, d, past, g }: { s: Row; m: Measure | null; d
   const weekOf = (i: number) => Math.min(Math.floor(i / 7), weeks.length - 1), top = !m ? -1 : m.classes.length ? peakOf(high) : cal.reduce((b, x, i) => ((judge(x.r) ?? 0) > (b < 0 ? 0 : judge(cal[b].r)!) ? i : b), -1);
   const [sel, setSel] = useState(high), [wk, setWk] = useState(top < 0 ? weeks.length - 1 : weekOf(top));
   const make = useCallback((t: Theme) => {
-    const data = cal.map((x, i) => { const v = drawn(x.r), on = cls[i] === sel; return { value: v == null ? null : Math.round(v * 1000) / 1000, symbolSize: on ? 8 : 0, itemStyle: on ? { color: tone(m!, sel), borderColor: '#0f4aa3', borderWidth: 1 } : { color: !m!.classes.length ? RAMP[3] : m!.bars ? '#dfe3e8' : '#c9cdd2' } }; });
+    const data = cal.map((x, i) => { const v = drawn(x.r), on = cls[i] === sel; return { value: v == null ? null : Math.round(v * 1000) / 1000, symbolSize: on ? 8 : 0, itemStyle: on ? { color: tone(m!, sel), borderColor: '#03606e', borderWidth: 1 } : { color: !m!.classes.length ? RAMP[3] : m!.bars ? '#dfe3e8' : '#c9cdd2' } }; });
     return { animation: false, aria: { enabled: true }, grid: { left: 4, right: 14, top: 28, bottom: 4, containLabel: true },
       tooltip: { ...tip(t), formatter: (q: any) => { const i = q[0].dataIndex, r = cal[i].r, v = drawn(r), h = judge(r), c = cls[i]; return [`<b>${longDay(cal[i].day)}</b>`, v == null ? 'No data' : `${m!.id === 'ltg' ? v : n1(v, m!.dp)} ${m!.unit}`, ...(m!.id === 'ltg' && r?.ltg_km != null ? [`Nearest: ${r.ltg_km} km`] : []), ...(m!.id === 'rain' && h != null ? [`Wettest hour: ${n1(h)} mm`] : []), ...(c >= 0 ? [m!.classes[c][1]] : m!.id === 'rain' && h != null ? ['No rain'] : [])].join('<br>'); } },
       xAxis: xAxis(t, cal.map((x) => short(x.day))), yAxis: yAxis(t, { scale: !m!.bars, name: m!.unit, nameTextStyle: { ...words(t), align: 'left' } }),
@@ -87,7 +87,7 @@ function WeekChart({ x, v, list }: { x: Graph; v: Values; list: string[] }) {
     const run = (a: (number | null)[]) => { if (x.kind !== 'sum' || a.every((y) => y == null)) return a; let z = 0; return a.map((y) => Math.round((z += y ?? 0) * 100) / 100); };
     return { animation: false, aria: { enabled: true }, grid: { left: 4, right: 14, top: 40, bottom: 4, containLabel: true },
       legend: x.lines.length > 1 ? { left: 0, top: 2, itemWidth: 12, itemHeight: 4, icon: 'roundRect', textStyle: words(t) } : undefined,
-      toolbox: { right: 2, top: 0, itemSize: 16, itemGap: 14, iconStyle: { borderColor: t.soft, borderWidth: 1.6 }, emphasis: { iconStyle: { borderColor: '#1769e0' } }, feature: { dataZoom: { yAxisIndex: 'none', icon: { zoom: TOOL.zoom, back: TOOL.undo }, title: { zoom: 'Zoom', back: 'Undo zoom' } }, saveAsImage: { icon: TOOL.save, title: 'Save image', name: `${x.title}, ${list[0]}`, backgroundColor: '#ffffff', pixelRatio: 2, excludeComponents: ['toolbox'] } } },
+      toolbox: { right: 2, top: 0, itemSize: 16, itemGap: 14, iconStyle: { borderColor: t.soft, borderWidth: 1.6 }, emphasis: { iconStyle: { borderColor: '#048294' } }, feature: { dataZoom: { yAxisIndex: 'none', icon: { zoom: TOOL.zoom, back: TOOL.undo }, title: { zoom: 'Zoom', back: 'Undo zoom' } }, saveAsImage: { icon: TOOL.save, title: 'Save image', name: `${x.title}, ${list[0]}`, backgroundColor: '#ffffff', pixelRatio: 2, excludeComponents: ['toolbox'] } } },
       tooltip: { ...tip(t), formatter: (q: any) => `<b>${monthDay(list[Math.floor(q[0].dataIndex / 96)])}, ${clock(q[0].dataIndex)}</b>` + q.map((y: any) => `<br>${y.marker}${y.seriesName}: ${y.value == null ? 'no data' : `${y.value} ${x.unit}`}`).join('') },
       xAxis: xAxis(t, Array.from({ length: list.length * 96 }, (_, i) => i), { interval: (i: number) => i % 96 === 0, formatter: (i: string) => short(list[Math.floor(+i / 96)]) }),
       yAxis: yAxis(t, { scale: x.kind === 'line' && x.unit !== '%', max: x.unit === '%' ? (y: { max: number }) => Math.max(100, Math.ceil(y.max)) : undefined }),
