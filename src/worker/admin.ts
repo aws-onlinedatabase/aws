@@ -98,8 +98,8 @@ export async function binRoute(req: Request, env: PaEnv, id?: string): Promise<u
   if (req.method !== 'POST') return undefined;
   const x = await db.prepare('SELECT tbl, row FROM recycle WHERE id=?').bind(id).first<{ tbl: string; row: string }>();
   if (!x || !BIN.includes(x.tbl)) throw new Bad('This entry is no longer in the recycle bin.', 404);
-  // A new number is given, because the old one may have been used again.
-  const row = JSON.parse(x.row) as Record<string, unknown>, cols = (await colsOf(db, x.tbl)).filter((c) => c !== 'id' && c in row);
+  // The old number is kept, so a later restore from a backup file finds the same record. If it was used again, a new one is given.
+  const row = JSON.parse(x.row) as Record<string, unknown>, taken = await db.prepare(`SELECT 1 FROM ${x.tbl} WHERE id=?`).bind(row.id).first(), cols = (await colsOf(db, x.tbl)).filter((c) => c in row && (c !== 'id' || !taken));
   await db.batch([db.prepare(`INSERT INTO ${x.tbl} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...cols.map((c) => row[c])), db.prepare('DELETE FROM recycle WHERE id=?').bind(id)]);
   return { ok: true };
 }

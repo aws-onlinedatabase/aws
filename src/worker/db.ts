@@ -26,3 +26,29 @@ export async function daily(db: D1Database, station: string, from: string, to: s
    FROM readings WHERE station_id=?1 AND ts>=?2 AND ts<?3 GROUP BY day ORDER BY day`;
   return (await db.prepare(sql).bind(station, dayStart(from), dayStart(to) + 86400).all<Daily & Record<string, unknown>>()).results;
 }
+
+export interface Pick { year?: number; quarter?: number; month?: number; day?: string }
+/** The stretches of time a filter covers, joined where they touch, so the database reads only the rows it needs. */
+export function spans(p: Pick, first: number, last: number): [from: number, to: number][] {
+  if (p.day) return [[dayStart(p.day), dayStart(p.day) + 86400]];
+  const yearOf = (ts: number) => new Date((ts + TZ_SECONDS) * 1000).getUTCFullYear(), out: [number, number][] = [];
+  for (let y = p.year ?? yearOf(first); y <= (p.year ?? yearOf(last)); y++) for (let m = 1; m <= 12; m++) {
+    if ((p.month && p.month !== m) || (p.quarter && p.quarter !== Math.ceil(m / 3))) continue;
+    const from = Date.UTC(y, m - 1, 1) / 1000 - TZ_SECONDS, to = Date.UTC(y, m, 1) / 1000 - TZ_SECONDS, prev = out.at(-1);
+    if (prev && prev[1] === from) prev[1] = to; else out.push([from, to]);
+  }
+  return out;
+}
+/** One page of the stored readings, newest first unless `asc`. The total is counted only when asked for. */
+export async function readingPage(db: D1Database, station: string, p: Pick, o: { page: number; size: number; asc: boolean; count: boolean }) {
+  const b = await db.prepare('SELECT (SELECT MIN(ts) FROM readings WHERE station_id=?1) a, (SELECT MAX(ts) FROM readings WHERE station_id=?1) z').bind(station).first<{ a: number | null; z: number | null }>();
+  if (b?.a == null || b.z == null) return { total: 0, years: [], rows: [] };
+  const year = (ts: number) => new Date((ts + TZ_SECONDS) * 1000).getUTCFullYear(), years = Array.from({ length: year(b.z) - year(b.a) + 1 }, (_, i) => year(b.z!) - i);
+  const s = spans(p, b.a, b.z);
+  if (!s.length) return { total: 0, years, rows: [] };
+  const where = `station_id=? AND (${s.map(() => '(ts>=? AND ts<?)').join(' OR ')})`, args = [station, ...s.flat()];
+  const q = [db.prepare(`SELECT * FROM readings WHERE ${where} ORDER BY ts ${o.asc ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?`).bind(...args, o.size, o.page * o.size)];
+  if (o.count) q.push(db.prepare(`SELECT COUNT(*) n FROM readings WHERE ${where}`).bind(...args));
+  const [rows, n] = await db.batch<Record<string, number | null>>(q);
+  return { total: n ? n.results[0].n : null, years, rows: rows.results };
+}

@@ -139,6 +139,7 @@ describe('protected areas', () => {
     expect(bin.deleted_by).toBe('lbpl');
     expect((await call('admin', `bin/${bin.id}?pa=LBPL`, 'POST', {})).status).toBe(200);
     expect((await call('lbpl', 'events')).body.find((e: any) => e.name === 'Typhoon').cost).toBe('5');
+    expect((await call('lbpl', 'events')).body.find((e: any) => e.name === 'Typhoon').id).toBe(ev.id);
     // a wrong import is put right by the backup
     await call('admin', 'stations/z6-111/readings?pa=LBPL', 'POST', [row(T, 99)]);
     expect((await call('admin', 'backup?pa=BPNML', 'POST', { pa: 'LBPL', table: 'readings', rows: rows.readings })).status).toBe(400);
@@ -154,6 +155,22 @@ describe('protected areas', () => {
     expect((await call('admin', 'area-name/LBPL', 'PUT', { name: 'New Name PL' })).status).toBe(200);
     const o = (await call('lbpl', 'overview')).body;
     expect([o.areas[0].name, o.stations[0].protected_area]).toEqual(['New Name PL', 'New Name PL']);
+  });
+  it('pages and filters the readings of its own area only', async () => {
+    const at = (d: string) => Date.parse(d + '+08:00') / 1000;
+    await call('admin', 'stations?pa=SPL', 'POST', { id: 'z6-444', name: 'Pages' });
+    await call('admin', 'stations/z6-444/readings?pa=SPL', 'POST', ['2024-12-31T23:45', '2025-01-01T00:00', '2025-03-31T23:45', '2025-04-01T00:00', '2026-01-15T12:00'].map((d, i) => row(at(d), i)));
+    const get = async (q: string) => (await call('admin', `stations/z6-444/table?pa=SPL&${q}`)).body, temps = async (q: string) => (await get(q)).rows.map((r: any) => r.temp);
+    expect(await get('size=2')).toMatchObject({ total: 5, years: [2026, 2025, 2024], rows: [{ temp: 4 }, { temp: 3 }] });
+    expect(await get('size=2&page=2&count=0')).toMatchObject({ total: null, rows: [{ temp: 0 }] });
+    expect(await temps('year=2025&dir=asc')).toEqual([1, 2, 3]);
+    expect(await temps('quarter=1')).toEqual([4, 2, 1]);
+    expect(await temps('month=1&year=2025')).toEqual([1]);
+    expect(await temps('day=2024-12-31')).toEqual([0]);
+    expect(await get('quarter=1&month=5')).toMatchObject({ total: 0, rows: [] });
+    for (const q of ['year=x', 'size=99999', 'month=13', 'day=now']) expect((await call('admin', `stations/z6-444/table?pa=SPL&${q}`)).status, q).toBe(400);
+    expect((await call('lbpl', 'stations/z6-444/table')).body.rows).toEqual([]);
+    expect((await call('lbpl', 'stations/z6-444/table?pa=SPL')).status).toBe(403);
   });
   it('shows storage, and usage only with a token', async () => {
     const s = (await call('admin', 'storage')).body;

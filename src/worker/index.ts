@@ -5,7 +5,7 @@ import { adminRoute, backupRoute, binRoute, emptyBins, toBin } from './admin.ts'
 import { zentraRoute } from './zentra-settings.ts';
 import { MODELS } from '../shared/instruments.ts';
 import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
-import { daily, dayStart, saveRows } from './db.ts';
+import { daily, dayStart, readingPage, saveRows } from './db.ts';
 import { KEYS, TZ_SECONDS } from '../shared/params.ts';
 import { notifyTeam, runAll, runArea, send, type Station } from './monitor.ts';
 
@@ -58,6 +58,11 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
     const from = q.get('from'), to = q.get('to');
     if (!isDay(from) || !isDay(to)) throw new Bad('from and to must be dates.');
     return daily(db, id, from, to);
+  }
+  if (a === 'stations' && sub === 'table' && m === 'GET') {
+    const num = (k: string, lo: number, hi: number) => { const v = q.get(k); if (!v) return undefined; const n = Number(v); if (!Number.isInteger(n) || n < lo || n > hi) throw new Bad('The filter is not valid.'); return n; };
+    const day = q.get('day'); if (day && !isDay(day)) throw new Bad('The date is not valid.');
+    return readingPage(db, id, { year: num('year', 2000, 2100), quarter: num('quarter', 1, 4), month: num('month', 1, 12), day: day || undefined }, { page: num('page', 0, 1e6) ?? 0, size: num('size', 1, 2000) ?? 200, asc: q.get('dir') === 'asc', count: q.get('count') !== '0' });
   }
   if (a === 'stations' && sub === 'readings' && m === 'GET') {
     const from = q.get('from'), to = q.get('to');

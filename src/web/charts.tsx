@@ -31,7 +31,7 @@ export const pairs = (g: Gauge): { title: string; x: keyof Daily; y: keyof Daily
   { title: 'Relative humidity and precipitation', x: 'rh', y: g, xl: 'Mean relative humidity (%)', yl: 'Daily rain (mm)' },
 ];
 const r2 = (v: unknown) => (typeof v === 'number' ? Math.round(v * 100) / 100 : null);
-const text = (t: Theme, size: number) => ({ color: t.soft, fontSize: size, fontFamily: "'Geist Variable', system-ui, sans-serif" });
+const text = (t: Theme, size: number) => ({ color: t.soft, fontSize: size, fontFamily: "'Inter Variable', system-ui, sans-serif" });
 
 export function trendOption(spec: Spec, d: Daily[], t: Theme, size = 12, still = false): echarts.EChartsCoreOption {
   // Show a missing day as a gap, not as a line drawn across it.
@@ -63,8 +63,8 @@ export interface Slot { label: string; full: string; t: number | null; lo?: numb
 /** Temperature above, rain below, on one time axis. Each has its own scale and its own space. */
 export function weatherOption(d: Slot[], t: Theme, every: (i: number) => boolean): echarts.EChartsCoreOption {
   const band = d.some((x) => x.hi != null), top = Math.max(...d.map((x) => x.rain ?? 0)), n1 = (v: number) => v.toFixed(1), one = (k: 'hi' | 't') => { let b = -1; d.forEach((x, i) => { if (x[k] != null && (b < 0 || x[k]! > d[b][k]!)) b = i; }); return b; };
-  const peak = one(band ? 'hi' : 't'), wet = top > 0 ? d.findIndex((x) => x.rain === top) : -1, label = (i: number, f: string) => ({ show: true, position: 'top', formatter: f, ...text(t, 13) });
-  const x = (gridIndex: number, show: boolean) => ({ type: 'category', gridIndex, data: d.map((s) => s.label), axisLine: { show: false }, axisTick: { show: false }, axisLabel: { show, interval: (i: number) => every(i), ...text(t, 13) } });
+  const peak = one(band ? 'hi' : 't'), wet = top > 0 ? d.findIndex((x) => x.rain === top) : -1, label = (i: number, f: string) => ({ show: true, position: 'top', formatter: f, ...text(t, 12) });
+  const x = (gridIndex: number, show: boolean) => ({ type: 'category', gridIndex, data: d.map((s) => s.label), axisLine: { show: false }, axisTick: { show: false }, axisLabel: { show, interval: (i: number) => every(i), ...text(t, 12) } });
   const y = (gridIndex: number, scale: boolean) => ({ type: 'value', gridIndex, scale, show: false, boundaryGap: scale ? ['4%', '4%'] : [0, 0], min: scale ? undefined : 0, max: scale ? undefined : Math.max(top, 2) });
   const quiet = { type: 'line', stack: 'band', symbol: 'none', silent: true, lineStyle: { opacity: 0 } };
   return {
@@ -87,7 +87,7 @@ export function Chart({ make, height = 230, label }: { make: (t: Theme) => echar
     const c = echarts.init(el.current!); c.setOption(make(LIGHT));
     const o = new ResizeObserver(() => c.resize()); o.observe(el.current!);
     // Canvas text does not redraw by itself when the font arrives.
-    let live = true; document.fonts.load("13px 'Geist Variable'").then(() => live && c.setOption(make(LIGHT), true), () => {});
+    let live = true; document.fonts.load("13px 'Inter Variable'").then(() => live && c.setOption(make(LIGHT), true), () => {});
     return () => { live = false; o.disconnect(); c.dispose(); };
   }, [make]);
   return <div ref={el} role="img" aria-label={label} style={{ height }} />;

@@ -27,11 +27,17 @@ const EVENT: Field[] = [['name', 'Name'], ['date_from', 'From', 'date'], ['date_
 const when = (r: Row) => `${r.date_from}${r.date_to ? ' to ' + r.date_to : ''}`;
 export type RecordKind = 'disasters' | 'programs' | 'requests' | 'instruments';
 export const RECORD_TITLES: Record<RecordKind, string> = { disasters: 'Natural and human-induced disasters', programs: 'Programs, activities and projects', requests: 'Data requests', instruments: 'Instruments' };
-/** One editor per record type, used by the Database pages and by the report page. */
+export const RECORD_FIELDS: Record<RecordKind, Field[]> = {
+  disasters: [...EVENT, ['affected', 'Individuals affected'], ['cost', 'Estimated cost of damages']],
+  programs: [...EVENT, ['organizer', 'Organizer'], ['status', 'Status']],
+  requests: [['date', 'Date', 'date'], ['requester', 'Agency, office or person'], ['data', 'Data requested'], ['purpose', 'Use of the data']],
+  instruments: [['name', 'Instrument'], ['location', 'Location'], ['installed_on', 'Date installed', 'date'], ['status', 'Status'], ['purpose', 'Purpose', 'long']],
+};
+/** One editor per record type, used by Settings and the report page. */
 export function RecordEditor({ kind, station, onChange }: { kind: RecordKind; station: string; onChange?: () => void }) {
   const p = { station, onChange };
-  if (kind === 'disasters') return <List {...p} table="events" extra={{ station_id: station, kind: 'disaster' }} only={(r) => r.kind === 'disaster'} show={(r) => <><b>{r.name}</b> {when(r)}</>} fields={[...EVENT, ['affected', 'Individuals affected'], ['cost', 'Estimated cost of damages']]} />;
-  if (kind === 'programs') return <List {...p} table="events" extra={{ station_id: station, kind: 'program' }} only={(r) => r.kind === 'program'} show={(r) => <><b>{r.name}</b> {when(r)}</>} fields={[...EVENT, ['organizer', 'Organizer'], ['status', 'Status']]} />;
-  if (kind === 'requests') return <List {...p} table="data_requests" extra={{ station_id: station }} show={(r) => <><b>{r.requester}</b> {r.date}: {r.data}</>} fields={[['date', 'Date', 'date'], ['requester', 'Agency, office or person'], ['data', 'Data requested'], ['purpose', 'Use of the data']]} />;
-  return <List {...p} table="instruments" add="Add an instrument" extra={{ station_id: station }} show={(r) => <><b>{r.name}</b><br /><span className="soft">{[r.status, r.location, r.installed_on && `installed ${r.installed_on}`].filter(Boolean).join(' · ')}</span></>} fields={[['name', 'Instrument'], ['location', 'Location'], ['installed_on', 'Date installed', 'date'], ['status', 'Status'], ['purpose', 'Purpose', 'long']]} />;
+  if (kind === 'disasters') return <List {...p} table="events" extra={{ station_id: station, kind: 'disaster' }} only={(r) => r.kind === 'disaster'} show={(r) => <><b>{r.name}</b> {when(r)}</>} fields={RECORD_FIELDS.disasters} />;
+  if (kind === 'programs') return <List {...p} table="events" extra={{ station_id: station, kind: 'program' }} only={(r) => r.kind === 'program'} show={(r) => <><b>{r.name}</b> {when(r)}</>} fields={RECORD_FIELDS.programs} />;
+  if (kind === 'requests') return <List {...p} table="data_requests" extra={{ station_id: station }} show={(r) => <><b>{r.requester}</b> {r.date}: {r.data}</>} fields={RECORD_FIELDS.requests} />;
+  return <List {...p} table="instruments" add="Add an instrument" extra={{ station_id: station }} show={(r) => <><b>{r.name}</b><br /><span className="soft">{[r.status, r.location, r.installed_on && `installed ${r.installed_on}`].filter(Boolean).join(' · ')}</span></>} fields={RECORD_FIELDS.instruments} />;
 }
