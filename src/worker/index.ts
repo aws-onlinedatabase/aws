@@ -1,4 +1,4 @@
-import { inPa, paDb, type Env } from './env.ts';
+import { inPa, paCodes, paDb, type Env } from './env.ts';
 import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
 import { Bad } from './errors.ts';
 import { adminRoute, backupRoute, binRoute, emptyBins, nameOf, toBin } from './admin.ts';
@@ -37,7 +37,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
       db.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY severity, opened_at DESC'),
       db.prepare("SELECT 1 FROM area_settings WHERE key='zentra_key'"),
     ]); const mark = (r: Record<string, unknown>) => ({ ...r, pa: p.code }); return { area: { ...p, zentra: k.results.length > 0 || !!env.ZENTRA_API_KEY }, st: st.results.map(mark), al: al.results.map(mark) }; }));
-    return { usage: me.role === 'admin' ? await usageWarn(env) : [], areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
+    return { spare: me.role === 'admin' ? paCodes(env).filter((c) => !all.some((p) => p.code === c)).length : 0, usage: me.role === 'admin' ? await usageWarn(env) : [], areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
   }
   // Everything below works inside the database of one protected area.
   const asked = q.get('pa'), code = me.role === 'admin' ? asked : me.pa;

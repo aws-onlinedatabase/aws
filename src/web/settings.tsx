@@ -10,7 +10,7 @@ import { DEFAULT_LIMITS } from '../shared/rules.ts';
 
 const StationMap = lazy(() => import('./map.tsx'));
 export interface Area { code: string; name: string; short: string | null; zentra: boolean }
-export interface Ctx { areas: Area[]; area?: Area; /** of the chosen area */ stations: Row[]; /** of every area this account may see */ all: Row[]; configured: Record<string, boolean>; reload: () => void; choose: (pa: string) => void; setSite: (s: Site) => void }
+export interface Ctx { areas: Area[]; area?: Area; /** of the chosen area */ stations: Row[]; /** of every area this account may see */ all: Row[]; /** databases waiting for a new protected area */ spare: number; configured: Record<string, boolean>; reload: () => void; choose: (pa: string) => void; setSite: (s: Site) => void }
 export const initials = (n: string) => (n.trim().split(/[\s.]+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('') || '?').toUpperCase();
 const admin = () => session.me?.role === 'admin', has = (...p: Perm[]) => !!session.me && allow(session.me, ...p);
 export const count = (n: number, one: string, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -76,11 +76,11 @@ function AddZentra({ c, start, done, cancel }: { c: Ctx; start: string; done: (c
   const [v, set] = useState({ ...NONE, area: start }), [pick, setPick] = useState(['ZL6 Data Logger']), r = useRun(), on = (k: keyof typeof NONE) => (e: { target: { value: string } }) => set({ ...v, [k]: e.target.value });
   const old = c.areas.find((a) => a.name.toLowerCase() === v.area.trim().toLowerCase() || a.short?.toLowerCase() === v.area.trim().toLowerCase());
   return <form onSubmit={(e) => { e.preventDefault(); r.run(async () => { const x = await api<{ code: string }>('zentra-add', 'POST', { ...v, instruments: pick }); c.reload(); done(x.code); }); }}><Sub i="plus" t="Add ZENTRA" />
-    <Text label="Protected area" hint={!v.area.trim() ? 'Type a new name, or pick one already listed.' : old ? `Adds a logger to ${old.name}.` : 'New protected area. It gets its own database.'}><input list="zentra-areas" value={v.area} autoComplete="off" onChange={on('area')} /></Text><datalist id="zentra-areas">{c.areas.map((a) => <option key={a.code} value={a.name} />)}</datalist>
+    <Text label="Protected area" hint={!v.area.trim() ? c.spare ? 'Type a new name, or pick one already listed.' : 'Pick one of the listed protected areas.' : old ? `Adds a logger to ${old.name}.` : c.spare ? 'New protected area. It gets its own database.' : 'This protected area is not listed, and no spare database is ready for a new one. One must be created first.'}><input list="zentra-areas" value={v.area} autoComplete="off" onChange={on('area')} /></Text><datalist id="zentra-areas">{c.areas.map((a) => <option key={a.code} value={a.name} />)}</datalist>
     <div className="form"><Text label="Logger serial"><input value={v.id} placeholder="z6-00000" autoComplete="off" onChange={on('id')} /></Text><Text label="Station name"><input value={v.name} autoComplete="off" onChange={on('name')} /></Text></div>
     <Secret label="ZENTRA Cloud API key" auto="off" value={v.key} set={(key) => set({ ...v, key })} hint={old?.zentra ? 'This area already has a key. Leave this empty to keep it.' : 'You can also add it later.'} />
     <fieldset><legend>Instruments installed</legend>{MODELS.map((m) => <label key={m.name}><input type="checkbox" checked={pick.includes(m.name)} onChange={(e) => setPick(e.target.checked ? [...pick, m.name] : pick.filter((x) => x !== m.name))} />{m.name}</label>)}</fieldset>
-    <Err e={r.err} /><div className="end"><button type="button" onClick={cancel}>Cancel</button><button className="primary" disabled={r.busy || !v.area.trim() || !v.id.trim() || !v.name.trim()}>{r.busy ? 'Adding…' : 'Add ZENTRA'}</button></div></form>;
+    <Err e={r.err} /><div className="end"><button type="button" onClick={cancel}>Cancel</button><button className="primary" disabled={r.busy || (!old && !c.spare) || !v.area.trim() || !v.id.trim() || !v.name.trim()}>{r.busy ? 'Adding…' : 'Add ZENTRA'}</button></div></form>;
 }
 function Zentra({ c }: { c: Ctx }) {
   const [open, setOpen] = useState(c.areas.length === 1 ? c.areas[0].code : ''), [add, setAdd] = useState<string | null>(null), r = useRun(), area = c.areas.find((a) => a.code === open);

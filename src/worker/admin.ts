@@ -28,7 +28,7 @@ async function addZentra(env: Env, b: Record<string, unknown>) {
       if (!(await env.DB.prepare('INSERT INTO protected_areas (code, name, short) VALUES (?,?,?) ON CONFLICT DO NOTHING').bind(c, name, short).run()).meta.changes) continue;
       code = c; made = true; await wipe(paDb(env, c)!); break;
     }
-    if (!code) throw new Bad('There is no spare database left for a new protected area. The free Cloudflare plan allows 10 databases.');
+    if (!code) throw new Bad('There is no spare database for a new protected area. One must be created first.');
   }
   const area = inPa(env, code);
   if (!area) throw new Bad('Unknown protected area.', 404);

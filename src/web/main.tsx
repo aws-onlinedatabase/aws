@@ -15,7 +15,7 @@ import { ReportPage } from './report-page.tsx';
 import { Err, Head, Tbl } from './ui.tsx';
 
 const Sev = ({ s }: { s: string }) => <span className={'sev ' + s}>{s === 'critical' ? 'Critical' : 'Warning'}</span>;
-type Ov = { usage: { what: string; share: number; used: number; of: number }[]; areas: Area[]; stations: Row[]; alerts: Row[]; configured: Record<string, boolean> };
+type Ov = { spare: number; usage: { what: string; share: number; used: number; of: number }[]; areas: Area[]; stations: Row[]; alerts: Row[]; configured: Record<string, boolean> };
 
 function Alerts({ ov, s, problems, reload }: { ov: Ov; s: Row; problems: Problem[]; reload: () => void }) {
   const { data, error, reload: again } = useApi<Row[]>('alerts'), name = (id: string) => ov.stations.find((x) => x.id === id)?.name ?? id;
@@ -67,7 +67,7 @@ function App({ me, out }: { me: Me; out: () => void }) {
     {sheet && <button className="shade" aria-label="Close" onClick={() => setSheet(null)} />}
     {sheet && <div className="sheet" role="dialog" aria-label={sheet === 'more' ? 'More' : 'Database'}><h2>{sheet === 'more' ? 'More' : 'Database'}</h2>{sheet === 'database' ? pages.map(([p, l]) => <a key={p} href={`#/database/${p}`} aria-current={inDb && sub === p ? 'page' : undefined} onClick={() => setSheet(null)}><span>{l}</span><Icon n="chev" s={16} /></a>) : <><a href="#/alerts" aria-current={page === 'alerts' ? 'page' : undefined} onClick={() => setSheet(null)}><Icon n="bell" /><span>Alerts</span>{notices > 0 && <b className="count">{notices}</b>}</a><button onClick={() => openSettings()}><Icon n="cog" /><span>Settings</span></button><button onClick={out}><Icon n="exit" /><span>Sign out</span></button></>}</div>}
     <nav className="bnav" aria-label="Main, phone">{tab('', 'Overview', 'home')}{more('database', 'Database', 'db', page === 'database')}{tab('analysis', 'Analysis', 'chart')}{nav.some(([p]) => p === 'report') && tab('report', 'Report', 'file')}{more('more', 'More', 'menu', page === 'alerts')}</nav>
-    {set !== null && ov && <Settings start={set} close={() => { setSet(null); reload(); }} c={{ areas: ov.areas, area: pa, stations: here?.stations ?? NONE, all: ov.stations, configured: ov.configured, reload, choose, setSite: (x) => { applySite(x); redraw((n) => n + 1); } }} />}</div>;
+    {set !== null && ov && <Settings start={set} close={() => { setSet(null); reload(); }} c={{ areas: ov.areas, area: pa, stations: here?.stations ?? NONE, all: ov.stations, spare: ov.spare, configured: ov.configured, reload, choose, setSite: (x) => { applySite(x); redraw((n) => n + 1); } }} />}</div>;
 }
 const applySite = (x: Site) => { session.site = x; document.title = x.subtitle ? `${x.name} · ${x.subtitle}` : x.name; };
 function Root() {

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getPlatformProxy } from 'wrangler';
 import worker from '../src/worker/index.ts';
@@ -20,7 +20,10 @@ const row = (ts: number, temp: number) => [ts, ...KEYS.map((k) => (k === 'temp' 
 const T = 1762826400;
 
 beforeAll(async () => {
-  const p = await getPlatformProxy<Env>({ persist: false });
+  // The real setup, plus five spare databases for the tests of new protected areas.
+  const cfg = 'node_modules/.test-wrangler.json', real = JSON.parse(readFileSync('wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+  writeFileSync(cfg, JSON.stringify({ name: real.name, compatibility_date: real.compatibility_date, vars: real.vars, d1_databases: [...real.d1_databases, ...[1, 2, 3, 4, 5].map((i) => ({ binding: `PA_X${i}`, database_name: `test-x${i}` }))].map((d: any) => ({ ...d, database_id: d.binding })) }));
+  const p = await getPlatformProxy<Env>({ persist: false, configPath: cfg });
   env = { ...p.env, SETUP_CODE: 'code', SETTINGS_KEY: 'test settings key' }; close = p.dispose;
   for (const [db, dir] of [[env.DB, 'migrations'], ...['LBPL', 'TPPL', 'BPNML', 'SPL', 'X1', 'X2', 'X3', 'X4', 'X5'].map((c) => [(env as any)[`PA_${c}`], 'migrations-pa'])] as [D1Database, string][])
     for (const f of readdirSync(dir).sort()) for (const s of readFileSync(`${dir}/${f}`, 'utf8').replace(/^--.*$/gm, '').split(/;\s*(?:\n|$|(?=DROP))/)) if (s.trim()) await db.prepare(s).run();
@@ -210,6 +213,7 @@ describe('protected areas', () => {
     expect((await call('admin', `area-name/${two}`, 'DELETE')).status).toBe(200);
     for (let i = 0; i < 4; i++) expect((await add({ area: `Extra Park ${i}`, id: `z6-91${i}` })).status).toBe(200);
     expect((await add({ area: 'One Too Many', id: 'z6-920' })).body.error).toMatch(/no spare database/);
+    expect((await call('admin', 'overview')).body.spare).toBe(0);
   });
   it('reads the daily summaries instead of every reading', async () => {
     const db = (env as any).PA_TPPL as D1Database, T0 = Date.parse('2025-01-01T00:00:00Z') / 1000 - 28800, N = 96 * 365;
