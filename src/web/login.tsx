@@ -1,24 +1,34 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Icon } from './icons.tsx';
 import { api, session, type Me } from './api.ts';
-import { accent } from './look.ts';
+import { accent, isDark, setLook } from './look.ts';
 import { Modal } from './ui.tsx';
 import { MIN_PASSWORD } from '../shared/roles.ts';
 
 export const DEV = 'Developed by John Paul V. Ibo';
-/** One wave that repeats every 1200 units, so it can slide by one length without a seam. */
-const wave = (a: number, k: number, p: number) => { let d = 'M0 80'; for (let x = 0; x <= 2400; x += 20) { const t = (x / 1200) * 2 * Math.PI; d += `L${x} ${(34 + a * Math.sin(t * k + p) + a * 0.4 * Math.sin(t * (k + 1) + p * 2)).toFixed(1)}`; } return `${d}L2400 80Z`; };
-const WAVES = [wave(23, 1, 0.6), wave(20, 2, 2.3), wave(18, 1, 4), wave(14, 2, 5.7)];
 const greeting = (h: number) => (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
-/** The horizon behind the sign-in card: day in light mode, night in dark mode. */
+const line = (y: (x: number) => number, w: number, h: number, step: number) => { let d = `M0 ${h}`; for (let x = 0; x <= w; x += step) d += `L${x} ${y(x).toFixed(1)}`; return `${d}L${w} ${h}Z`; };
+/** A far hill repeats every 1200 units, so it can slide by one length without a seam. */
+const far = (a: number, p: number) => line((x) => { const t = (x / 1200) * 2 * Math.PI; return 70 + a * Math.sin(t + p) + a * 0.4 * Math.sin(t * 2 + p * 2); }, 2400, 140, 20);
+/** The near hill, 3200 wide. Its top, 40 below the edge, is where the station stands. */
+const near = (x: number) => { const d = x - 1600; return 112 + 18 * Math.sin(d / 210) + 6 * Math.sin(d / 85) - 72 * Math.exp(-((d / 330) ** 2)); };
+const rnd = (i: number) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const HILLS = [far(38, 0.8), far(30, 3.1)], NEAR = line(near, 3200, 240, 10);
+const GRASS = [0, 1, 2, 3].map((g) => { let d = ''; for (let i = g; i < 230; i += 4) { const x = i * 14 + rnd(i) * 9, y = near(x), h = 8 + rnd(i + 50) * 14, b = (rnd(i + 90) - 0.3) * 7; d += `M${x.toFixed(1)} ${(y + 3).toFixed(1)}q0 ${(-h * 0.6).toFixed(1)} ${b.toFixed(1)} ${(-h).toFixed(1)}`; } return d; });
+const STARS = Array.from({ length: 80 }, (_, i) => ({ left: `${rnd(i + 400) * 100}%`, top: `${rnd(i + 800) * 66}%`, animationDelay: `-${(rnd(i) * 7).toFixed(1)}s` }));
+/** The station on its hill, listening: by day in light mode, by night in dark mode. */
 function Stage({ children, after }: { children: ReactNode; after?: ReactNode }) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 10_000); return () => clearInterval(t); }, []);
+  const [, redraw] = useState(0), dark = isDark();
+  useEffect(() => { const f = () => redraw((n) => n + 1); addEventListener('look', f); return () => removeEventListener('look', f); }, []);
   return <main className={accent() ? 'login own' : 'login'}>
-    <div className="scene" aria-hidden="true"><div className="stars">{Array.from({ length: 54 }, (_, i) => <i key={i} style={{ left: `${(i * 27.7) % 100}%`, top: `${(i * 14.6) % 55}%`, animationDelay: `-${(i * 0.37) % 7}s` }} />)}</div><div className="sunup" />
-      {WAVES.map((d, i) => <div key={i} className="wave"><svg viewBox="0 0 2400 80" preserveAspectRatio="none"><path d={d} /></svg></div>)}</div>
-    <header><img src={session.site.logo || '/logo.png'} alt="" width={40} height={40} /><b>{session.site.subtitle || session.site.name}</b><time>{now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</time></header>
-    <div className="gate">{children}</div>{after}
+    <div className="scene" aria-hidden="true"><div className="night" /><div className="stars">{STARS.map((s, i) => <i key={i} style={s} />)}</div><div className="sunup" /><div className="cloud" /><div className="cloud" />
+      {HILLS.map((d, i) => <div key={i} className="far"><svg viewBox="0 0 2400 140" preserveAspectRatio="none"><path d={d} /></svg></div>)}
+      <svg className="aws" viewBox="-120 -40 240 430">{[0, 1, 2, 3].map((i) => <path key={i} className="arc" vectorEffect="non-scaling-stroke" d="M-484 -133A500 500 0 0 1 484 -133" />)}
+        <g className="mast"><path d="M0 74V372M0 150H92V122M0 322L-66 386M0 322L66 386" /><rect x="-25" y="26" width="50" height="52" rx="9" /><path className="solid" d="M-21 22H21L12 8H-12Z" /><rect x="74" y="88" width="36" height="36" rx="5" /><rect x="-32" y="200" width="64" height="84" rx="9" /><rect className="lcd" x="-20" y="212" width="40" height="24" rx="4" /><circle className="led" cy="262" r="5" /></g>
+        <circle className="hit" cy="-8" r="17" /><g className="ear"><circle className="halo" cy="-8" r="66" /><circle cy="-8" r="17" /></g><radialGradient id="halo"><stop stopColor="#fd8312" stopOpacity=".55" /><stop offset="1" stopColor="#fd8312" stopOpacity="0" /></radialGradient></svg>
+      <div className="near">{GRASS.map((d, i) => <svg key={i} className="grass" viewBox="0 0 3200 240"><path d={d} /></svg>)}<svg viewBox="0 0 3200 240"><path d={NEAR} /></svg></div></div>
+    <div className="brand"><img src={session.site.logo || '/logo.png'} alt="" /><b>{session.site.subtitle || session.site.name}</b><span>Someone is listening.</span></div>
+    <div className="gate"><button type="button" className="mode" aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>{children}</div>{after}
   </main>;
 }
 function Input({ label, name, type = 'text', auto, value }: { label: string; name: string; type?: string; auto: string; value?: string }) {
