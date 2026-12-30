@@ -5,7 +5,7 @@ import worker from '../src/worker/index.ts';
 import { inPa, type Env } from '../src/worker/env.ts';
 import { zentraKey } from '../src/worker/zentra-settings.ts';
 import { DAY_SQL } from '../src/worker/db.ts';
-import { runAll } from '../src/worker/monitor.ts';
+import { runAll, runNow } from '../src/worker/monitor.ts';
 import { KEYS } from '../src/shared/params.ts';
 
 let env: Env, close: () => Promise<void>;
@@ -294,8 +294,9 @@ describe('protected areas', () => {
     for (let i = 0; i < 4; i++) await call('admin', 'stations?pa=TPPL', 'POST', { id: `z6-70${i}`, name: `T${i}`, auto_sync: 1 });
     await runAll(env, now); expect((await seen()).filter((x) => x.t === now).length).toBe(3);
     await runAll(env, now + 300); const s = await seen(); expect(s.filter((x) => x.t === now + 300).length).toBe(s.length - 3);
-    await runAll(env, now + 600); expect((await seen()).some((x) => x.t === now + 600)).toBe(false);
-    await runAll(env, now + 900); expect((await seen()).filter((x) => x.t === now + 900).length).toBe(3);
+    await runAll(env, now + 600); expect((await seen()).filter((x) => x.t === now + 600).length).toBe(3);
+    await runAll(env, now + 700); expect((await seen()).filter((x) => x.t === now + 700).length).toBe(s.length - 3);
+    await runAll(env, now + 750); expect((await seen()).some((x) => x.t === now + 750)).toBe(false); // not again so soon
   });
   it('gives the wettest hour of each day and one week in detail', async () => {
     const T1 = Date.parse('2024-03-04T00:00:00+08:00') / 1000, at = (i: number, o: Record<string, number>) => [T1 + i * 900, ...KEYS.map((k) => o[k] ?? null)];
@@ -309,5 +310,19 @@ describe('protected areas', () => {
     expect((await call('admin', 'stations/z6-555/week?pa=SPL&from=x')).status).toBe(400);
     expect((await call('lbpl', 'stations/z6-555/week?pa=SPL&from=2024-03-04')).status).toBe(403);
     expect((await call('lbpl', 'stations/z6-555/week?from=2024-03-04')).body).toEqual([]);
+  });
+  it('sends no false alarm while old readings arrive, and names a refused key', async () => {
+    const now = Math.floor(Date.now() / 1000), area = inPa(env, 'SPL')!, id = 'z6-888', v = (ts: number, batt: number) => ({ timestamp: ts, sensor_name: 'ZL6', measurement: 'Battery Percent', unit: '%', value: batt, error_code: 0, reading_id: ts });
+    await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Late', auto_sync: 1 }); await call('admin', 'zentra?pa=SPL', 'PUT', { key: 'zentra-key-of-spl-12345' });
+    const open = async () => (await call('admin', 'overview')).body.alerts.filter((a: any) => a.station_id === id).map((a: any) => [a.rule, a.severity, a.title]);
+    const real = globalThis.fetch, answer = (status: number, body: unknown) => { globalThis.fetch = (async () => new Response(JSON.stringify(body), { status })) as any; };
+    try {
+      answer(200, { values: [v(now - 40 * 86400, 90)] }); await runNow(area, now, id); expect(await open()).toEqual([]);
+      answer(200, { values: [v(now - 600, 15)] }); await runNow(area, now, id); expect(await open()).toEqual([['battery', 'critical', 'Low battery']]);
+      answer(200, { values: [v(now - 60, 90)] }); await runNow(area, now, id); expect(await open()).toEqual([]);
+      answer(401, {}); await runNow(area, now + 600, id); expect(await open()).toEqual([]);
+      await runNow(area, now + 7200, id); expect(await open()).toEqual([['offline', 'warning', 'No connection to ZENTRA']]);
+      answer(200, { values: [] }); await runNow(area, now + 7200, id); expect(await open()).toEqual([['offline', 'warning', 'Station offline']]);
+    } finally { globalThis.fetch = real; }
   });
 });

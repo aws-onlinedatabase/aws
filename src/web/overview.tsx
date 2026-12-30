@@ -1,19 +1,21 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
-import { ago, api, longDay, manila, mayEdit, today, useApi, addDays, type Row } from './api.ts';
+import { ago, api, longDay, manila, mayEdit, openSettings, today, useApi, addDays, type Row } from './api.ts';
 import { Chart, weatherOption, type Slot } from './charts.tsx';
 import { Icon, type IconName } from './icons.tsx';
-import { dayOf, state, STATE, type Problem } from './station.ts';
+import { check, dayOf, level, state, STATE, type Tone, type Problem } from './station.ts';
 import { Err } from './ui.tsx';
+import { Count } from './motion.tsx';
 import { modelOf } from '../shared/instruments.ts';
 import { compass, heatBand, heatIndex, rhBand, vwcBand, windBand } from '../shared/classify.ts';
 import type { Gauge } from '../shared/analysis.ts';
 import { PARAMS, type Key } from '../shared/params.ts';
 
+const NO_ROWS: Row[] = [];
 const StationMap = lazy(() => import('./map.tsx'));
 const num = (v: any, k: Key) => (v == null ? '–' : Number(v).toFixed(PARAMS[k][2]));
 /** PAGASA intensity classes for the rain of one hour. */
 const rainName = (mm: number) => (mm > 30 ? 'Torrential rain' : mm >= 15 ? 'Intense rain' : mm >= 7.5 ? 'Heavy rain' : mm >= 2.5 ? 'Moderate rain' : mm > 0 ? 'Light rain' : 'No rain');
-const Cell = ({ i, n, v, u, s }: { i: IconName; n: string; v: string; u: string; s?: string }) => <div className="cell"><span className="soft lab"><Icon n={i} s={19} />{n}</span><strong>{v}<small> {u}</small></strong><span className="soft">{s || '\u00a0'}</span></div>;
+const Cell = ({ i, n, v, u, s }: { i: IconName; n: string; v: string; u: string; s?: string }) => <div className="cell"><span className="soft lab"><Icon n={i} s={19} />{n}</span><strong><Count>{v}</Count><small> {u}</small></strong><span className="soft">{s || '\u00a0'}</span></div>;
 
 const iconOf = (r: string): IconName => (/gauge|ecrn/.test(r) ? 'drop' : /solar|heat/.test(r) ? 'sun' : /rain/.test(r) ? 'rain' : /signal|offline/.test(r) ? 'signal' : /batt/.test(r) ? 'batt' : /wind/.test(r) ? 'wind' : /teros|vwc|stemp/.test(r) ? 'soil' : 'bell');
 export function Problems({ s, problems, reload }: { s: Row; problems: Problem[]; reload: () => void }) {
@@ -30,15 +32,26 @@ export function Problems({ s, problems, reload }: { s: Row; problems: Problem[];
 
 function Instruments({ s, problems }: { s: Row; problems: Problem[] }) {
   const { data, error } = useApi<Row[]>(`instruments?station=${s.id}`);
-  const part = (t: string) => (/ecrn/i.test(t) ? 'ecrn' : /teros/i.test(t) ? 'teros' : /zl6|logger/i.test(t) ? 'zl6' : /atmos/i.test(t) ? 'atmos' : '');
-  const from = (p: Problem) => (/^(signal|battery|offline)$/.test(p.rule) ? 'zl6' : /^(solar|tilt|stuck_|range_(temp|rh|press|solar|wspd))/.test(p.rule) ? 'atmos' : /^range_/.test(p.rule) ? 'teros' : /^(heavy_rain|heat|subscription)$/.test(p.rule) ? '-' : part(p.title));
   const icon: Record<string, IconName> = { ecrn: 'drop', teros: 'soil', zl6: 'signal', atmos: 'rain' };
-  return <><Err e={error} />{data && !data.length && <p className="soft line">No instruments recorded.</p>}{data?.map((x) => { const k = part(x.name), bad = k && problems.some((p) => from(p) === k); return <div className={bad ? 'inst bad' : 'inst'} key={x.id}><Icon n={icon[k] ?? 'gauge'} /><span>{x.name}</span><span>{bad ? 'Check' : x.status || 'No status'}</span></div>; })}</>;
+  return <><Err e={error} />{data && !data.length && <p className="soft line">No instruments recorded.</p>}{data?.map((x) => { const { kind: k, problem: bad } = check(x.name, problems); return <div className={bad ? 'inst bad' : 'inst'} key={x.id}><Icon n={icon[k] ?? 'gauge'} /><span>{x.name}</span><span>{bad ? 'Check' : x.status || 'No status'}</span></div>; })}</>;
+}
+
+/** The state of the logger and its instruments, as ZENTRA Cloud shows it, so its website is not needed. */
+function Status({ s, problems, inst }: { s: Row; problems: Problem[]; inst: Row[] }) {
+  const st = state(s), Item = ({ l, v, n, tone }: { l: string; v: string; n: string; tone: Tone }) => <div><span className="soft">{l}</span><b className={`st ${tone}`}>{v}</b><span className="soft">{n}</span></div>;
+  if (!s.auto_sync) return <section className="status off"><div><b className="st off">Not live yet</b><span className="soft">Automatic checks and alerts start when this station is connected to ZENTRA.{mayEdit('zentra') ? '' : ' Ask your administrator to connect it.'}</span></div>{mayEdit('zentra') && <button onClick={() => openSettings('zentra')}>Connect ZENTRA</button>}</section>;
+  const bad = problems.some((p) => p.severity === 'critical'), live = st === 'online', sig = level(s, 'signal'), batt = level(s, 'batt'), old = live ? '' : ', last known';
+  return <section className="status" aria-label="Station status"><div className="sline">
+      <Item l="Logger" v={live ? 'Online' : st === 'none' ? 'Waiting for data' : 'Offline'} n={s.ts ? `Last data ${ago(s.ts)}` : 'No data yet'} tone={live ? 'ok' : st === 'none' ? 'off' : 'bad'} />
+      <Item l="Condition" v={bad ? 'Critical' : problems.length ? 'Needs attention' : live ? 'Normal' : 'Unknown'} n={problems.length ? `${problems.length} open ${problems.length === 1 ? 'problem' : 'problems'}` : live ? 'No open problems' : 'Waiting for new data'} tone={bad ? 'bad' : problems.length ? 'warn' : live ? 'ok' : 'off'} />
+      <Item l="Battery" v={s.batt == null ? '–' : `${num(s.batt, 'batt')}%`} n={batt.word + old} tone={live ? batt.tone : 'off'} /><Item l="Signal" v={s.signal == null ? '–' : `${num(s.signal, 'signal')}%`} n={sig.word + old} tone={live ? sig.tone : 'off'} />
+      <Item l="Last check" v={s.last_sync_at ? ago(s.last_sync_at) : 'Not yet'} n={s.last_sync_error ? 'Failed, tries again' : 'Every 5 minutes'} tone={s.last_sync_error ? 'warn' : s.last_sync_at ? 'ok' : 'off'} /></div>
+    <ul>{inst.filter((x) => check(x.name, []).kind !== 'zl6').map((x) => { const { problem: p } = check(x.name, problems); return <li key={x.id}><b className={`st ${p ? (p.severity === 'critical' ? 'bad' : 'warn') : live ? 'ok' : 'off'}`}>{x.name}</b><span className="soft">{p ? p.title : live ? 'No problem found' : 'No new data'}</span></li>; })}</ul></section>;
 }
 
 export function Overview({ s, problems, gauge, reload, all, choose }: { s: Row; problems: Problem[]; gauge: Gauge; reload: () => void; all: Row[]; choose: (pa: string, id: string) => void }) {
   const day = s.ts ? dayOf(s.ts) : '', st = state(s), others = all.filter((x) => x.id !== s.id || x.pa !== s.pa);
-  const { data, error } = useApi<Row[]>(s.ts ? `stations/${s.id}/readings?from=${addDays(day, -1)}&to=${day}` : null);
+  const { data, error } = useApi<Row[]>(s.ts ? `stations/${s.id}/readings?from=${addDays(day, -1)}&to=${day}&at=${s.ts}` : null);
   const v = useMemo(() => {
     if (!data?.length) return null;
     const sum = (a: Row[]) => { const n = a.map((r) => r[gauge]).filter((x) => x != null); return n.length ? n.reduce((p, x) => p + x, 0) : null; };
@@ -53,15 +66,16 @@ export function Overview({ s, problems, gauge, reload, all, choose }: { s: Row; 
     return { slots, today: sum(here), hour: slots[23].rain, total: slots.reduce((a, x) => a + (x.rain ?? 0), 0), hi: hi.length ? Math.max(...hi) : null, lo: lo.length ? Math.min(...lo) : null, gust: vals(here, 'gust').reduce((a, x) => Math.max(a, x), 0), press: d === null ? '' : d > 1 ? 'Rising' : d < -1 ? 'Falling' : 'Steady' };
   }, [data, gauge, s.ts, s.press, day]);
   // Instruments differ per area: show a reading when it arrives, or when a listed instrument should give it.
-  const inst = useApi<Row[]>(`instruments?station=${s.id}`).data, has = (...k: string[]) => !inst?.length || !!data?.some((r) => k.some((x) => r[x] != null)) || inst.some((x) => modelOf(x.name)?.gives.some((g) => k.includes(g)));
+  const inst = useApi<Row[]>(`instruments?station=${s.id}`), has = (...k: string[]) => !inst.data?.length || !!data?.some((r) => k.some((x) => r[x] != null)) || inst.data.some((x) => modelOf(x.name)?.gives.some((g) => k.includes(g)));
   const make = useCallback((t: any) => weatherOption(v?.slots ?? [], t, (i) => /^(12|6) /.test(v!.slots[i].label)), [v]);
   const hr = s.ts ? new Date((s.ts + 28800) * 1000).getUTCHours() : 12, night = hr < 6 || hr >= 18, wet = !!v?.hour, on = day === today() ? 'today' : `on ${day ? longDay(day).replace(/, \d+$/, '') : ''}`;
   const hi = s.temp != null && s.rh != null ? heatIndex(s.temp, s.rh) : null, sunBad = problems.some((p) => p.rule === 'solar'), quarter = Math.floor(+day.slice(5, 7) / 3.01) + 1;
   return <><div className="head"><div><h1>{s.protected_area || s.name}</h1><p className="soft">{STATE[st]}{s.ts ? `. Last reading ${manila(s.ts, { dateStyle: 'long', timeStyle: 'short' })}${st === 'manual' ? '' : ` (${ago(s.ts)})`}` : ''}</p></div>
       {s.ts ? <a className="btn primary" href="#/report">Open {['1st', '2nd', '3rd', '4th'][quarter - 1]} quarter report<Icon n="arrow" s={18} /></a> : null}</div>
     <Err e={error} />{s.last_sync_error && <p className="err">Sync: {s.last_sync_error}</p>}
+    <Status s={s} problems={problems} inst={inst.data ?? NO_ROWS} />
     {!s.ts ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h2>No readings yet</h2><p className="soft">Add the CSV file downloaded from ZENTRA Cloud to see the weather of this station.</p>{mayEdit('stations', 'readings') && <a className="btn primary" href="#/database/zentra">Import data</a>}</section> : <>
-      <section className="now"><div><span className="blue"><Icon n={wet ? 'rain' : night ? 'moon' : 'sun'} s={52} w={1.2} /></span><div className="big-t">{num(s.temp, 'temp')}°</div><div className="cond">{v ? (v.hour == null ? 'No rain data' : rainName(v.hour)) : '\u00a0'}</div>
+      <section className="now"><div><span className="blue"><Icon n={wet ? 'rain' : night ? 'moon' : 'sun'} s={52} w={1.2} /></span><div className="big-t"><Count>{`${num(s.temp, 'temp')}°`}</Count></div><div className="cond">{v ? (v.hour == null ? 'No rain data' : rainName(v.hour)) : '\u00a0'}</div>
           <div className="soft">{v?.hi != null && v.lo != null ? `High ${v.hi.toFixed(1)}°, low ${v.lo.toFixed(1)}° ${on}` : '\u00a0'}</div>{hi !== null && hi >= 27 && <div className="soft">Heat index {hi.toFixed(1)}°, {heatBand(hi).toLowerCase()}</div>}</div>
         <div><div className="legend"><h2>Last 24 hours</h2><span className="soft"><span><i className="k-line" />Temperature</span><span><i className="k-bar" />Rain{v ? `, ${v.total.toFixed(1)} mm` : ''}</span></span></div>{v ? <Chart make={make} height={280} label="Hourly temperature and rain of the last 24 hours" /> : <div style={{ height: 280 }} />}</div></section>
       <section className="cells" aria-label="Latest readings">

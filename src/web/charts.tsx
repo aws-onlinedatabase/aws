@@ -3,6 +3,7 @@ import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
 import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, TooltipComponent, AriaComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
+import { moving } from './motion.tsx';
 import type { IconName } from './icons.tsx';
 import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
 echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent]);
@@ -84,13 +85,23 @@ export const corr = (p: ReturnType<typeof pairs>[number], d: Daily[]) => pearson
 export function Chart({ make, height = 230, label, pick }: { make: (t: Theme) => echarts.EChartsCoreOption; height?: number; label: string; /** a click anywhere above a point of the time axis */ pick?: (index: number) => void }) {
   const el = useRef<HTMLDivElement>(null), chosen = useRef(pick);
   chosen.current = pick;
+  const chart = useRef<echarts.ECharts | null>(null), draw = useRef<(() => void) | null>(null), shown = useRef(false);
   useEffect(() => {
-    const c = echarts.init(el.current!); c.setOption(make(LIGHT));
-    c.getZr().on('click', (e: any) => { if (chosen.current) chosen.current(c.convertFromPixel({ seriesIndex: 0 }, [e.offsetX, e.offsetY])[0]); });
-    const o = new ResizeObserver(() => c.resize()); o.observe(el.current!);
-    // Canvas text does not redraw by itself when the font arrives.
-    let live = true; document.fonts.load("13px 'Inter Variable'").then(() => live && c.setOption(make(LIGHT), true), () => {});
-    return () => { live = false; o.disconnect(); c.dispose(); };
+    const c = (chart.current = echarts.init(el.current!)); let live = true, font = false, near = false, t = 0;
+    c.getZr().on('click', (e: any) => { if (chosen.current && shown.current) chosen.current(c.convertFromPixel({ seriesIndex: 0 }, [e.offsetX, e.offsetY])[0]); });
+    // Wait while the sidebar slides, then fit once. Fitting ends an animation, so skip it when the size is the same.
+    const o = new ResizeObserver(() => { clearTimeout(t); t = window.setTimeout(() => { const b = el.current; if (b && (b.clientWidth !== c.getWidth() || b.clientHeight !== c.getHeight())) c.resize(); }, 120); }); o.observe(el.current!);
+    // Draw when the graph scrolls into view, so its animation is seen. Canvas text needs the font first.
+    const go = () => { if (live && font && near && !shown.current) { shown.current = true; draw.current?.(); } };
+    const v = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { near = true; v.disconnect(); go(); } }); v.observe(el.current!);
+    const print = () => { near = font = true; go(); c.setOption({ animation: false }); }; addEventListener('beforeprint', print);
+    const ready = () => { font = true; go(); }; document.fonts.load("13px 'Inter Variable'").then(ready, ready);
+    return () => { live = false; shown.current = false; clearTimeout(t); o.disconnect(); v.disconnect(); removeEventListener('beforeprint', print); c.dispose(); chart.current = null; };
+  }, []);
+  useEffect(() => {
+    draw.current = () => { const c = chart.current!, again = !!chosen.current; if (!again) c.clear(); c.setOption({ ...make(LIGHT), animation: moving(), animationDuration: 900, animationEasing: 'cubicOut', animationDelay: (i: number) => Math.min(i * 5, 450), animationDurationUpdate: 350, animationDelayUpdate: 0 }); };
+    // A graph with days to select only recolors them; the others start again with their new data.
+    if (shown.current) draw.current();
   }, [make]);
   return <div ref={el} role="img" aria-label={label} style={{ height, cursor: pick && 'pointer' }} />;
 }

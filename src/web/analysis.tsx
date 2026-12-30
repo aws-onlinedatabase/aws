@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { addDays, longDay, useApi, type Row } from './api.ts';
+import { Count } from './motion.tsx';
 import { Chart, corr, pairs, scatterOption, trendOption, trendSpecs, weatherOption, type Slot, type Spec } from './charts.tsx';
 import { Icon } from './icons.tsx';
 import { MeasurePage } from './measure.tsx';
@@ -18,13 +19,13 @@ const headline: Record<string, (d: Daily[]) => [string, number | undefined, stri
 };
 function Trend({ spec, d }: { spec: Spec; d: Daily[] }) {
   const make = useCallback((t: any) => trendOption(spec, d, t), [spec, d]), [what, v, day] = headline[spec.series[0].key](d);
-  return <figure><figcaption className="soft lab"><Icon n={spec.icon} s={19} />{spec.title}</figcaption><strong className="fig-n">{v == null ? 'No data' : <>{v.toFixed(spec.unit === 'mS/cm' ? 2 : 1)}<small> {spec.unit}</small></>}</strong><p className="soft">{v == null ? '\u00a0' : what + (day ? `, ${shortDay(day)}` : '')}</p><Chart make={make} height={220} label={`${spec.title} by day in ${spec.unit}`} /></figure>;
+  return <figure><figcaption className="soft lab"><Icon n={spec.icon} s={19} />{spec.title}</figcaption><strong className="fig-n">{v == null ? 'No data' : <><Count>{v.toFixed(spec.unit === 'mS/cm' ? 2 : 1)}</Count><small> {spec.unit}</small></>}</strong><p className="soft">{v == null ? '\u00a0' : what + (day ? `, ${shortDay(day)}` : '')}</p><Chart make={make} height={220} label={`${spec.title} by day in ${spec.unit}`} /></figure>;
 }
 function Scatter({ p, d }: { p: ReturnType<typeof pairs>[number]; d: Daily[] }) {
   const make = useCallback((t: any) => scatterOption(p, d, t), [p.x, p.y, d]), c = corr(p, d);
   return <figure><figcaption><b>{p.title}</b></figcaption><p className="soft">{c ? `${describeR(c.r).replace(/^./, (x) => x.toUpperCase())}, r = ${c.r.toFixed(2)}, ${c.n} days` : 'Not enough data'}</p><Chart make={make} height={240} label={p.title} /></figure>;
 }
-const Big = ({ l, s, v, u }: { l: string; s?: Stat | null; v?: number | null; u: string }) => { const x = v !== undefined ? v : s?.avg; return <div><span className="soft">{l}</span><strong>{x == null ? '–' : x.toFixed(1)}<small> {u}</small></strong></div>; };
+const Big = ({ l, s, v, u }: { l: string; s?: Stat | null; v?: number | null; u: string }) => { const x = v !== undefined ? v : s?.avg; return <div><span className="soft">{l}</span><strong><Count>{x == null ? '–' : x.toFixed(1)}</Count><small> {u}</small></strong></div>; };
 
 /** The measurement stays chosen while moving between pages. */
 let kept = 'rain';

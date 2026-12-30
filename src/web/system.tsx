@@ -1,3 +1,4 @@
+import { Count } from './motion.tsx';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, manila, today, useApi, type Row } from './api.ts';
 import { ACTIONS, TABLE_NAMES, type LogRow } from '../shared/audit.ts';
@@ -14,7 +15,7 @@ const Bar = ({ v, of, sm }: { v: number; of: number; sm?: boolean }) => { const 
 /** A number against its free allowance. */
 function Meter({ n, unit, side, v, of, note }: { n: string; unit: string; side: string; v: number; of: number; note: string }) {
   const p = (v / of) * 100;
-  return <div className="scard"><div className="big"><b>{n}</b><span className="soft">{unit}</span><span className="soft lim">{side}</span></div><Bar v={v} of={of} /><div className="srow"><span>{p >= 100 ? 'Free limit reached' : p >= 80 ? 'Close to the free limit' : 'Below the free allowance'}</span><b>{pct(v, of)}</b></div><p>{note}</p></div>;
+  return <div className="scard"><div className="big"><b><Count>{n}</Count></b><span className="soft">{unit}</span><span className="soft lim">{side}</span></div><Bar v={v} of={of} /><div className="srow"><span>{p >= 100 ? 'Free limit reached' : p >= 80 ? 'Close to the free limit' : 'Below the free allowance'}</span><b>{pct(v, of)}</b></div><p>{note}</p></div>;
 }
 const Table = ({ head, rows, left = 1, bar }: { head: string[]; rows: ReactNode[][]; left?: number; /** the last column is a bar, left out on phones */ bar?: boolean }) => <div className="scroll" tabIndex={0} role="region" aria-label={head[0]}><table className={bar ? 'stab barred' : 'stab'}><thead><tr>{head.map((h, i) => <th key={h} className={i >= left ? 'n' : ''}>{h}</th>)}</tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{r.map((x, k) => <td key={k} className={k >= left ? 'n' : ''}>{x}</td>)}</tr>)}</tbody></table></div>;
 const Wait = ({ e, t, again }: { e: string | null; t: string; again: () => void }) => (e ? <><Err e={e} /><button onClick={again}>Try again</button></> : <p className="soft">{t}</p>);

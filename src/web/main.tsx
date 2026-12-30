@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import './style.css';
@@ -21,7 +21,7 @@ function Alerts({ ov, s, problems, reload }: { ov: Ov; s: Row; problems: Problem
   const { data, error, reload: again } = useApi<Row[]>('alerts'), name = (id: string) => ov.stations.find((x) => x.id === id)?.name ?? id;
   return <><Head t="Alerts" sub={s.protected_area || s.name} />
     {ov.usage.map((u) => <p className="note" key={u.what}><Icon n="gauge" /><span>{u.share >= 100 ? `Free limit reached: ${u.what.toLowerCase()}` : `${u.what} are at ${u.share}% of the free daily limit`}. {u.used.toLocaleString()} of {u.of.toLocaleString()} today. The count restarts at 8:00 AM. <a href="#/alerts" onClick={() => openSettings('usage')}>Open Usage</a></span></p>)}
-    {!s.auto_sync && <p className="note"><Icon n="bell" />Automatic checks are off. Problems below come from the imported data only. To check every 15 minutes, add the ZENTRA API key and switch on automatic sync in Settings.</p>}
+    {!s.auto_sync && <p className="note"><Icon n="bell" />Automatic checks are off. Problems below come from the imported data only. To check every 5 minutes, add the ZENTRA API key and switch on automatic sync in Settings.</p>}
     <section className="narrow"><h2>Open now</h2><Problems s={s} problems={problems} reload={() => { reload(); again(); }} /></section>
     <section><h2 className="gap">History</h2><Err e={error} />{data?.length ? <Tbl head={['Status', 'Station', 'Problem', 'Opened', 'Resolved']} rows={data.map((a) => [a.resolved_at ? 'Resolved' : <Sev s={a.severity} />, name(a.station_id), <><b>{a.title}</b><br /><span className="soft">{a.detail}</span></>, manila(a.opened_at), a.resolved_at ? manila(a.resolved_at) : '–'])} /> : data && <p className="soft">No alerts recorded.</p>}</section></>;
 }
@@ -35,8 +35,8 @@ function App({ me, out }: { me: Me; out: () => void }) {
   const [set, setSet] = useState<string | null>(null), [mini, setMini] = useState(localStorage.getItem('menu') === 'mini'), [sheet, setSheet] = useState<'database' | 'more' | null>(null), [, redraw] = useState(0);
   useEffect(() => {
     const f = () => { setHash(location.hash); setSheet(null); scrollTo(0, 0); }, o = (e: Event) => { setSheet(null); setSet((e as CustomEvent<string>).detail); };
-    addEventListener('hashchange', f); addEventListener('open-settings', o); const t = setInterval(() => document.hidden || reload(), 3e5);
-    return () => { removeEventListener('hashchange', f); removeEventListener('open-settings', o); clearInterval(t); };
+    addEventListener('hashchange', f); addEventListener('open-settings', o); const live = () => document.hidden || reload(), t = setInterval(live, 6e4); document.addEventListener('visibilitychange', live);
+    return () => { removeEventListener('hashchange', f); removeEventListener('open-settings', o); document.removeEventListener('visibilitychange', live); clearInterval(t); };
   }, []);
   const [, p0 = '', sub0 = ''] = hash.split('/'), pages = dbPages(), nav = NAV.filter(([p]) => p !== 'report' || may('GET', 'report-texts'));
   const inDb = ['database', 'records', 'import'].includes(p0), sub = pages.find(([k]) => k === (p0 === 'records' ? 'disasters' : sub0))?.[0] ?? 'zentra', page = inDb ? 'database' : p0 === 'alerts' || nav.some(([p]) => p === p0) ? p0 : '', [dbOpen, setDbOpen] = useState(inDb);
@@ -47,6 +47,15 @@ function App({ me, out }: { me: Me; out: () => void }) {
   const here: Ov | null = !ov || !pa ? null : { ...ov, areas: [pa], stations: ov.stations.filter((x) => x.pa === pa.code), alerts: ov.alerts.filter((x) => x.pa === pa.code) };
   const s = here?.stations.find((x) => x.id === sid) ?? here?.stations.find((x) => x.ts) ?? here?.stations[0], k = `${pa?.code} ${s?.id}`;
   const { problems, gauge } = useProblems(s, here?.alerts ?? NONE), notices = problems.length + (ov?.usage.length ?? 0);
+  // Tell the person at the screen about alerts that opened after the page did.
+  const known = useRef<Set<string> | null>(null), [news, setNews] = useState<Row[]>(NONE);
+  useEffect(() => {
+    if (!ov) return;
+    const key = (x: Row) => `${x.pa} ${x.id}`, fresh = known.current ? ov.alerts.filter((x) => !known.current!.has(key(x))) : NONE;
+    known.current = new Set([...(known.current ?? []), ...ov.alerts.map(key)]);
+    setNews((n) => { const m = [...fresh, ...n.filter((x) => ov.alerts.some((y) => key(y) === key(x)))]; return m.length || n.length ? m : n; });
+  }, [ov]);
+  useEffect(() => { document.title = document.title.replace(/^\(\d+\) /, '').replace(/^/, notices ? `(${notices}) ` : ''); }, [notices]);
   const choose = (code: string, id = '') => { localStorage.setItem('pa', code); localStorage.setItem('station', id); setArea(code); setSid(id); };
   const toggle = () => { localStorage.setItem('menu', mini ? '' : 'mini'); setMini(!mini); };
   const tab = (p: string, l: string, i: IconName) => <a key={p} href={`#/${p}`} aria-current={!sheet && page === p ? 'page' : undefined} onClick={() => setSheet(null)}><Icon n={i} />{l}</a>, more = (k: 'database' | 'more', l: string, i: IconName, on: boolean) => <button key={k} aria-expanded={sheet === k} className={sheet === k || (!sheet && on) ? 'on' : ''} onClick={() => setSheet(sheet === k ? null : k)}><Icon n={i} />{l}</button>;
@@ -55,7 +64,7 @@ function App({ me, out }: { me: Me; out: () => void }) {
     <aside className="sidebar" id="menu"><a className="logo" href="#/"><Logo /><span><b>{session.site.name}</b><small>Developed by John Paul V. Ibo</small></span></a>
       <nav aria-label="Main">{nav.map((x) => item(x))}
         <button title="Database" aria-expanded={dbOpen} className={inDb ? 'on' : ''} onClick={() => { if (mini) { setMini(false); localStorage.setItem('menu', ''); setDbOpen(true); } else setDbOpen(!dbOpen); }}><Icon n="db" s={16} /><span>Database</span><Icon n="chev" s={14} /></button>
-        {dbOpen && <div className="subnav">{pages.map(([p, l]) => <a key={p} href={`#/database/${p}`} title={l} aria-current={inDb && sub === p ? 'page' : undefined}><span>{l}</span></a>)}</div>}
+        <div className={dbOpen ? 'fold2 open' : 'fold2'} inert={!dbOpen}><div><div className="subnav">{pages.map(([p, l]) => <a key={p} href={`#/database/${p}`} title={l} aria-current={inDb && sub === p ? 'page' : undefined}><span>{l}</span></a>)}</div></div></div>
         {item(['alerts', 'Alerts', 'bell'], notices)}</nav>
       <button title="Settings" onClick={() => openSettings()}><Icon n="cog" s={16} /><span>Settings</span></button></aside>
     <div className="col"><header className="top"><a className="mlogo" href="#/" aria-label="Overview"><Logo s={24} /></a><button className="iconb burger" aria-label="Menu" aria-controls="menu" onClick={toggle}><Icon n="menu" s={18} /></button>
@@ -64,6 +73,7 @@ function App({ me, out }: { me: Me; out: () => void }) {
         <details className="me" key={hash + set}><summary aria-label={`Account: ${me.name || me.username}`}>{initials(me.name || me.username)}</summary><div><p><b>{me.name || me.username}</b><br /><span className="soft">{me.username}, {ROLE_NAME[me.role]}</span></p><button onClick={() => openSettings('account')}>Account</button><button onClick={out}>Sign out</button></div></details></header>
       <main className={page === 'database' ? 'dbm' : undefined}><Err e={error} />{ov && !pa && <p className="note">Your account has no protected area yet. Ask an administrator to choose one.</p>}
         {ov && here && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={ov.stations} choose={choose} /> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'report' ? <ReportPage key={k} s={s} stations={here.stations} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div>
+    {news.length > 0 && <div className="toast" role="alert"><Icon n="bell" /><div><b>{news[0].title}</b><p className="soft">{ov?.stations.find((x) => x.pa === news[0].pa && x.id === news[0].station_id)?.name}{news.length > 1 ? `, and ${news.length - 1} more` : ''}</p><p>{news[0].detail}</p><div className="acts"><a className="btn" href="#/alerts" onClick={() => { choose(news[0].pa, news[0].station_id); setNews(NONE); }}>Open alerts</a><button onClick={() => setNews(NONE)}>Close</button></div></div></div>}
     {sheet && <button className="shade" aria-label="Close" onClick={() => setSheet(null)} />}
     {sheet && <div className="sheet" role="dialog" aria-label={sheet === 'more' ? 'More' : 'Database'}><h2>{sheet === 'more' ? 'More' : 'Database'}</h2>{sheet === 'database' ? pages.map(([p, l]) => <a key={p} href={`#/database/${p}`} aria-current={inDb && sub === p ? 'page' : undefined} onClick={() => setSheet(null)}><span>{l}</span><Icon n="chev" s={16} /></a>) : <><a href="#/alerts" aria-current={page === 'alerts' ? 'page' : undefined} onClick={() => setSheet(null)}><Icon n="bell" /><span>Alerts</span>{notices > 0 && <b className="count">{notices}</b>}</a><button onClick={() => openSettings()}><Icon n="cog" /><span>Settings</span></button><button onClick={out}><Icon n="exit" /><span>Sign out</span></button></>}</div>}
     <nav className="bnav" aria-label="Main, phone">{tab('', 'Overview', 'home')}{more('database', 'Database', 'db', page === 'database')}{tab('analysis', 'Analysis', 'chart')}{nav.some(([p]) => p === 'report') && tab('report', 'Report', 'file')}{more('more', 'More', 'menu', page === 'alerts')}</nav>

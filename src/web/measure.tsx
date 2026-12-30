@@ -5,6 +5,7 @@ import { WEEK } from '../shared/params.ts';
 import { classOf, judge as judgeDay, normalPressure, type Measure } from '../shared/ranges.ts';
 import { addDays, longDay, useApi, type Row } from './api.ts';
 import { Chart, type Theme } from './charts.tsx';
+import { Count } from './motion.tsx';
 import { Icon } from './icons.tsx';
 import { Err } from './ui.tsx';
 
@@ -48,9 +49,9 @@ export function MeasurePage({ s, m, d, past, g }: { s: Row; m: Measure | null; d
   return <>
     {o && <p className="note"><Icon n="rain" /><span>The {gaugeName(o.low)} rain gauge caught less than half of the other gauge on {days(odd.length)} of heavy rain. Last: {longDay(o.day)}, {n1(o.low === 'rain_atmos' ? o.atmos : o.ecrn)} mm against {n1(o.low === 'rain_atmos' ? o.ecrn : o.atmos)} mm. Check it for clogging.</span></p>}
     {m && !measured && <p className="soft">{m.id === 'press' && d.some((r) => r.pmin != null) ? 'The normal pressure of this station needs at least 10 days of readings.' : `No ${m.name.toLowerCase()} readings in this period.`}</p>}
-    {m && c && measured > 0 && <><div className="mtop"><div className="steps" role="group" aria-label={`${m.name}: ranges`}>{m.classes.map((x, i) => <button key={x[1]} aria-pressed={i === sel} onClick={() => setSel(i)}><i style={{ background: tone(m, i) }} /><b>{x[1]}</b><small>{x[2]}</small><span className={count(i) ? '' : 'soft'}>{days(count(i))}</span></button>).reverse()}{dry > 0 && <p className="soft">No rain on {days(dry)}</p>}</div>
-      <div className="mcard" aria-live="polite"><p className="soft">{hit.length ? `${sel === high ? 'Highest range reached' : 'Selected range'}, ${days(hit.length)}` : 'Not reached in this period'}</p><h2>{c[1]}</h2><p>{best >= 0 ? `Peak: ${n1(judge(cal[best].r)!)} ${m.peak} on ${monthDay(cal[best].day)}.${hit.length > 1 && hit.length < 7 ? ` Days: ${hit.map((x) => short(x.day)).join(', ')}.` : ''}` : `No day had ${c[2]}.`}</p>
-        <div className="mean"><div><h3>Community</h3><p>{c[3]}</p></div><div><h3>Protected area</h3><p>{c[4]}</p></div><div><h3>Farms</h3><p>{c[5]}</p></div></div><div className="mact"><h3>Suggested action</h3><p>{c[6]}</p></div></div></div>
+    {m && c && measured > 0 && <><p className="basis"><b>Basis for ranges: {m.by}</b><span className="soft">{m.source}</span></p><div className="mtop"><div className="steps" role="group" aria-label={`${m.name}: ranges`}>{m.classes.map((x, i) => <button key={x[1]} aria-pressed={i === sel} onClick={() => setSel(i)}><i style={{ background: tone(m, i) }} /><b>{x[1]}</b><small>{x[2]}</small><span className={count(i) ? '' : 'soft'}><Count>{days(count(i))}</Count></span></button>).reverse()}{dry > 0 && <p className="soft">No rain on {days(dry)}</p>}</div>
+      <div className="mcard" aria-live="polite"><div key={sel} className="swap"><p className="soft">{hit.length ? `${sel === high ? 'Highest range reached' : 'Selected range'}, ${days(hit.length)}` : 'Not reached in this period'}</p><h2>{c[1]}</h2><p>{best >= 0 ? `Peak: ${n1(judge(cal[best].r)!)} ${m.peak} on ${monthDay(cal[best].day)}.${hit.length > 1 && hit.length < 7 ? ` Days: ${hit.map((x) => short(x.day)).join(', ')}.` : ''}` : `No day had ${c[2]}.`}</p>
+        <div className="mean"><div><h3>Community</h3><p>{c[3]}</p></div><div><h3>Protected area</h3><p>{c[4]}</p></div><div><h3>Farms</h3><p>{c[5]}</p></div></div><div className="mact"><h3>Suggested action</h3><p>{c[6]}</p></div></div></div></div>
       <section className="msec"><h2>{m.graph}</h2><p className="soft">{m.id === 'press' ? m.basis.replace('station.', `station, ${n1(usual!)} hPa.`) : m.basis} Days of the selected range are in color. Select a day to open its week.</p><Chart make={make} height={270} label={m.graph} pick={(i) => i >= 0 && i < cal.length && setWk(weekOf(i))} /></section></>}
     {weeks[0].length > 0 && <Week key={s.id} s={s} id={m?.id ?? 'health'} list={weeks} at={Math.min(wk, weeks.length - 1)} go={setWk} g={g} />}</>;
 }
@@ -87,7 +88,7 @@ function WeekChart({ x, v, list }: { x: Graph; v: Values; list: string[] }) {
 }
 function Totals({ v, list, unit, title }: { v: (number | null)[]; list: string[]; unit: string; title: string }) {
   const t = list.map((_, i) => { const p = v.slice(i * 96, i * 96 + 96); return p.every((x) => x == null) ? null : p.reduce<number>((a, x) => a + (x ?? 0), 0); });
-  return <><h3>{title}, total per day</h3><div className="totals">{t.map((x, i) => <div key={list[i]}><span>{short(list[i])}</span><b>{x == null ? '–' : n1(x)}</b></div>)}<div className="all"><span>{list.length} days</span><b>{n1(t.reduce<number>((a, x) => a + (x ?? 0), 0))} {unit}</b></div></div></>;
+  return <><h3>{title}, total per day</h3><div className="totals">{t.map((x, i) => <div key={list[i]}><span>{short(list[i])}</span><b><Count>{x == null ? '–' : n1(x)}</Count></b></div>)}<div className="all"><span>{list.length} days</span><b><Count>{`${n1(t.reduce<number>((a, x) => a + (x ?? 0), 0))} ${unit}`}</Count></b></div></div></>;
 }
 const SPEEDS = [5, 10, 20, Infinity], SPEED_NAMES = ['2 to 5', '5 to 10', '10 to 20', 'more than 20'], SPEED_TONES = [RAMP[1], RAMP[2], RAMP[3], RAMP[5]];
 const POINTS = Array.from({ length: 16 }, (_, i) => compass(i * 22.5)), NAMES: Record<string, string> = { N: 'north', E: 'east', S: 'south', W: 'west' };

@@ -1,4 +1,5 @@
-import { MEASURES, classOf, normalPressure, rangeRows } from '../src/shared/ranges.ts';
+import { check, level, state } from '../src/web/station.ts';
+import { MEASURES, classOf, normalPressure, basisRows, rangeRows } from '../src/shared/ranges.ts';
 import { can, cleanRoles, PERMS, ROLE_DEFAULTS } from '../src/shared/roles.ts';
 import { describe, expect, it } from 'vitest';
 import { parseCsv, toTs } from '../src/shared/csv.ts';
@@ -119,5 +120,15 @@ describe('account types', () => {
       ['Lowest pressure of the day', 'Storm nearby: 15 hPa or more below normal', '1'], ['', 'Normal: less than 4 hPa below normal', '1']]);
     expect(short(rangeRows(d, 'rain_ecrn', null)).map((r) => r[1])).toEqual(['Heavy rain: 7.5 to 15 mm in an hour', 'No rain', 'Signal 2 strength: 62 to 88 km/h', 'Signal 1 strength: 39 to 61 km/h', 'Moderate: 20 to 38 km/h']);
     expect(rangeRows([], 'rain_atmos', null)).toEqual([]);
+    expect(basisRows(d, 'rain_atmos', 991).map((r) => r.slice(0, 2))).toEqual([['Rain', 'PAGASA'], ['Wind', 'PAGASA, from 39 km/h'], ['Pressure', 'Set for this system']]);
+    expect(MEASURES.every((m) => m.by && m.source)).toBe(true);
+  });
+  it('state of the station in words', () => {
+    const s = (o: object) => ({ limits: '{}', auto_sync: 1, ts: Date.now() / 1000 - 600, signal: 84, batt: 100, ...o });
+    expect([84, 50, 49, 29, null].map((signal) => level(s({ signal }), 'signal').word)).toEqual(['Good', 'Good', 'Weak', 'Very weak', 'No data']);
+    expect(level(s({ batt: 60, limits: '{"battWarn":70}' }), 'batt')).toEqual({ word: 'Low', tone: 'warn' });
+    expect([state(s({})), state(s({ ts: Date.now() / 1000 - 6000 })), state(s({ ts: Date.now() / 1000 - 6000, limits: '{"offlineMin":120}' })), state(s({ auto_sync: 0 }))]).toEqual(['online', 'offline', 'online', 'manual']);
+    const p = [{ rule: 'missing_teros', severity: 'warning', title: 'TEROS 12: no readings', detail: '' }];
+    expect(['ATMOS 41 G2 All-in-one Weather Station', 'ECRN-100 Rain Gauge', 'TEROS 12 Soil Sensor'].map((n) => check(n, p).problem?.rule)).toEqual([undefined, undefined, 'missing_teros']);
   });
 });
