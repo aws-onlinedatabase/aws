@@ -1,10 +1,13 @@
 import { inPa, paDb, type Env } from './env.ts';
 import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
 import { Bad } from './errors.ts';
-import { can } from '../shared/roles.ts';
+import { adminRoute, backupRoute, binRoute, emptyBins, toBin } from './admin.ts';
+import { zentraRoute } from './zentra-settings.ts';
+import { MODELS } from '../shared/instruments.ts';
+import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
 import { daily, dayStart, saveRows } from './db.ts';
 import { KEYS, TZ_SECONDS } from '../shared/params.ts';
-import { notifyTeam, runAll, send, type Station } from './monitor.ts';
+import { notifyTeam, runAll, runArea, send, type Station } from './monitor.ts';
 
 const TABLES: Record<string, string[]> = {
   stations: ['id', 'name', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync'],
@@ -13,20 +16,14 @@ const TABLES: Record<string, string[]> = {
   data_requests: ['station_id', 'date', 'requester', 'data', 'purpose'],
   contacts: ['station_id', 'name', 'channel', 'address', 'critical_only'],
 };
-/** Every station starts with the standard set; the list can be edited in Records. */
-const INSTRUMENTS = [
-  ['ATMOS 41 G2 All-in-one Weather Station', 'Measures solar radiation, rainfall, lightning, wind, air temperature, relative humidity and atmospheric pressure.'],
-  ['ECRN-100 Rain Gauge', 'Double-spoon tipping bucket that measures rainfall. Serves as a check on the ATMOS 41 G2 rain sensor.'],
-  ['TEROS 12 Soil Sensor', 'Measures soil moisture (volumetric water content), soil temperature and electrical conductivity.'],
-  ['ZL6 Data Logger', 'Records all sensors every 15 minutes and uploads the data to ZENTRA Cloud by cellular network.'],
-];
 const isDay = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
 async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown> {
   const [, , a, id, sub] = url.pathname.split('/').map(decodeURIComponent);
   const m = req.method, q = url.searchParams;
-  if (!can(me.role, m, a, sub)) throw new Bad('Your account cannot do this. Ask an administrator.', 403);
+  if (!can(me, m, a, sub)) throw new Bad('Your account cannot do this. Ask an administrator to allow it in Role Manager.', 403);
   if (a === 'users') return users(req, env, me, id);
+  if (['site', 'roles', 'storage', 'usage', 'area-name'].includes(a)) return adminRoute(req, env, a, id);
 
   if (a === 'overview') {
     // Administrators see every protected area. Everyone else sees only their own.
@@ -36,7 +33,7 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
       db.prepare('SELECT s.*, r.* , s.id id FROM stations s LEFT JOIN readings r ON r.station_id=s.id AND r.ts=(SELECT MAX(ts) FROM readings WHERE station_id=s.id) ORDER BY s.name'),
       db.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY severity, opened_at DESC'),
     ]); const mark = (r: Record<string, unknown>) => ({ ...r, pa: p.code }); return { st: st.results.map(mark), al: al.results.map(mark) }; }));
-    return { areas, stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { zentra: !!env.ZENTRA_API_KEY, telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
+    return { areas, stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
   }
   // Everything below works inside the database of one protected area.
   const asked = q.get('pa'), code = me.role === 'admin' ? asked : me.pa;
@@ -45,6 +42,17 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
   const area = inPa(env, code), pa = area && (await env.DB.prepare('SELECT name FROM protected_areas WHERE code=?').bind(code).first<{ name: string }>());
   if (!area || !pa) throw new Bad('Unknown protected area.', 404);
   const db = area.DB;
+  if (a === 'bin') return binRoute(req, area, id);
+  if (a === 'backup') return backupRoute(req, area, q);
+  if (a === 'zentra') return zentraRoute(req, area, id, (st) => runArea(area, Math.floor(Date.now() / 1000), st));
+  if (a === 'area') {
+    if (m === 'GET') return Object.fromEntries((await db.prepare("SELECT key, value FROM area_settings WHERE key IN ('base','boundary')").all<{ key: string; value: string }>()).results.map((r) => [r.key, r.value]));
+    const b = await req.json<Record<string, unknown>>(), put = Object.entries(b).filter(([k, v]) => ['base', 'boundary'].includes(k) && typeof v === 'string') as [string, string][];
+    if (!put.length) throw new Bad('Nothing to save.');
+    for (const [k, v] of put) if (v && (v.length > 900_000 || (k === 'base' ? !['satellite', 'street'].includes(v) : !/^\{"type":"FeatureCollection"/.test(v)))) throw new Bad(v.length > 900_000 ? 'The boundary has too many points. Simplify it and try again.' : 'The map setting is not valid.');
+    await db.batch(put.map(([k, v]) => (v ? db.prepare('INSERT INTO area_settings VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value').bind(k, v) : db.prepare('DELETE FROM area_settings WHERE key=?').bind(k))));
+    return { ok: true };
+  }
   if (a === 'alerts' && m === 'GET') return (await db.prepare('SELECT * FROM alerts ORDER BY opened_at DESC LIMIT 200').all()).results;
   if (a === 'stations' && sub === 'daily') {
     const from = q.get('from'), to = q.get('to');
@@ -93,19 +101,20 @@ async function api(req: Request, env: Env, url: URL, me: User): Promise<unknown>
     }
     if (m === 'DELETE') {
       if (a === 'stations') throw new Bad('Stations hold data and cannot be deleted here.');
-      await db.prepare(`DELETE FROM ${a} WHERE id=?`).bind(id).run();
+      await toBin(area, a, id, me.name || me.username);
       return { ok: true };
     }
     const b = await req.json<Record<string, unknown>>();
     if (typeof b.limits === 'string') try { JSON.parse(b.limits); } catch { throw new Bad('Limits must be valid JSON.'); }
     const use = cols.filter((c) => c in b && !(m === 'PUT' && c === 'id'));
+    if (a === 'stations' && m === 'PUT' && !use.every((c) => allow(me, ...(STATION_FIELDS[c] ?? [])))) throw new Bad('Your account cannot change this part of the station.', 403);
     const val = use.map((c) => (b[c] === '' || b[c] === undefined ? null : b[c]));
     if (!use.length) throw new Bad('Nothing to save.');
     if (a !== 'stations' && b.station_id && !(await db.prepare('SELECT 1 FROM stations WHERE id=?').bind(b.station_id).first())) throw new Bad('Unknown station.');
     try {
       if (m === 'POST' && a === 'stations') {
         if (!/^z6-\d{3,8}$/.test(String(b.id))) throw new Bad('The logger serial looks like z6-29571.');
-        await db.batch([db.prepare(`INSERT INTO stations (${use.join(',')}, protected_area) VALUES (${use.map(() => '?').join(',')}, ?)`).bind(...val, pa.name), db.prepare("INSERT INTO instruments (station_id, name, purpose, status) SELECT ?1, json_extract(value,'$[0]'), json_extract(value,'$[1]'), 'Operational' FROM json_each(?2)").bind(b.id, JSON.stringify(INSTRUMENTS))]);
+        await db.batch([db.prepare(`INSERT INTO stations (${use.join(',')}, protected_area) VALUES (${use.map(() => '?').join(',')}, ?)`).bind(...val, pa.name), db.prepare("INSERT INTO instruments (station_id, name, purpose, status) SELECT ?1, json_extract(value,'$[0]'), json_extract(value,'$[1]'), 'Operational' FROM json_each(?2)").bind(b.id, JSON.stringify(MODELS.filter((x) => Array.isArray(b.instruments) && b.instruments.includes(x.name)).map((x) => [x.name, x.purpose])))]);
       } else if (m === 'POST') await db.prepare(`INSERT INTO ${a} (${use.join(',')}) VALUES (${use.map(() => '?').join(',')})`).bind(...val).run();
       else await db.prepare(`UPDATE ${a} SET ${use.map((c) => `${c}=?`).join(',')} WHERE id=?`).bind(...val, id).run();
     } catch (e) { if (/constraint/i.test(String(e))) throw new Bad('A required field is empty, or this ID already exists.'); throw e; }
@@ -133,6 +142,6 @@ export default {
       return Response.json({ error: 'Something went wrong on the server.' }, { status: 500 });
     }
   },
-  async scheduled(_c, env, ctx) { ctx.waitUntil(Promise.all([runAll(env), cleanUp(env)])); },
+  async scheduled(_c, env, ctx) { ctx.waitUntil(Promise.all([runAll(env), cleanUp(env), emptyBins(env)])); },
 } satisfies ExportedHandler<Env>;
 export type { Station };

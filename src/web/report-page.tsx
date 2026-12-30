@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { periodRange, type Daily } from '../shared/analysis.ts';
-import { api, mayEdit, type Row } from './api.ts';
+import { api, mayEdit, openSettings, type Row } from './api.ts';
 import { toDataUrl } from './charts.tsx';
 import { Icon } from './icons.tsx';
 import { build, type Input } from './content.ts';
@@ -72,7 +72,7 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
       <div className="tools"><select aria-label="Report period" value={`${year}-${q}`} onChange={(e) => { const [y, k] = e.target.value.split('-').map(Number); setYear(y); setQ(k); }}>{[...Array(Math.max(1, Math.max(now, last.getUTCFullYear()) - 2024)).keys()].map((i) => Math.max(now, last.getUTCFullYear()) - i).flatMap((y) => [4, 3, 2, 1, 0].map((k) => <option key={`${y}-${k}`} value={`${y}-${k}`}>{k ? periodRange(`${y}-Q${k}`).label : `Annual ${y}`}</option>))}</select>
         <button className="primary" disabled={!ready || busy || !shown.length} onClick={word}><Icon n="down" s={18} />{busy ? 'Creating…' : 'Download Word'}</button></div></div>
     <Err e={err} />{!data && !err && <p className="soft">Loading…</p>}
-    {data?.period === period && !ready && <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/import">import data</a></> : ''}.</p></section>}
+    {data?.period === period && !ready && <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/database/zentra">import data</a></> : ''}.</p></section>}
     {ready && c && <div className="report"><aside>
       {todo > 0 && <><h2>To fill in</h2><div className="todo">{shown.flatMap((p) => p.items.filter((x) => !x.ok)).map((x) => <button key={x.id} onClick={() => { show(x.id); if (editable && x.edit) setEdit(x); }}><span><b>{x.label}</b><br /><span className="soft">{x.status}</span></span><Icon n="arrow" s={18} /></button>)}</div></>}
       <h2>Parts</h2><p className="soft">Untick a part to leave it out. Open it to see or edit what is inside.</p>
@@ -81,5 +81,5 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
       <div className="desk" tabIndex={0} role="region" aria-label="Report preview">{shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></div>}
     {edit && ready && c && <Modal title={edit.edit !== 'text' && edit.edit !== 'map' ? RECORD_TITLES[edit.edit as RecordKind] : edit.label} close={() => setEdit(null)}>
       {edit.edit === 'text' ? <TextEdit value={ready.saved[edit.id] ?? c.texts[edit.id] ?? ''} auto={c.texts[edit.id] ?? ''} permanent={PERMANENT.includes(edit.id)} save={save(edit.id)} /> : edit.edit === 'map' ? <MapEdit has={!!ready.saved.map} save={save('map')} />
-        : <>{edit.edit === 'instruments' && <p className="soft">Without its own location, an instrument uses the station location from <a href="#/settings">Settings</a>.</p>}<p className="soft">{['disasters', 'programs', 'requests'].includes(edit.edit!) && `Only entries dated within ${r.label} appear in this report.`}</p><RecordEditor kind={edit.edit as RecordKind} station={s.id} onChange={() => bump((x) => x + 1)} /></>}</Modal>}</>;
+        : <>{edit.edit === 'instruments' && <p className="soft">Without its own location, an instrument uses the station location from <button type="button" className="tlink" onClick={() => openSettings("stations")}>Settings</button>.</p>}<p className="soft">{['disasters', 'programs', 'requests'].includes(edit.edit!) && `Only entries dated within ${r.label} appear in this report.`}</p><RecordEditor kind={edit.edit as RecordKind} station={s.id} onChange={() => bump((x) => x + 1)} /></>}</Modal>}</>;
 }

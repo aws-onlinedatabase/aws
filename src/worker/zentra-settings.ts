@@ -1,0 +1,36 @@
+import type { Env, PaEnv } from './env.ts';
+import { Bad } from './errors.ts';
+import { hintOf, seal, unseal } from './secrets.ts';
+import { fetchPage, toRows } from './zentra.ts';
+
+const saved = async (env: PaEnv) => (await env.DB.prepare("SELECT value FROM area_settings WHERE key='zentra_key'").first<{ value: string }>())?.value;
+/** The key of this protected area, else the shared Worker secret. */
+export async function zentraKey(env: PaEnv): Promise<string | undefined> {
+  const s = await saved(env);
+  return s ? unseal(env, `${env.pa}:zentra`, s) : env.ZENTRA_API_KEY;
+}
+const base = (env: Env) => env.ZENTRA_BASE_URL || 'https://api.zentracloud.io/v5';
+
+/** /api/zentra : the connection of one protected area. The key itself is never sent back. */
+export async function zentraRoute(req: Request, env: PaEnv, action: string | undefined, sync: (id: string) => Promise<void>): Promise<unknown> {
+  const m = req.method;
+  if (m === 'GET') { const s = await saved(env); return { key: s ? 'own' : env.ZENTRA_API_KEY ? 'shared' : null, hint: s ? hintOf(s) : null }; }
+  if (m === 'DELETE') { await env.DB.prepare("DELETE FROM area_settings WHERE key='zentra_key'").run(); return { ok: true }; }
+  const b = await req.json<{ key?: unknown; station?: unknown }>();
+  if (m === 'PUT') {
+    const k = typeof b.key === 'string' ? b.key.trim() : '';
+    if (!/^[\x21-\x7e]{16,300}$/.test(k)) throw new Bad('This does not look like a ZENTRA Cloud API key. Copy it again, without spaces.');
+    await env.DB.prepare("INSERT INTO area_settings VALUES ('zentra_key',?) ON CONFLICT (key) DO UPDATE SET value=excluded.value").bind(await seal(env, `${env.pa}:zentra`, k)).run();
+    return { ok: true };
+  }
+  const id = String(b.station ?? '');
+  if (!(await env.DB.prepare('SELECT 1 FROM stations WHERE id=?').bind(id).first())) throw new Bad('Unknown station.');
+  const key = await zentraKey(env);
+  if (!key) throw new Bad('Save the ZENTRA API key first.');
+  try {
+    if (action === 'sync') { await sync(id); const s = await env.DB.prepare('SELECT last_sync_error e FROM stations WHERE id=?').bind(id).first<{ e: string | null }>(); if (s?.e) throw new Bad(s.e); return { ok: true }; }
+    if (action !== 'test') return undefined;
+    const now = Math.floor(Date.now() / 1000), page = await fetchPage(base(env), key, id, { start: now - 86400, end: now }), { rows, unknown } = toRows(page);
+    return { sensors: [...new Set([...(page.values ?? []), ...(page.sensor_errors ?? [])].map((v) => v.sensor_name).filter(Boolean))], readings: rows.length, last: rows.at(-1)?.[0] ?? null, unknown };
+  } catch (e) { throw e instanceof Bad ? e : new Bad((e as Error).message); }
+}

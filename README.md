@@ -38,12 +38,12 @@ Cloudflare builds and deploys every push to `main`.
 
 1. After a change in `migrations/` or `migrations-pa/`, run `npm run db:migrate` with a Cloudflare token that can edit D1. The build token Cloudflare makes by itself does not list that permission.
 2. Add a secret named `SETUP_CODE` with a long random value in **Settings > Variables and Secrets**. Open the app, enter the code and create the first administrator. The code stops working after that, and you can delete it.
-3. In the same place add the keys as type **Secret**: `ZENTRA_API_KEY`, and `TELEGRAM_BOT_TOKEN` or `RESEND_API_KEY` (email also needs the variable `ALERT_EMAIL_FROM`). Never write keys in a file.
-4. In the app, choose the protected area, add its station in Settings, import the CSV history, add contacts and send a test, then switch on automatic sync for each station.
+3. In the same place add a secret named `SETTINGS_KEY` with a long random value. It encrypts the keys that administrators type in the app, so keep it: if it changes, those keys must be entered again. For alerts, also add `TELEGRAM_BOT_TOKEN` or `RESEND_API_KEY` (email also needs the variable `ALERT_EMAIL_FROM`). Never write keys in a file.
+4. In the app, choose the protected area, open Settings to add its station, the instruments installed there and its ZENTRA API key, import the CSV history under Database > Zentra, add contacts and send a test, then switch on automatic sync for each station.
 
 ## Accounts
 
-Administrators add accounts in **Settings**. Encoders and viewers need a protected area. A new user gets a temporary password and must choose their own.
+Administrators add accounts in **Settings > Users**, and **Settings > Role Manager** sets what encoders and viewers may do. The table shows the defaults. Encoders and viewers need a protected area. A new user gets a temporary password and must choose their own.
 
 | Account type | May do |
 |---|---|

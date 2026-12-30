@@ -1,4 +1,4 @@
-import { can } from '../src/shared/roles.ts';
+import { can, cleanRoles, PERMS, ROLE_DEFAULTS } from '../src/shared/roles.ts';
 import { describe, expect, it } from 'vitest';
 import { parseCsv, toTs } from '../src/shared/csv.ts';
 import { KEYS, convert } from '../src/shared/params.ts';
@@ -83,14 +83,20 @@ it('maps API values into rows', () => {
 });
 
 describe('account types', () => {
+  const v = { role: 'viewer' as const, perm: ROLE_DEFAULTS.viewer }, u = { role: 'user' as const, perm: ROLE_DEFAULTS.user };
   it('limits encoders and viewers', () => {
-    expect(can('viewer', 'GET', 'overview')).toBe(true);
-    expect(can('viewer', 'POST', 'events')).toBe(false);
-    expect(can('viewer', 'GET', 'contacts')).toBe(false);
-    expect(can('user', 'POST', 'stations', 'readings')).toBe(true);
-    expect(can('user', 'PUT', 'stations')).toBe(false);
-    expect(can('user', 'GET', 'users')).toBe(false);
-    expect(can('user', 'POST', 'anything-new')).toBe(false);
-    expect(can('admin', 'DELETE', 'users')).toBe(true);
+    expect(can(v, 'GET', 'overview')).toBe(true);
+    expect(can(v, 'POST', 'events')).toBe(false);
+    expect(can(v, 'GET', 'contacts')).toBe(false);
+    expect(can(u, 'POST', 'stations', 'readings')).toBe(true);
+    expect(can(u, 'POST', 'stations')).toBe(false);
+    for (const r of ['users', 'roles', 'site', 'storage', 'usage', 'backup', 'bin', 'area-name', 'zentra', 'anything-new']) expect(can(u, 'GET', r), r).toBe(false);
+    expect(can({ role: 'user' }, 'POST', 'events')).toBe(false);
+    expect(can({ role: 'admin' }, 'DELETE', 'users')).toBe(true);
+  });
+  it('never lets Role Manager hand out system settings', () => {
+    const all = cleanRoles({ viewer: Object.fromEntries(PERMS.map((p) => [p, true])), user: { users: true, records: 'yes' } });
+    expect(Object.keys(all.user)).toEqual([...PERMS]); expect(all.user.records).toBe(true);
+    for (const r of ['users', 'roles', 'site', 'backup']) expect(can({ role: 'viewer', perm: all.viewer }, 'PUT', r), r).toBe(false);
   });
 });

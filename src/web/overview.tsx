@@ -1,13 +1,15 @@
-import { useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { ago, api, longDay, manila, mayEdit, today, useApi, addDays, type Row } from './api.ts';
 import { Chart, weatherOption, type Slot } from './charts.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { dayOf, state, STATE, type Problem } from './station.ts';
 import { Err } from './ui.tsx';
+import { modelOf } from '../shared/instruments.ts';
 import { compass, heatBand, heatIndex, rhBand, vwcBand, windBand } from '../shared/classify.ts';
 import type { Gauge } from '../shared/analysis.ts';
 import { PARAMS, type Key } from '../shared/params.ts';
 
+const StationMap = lazy(() => import('./map.tsx'));
 const num = (v: any, k: Key) => (v == null ? '–' : Number(v).toFixed(PARAMS[k][2]));
 /** PAGASA intensity classes for the rain of one hour. */
 const rainName = (mm: number) => (mm > 30 ? 'Torrential rain' : mm >= 15 ? 'Intense rain' : mm >= 7.5 ? 'Heavy rain' : mm >= 2.5 ? 'Moderate rain' : mm > 0 ? 'Light rain' : 'No rain');
@@ -50,21 +52,24 @@ export function Overview({ s, problems, gauge, reload, all, choose }: { s: Row; 
     const hi = [...vals(here, 'tmax'), ...vals(here, 'temp')], lo = [...vals(here, 'tmin'), ...vals(here, 'temp')];
     return { slots, today: sum(here), hour: slots[23].rain, total: slots.reduce((a, x) => a + (x.rain ?? 0), 0), hi: hi.length ? Math.max(...hi) : null, lo: lo.length ? Math.min(...lo) : null, gust: vals(here, 'gust').reduce((a, x) => Math.max(a, x), 0), press: d === null ? '' : d > 1 ? 'Rising' : d < -1 ? 'Falling' : 'Steady' };
   }, [data, gauge, s.ts, s.press, day]);
+  // Instruments differ per area: show a reading when it arrives, or when a listed instrument should give it.
+  const inst = useApi<Row[]>(`instruments?station=${s.id}`).data, has = (...k: string[]) => !inst?.length || !!data?.some((r) => k.some((x) => r[x] != null)) || inst.some((x) => modelOf(x.name)?.gives.some((g) => k.includes(g)));
   const make = useCallback((t: any) => weatherOption(v?.slots ?? [], t, (i) => /^(12|6) /.test(v!.slots[i].label)), [v]);
   const hr = s.ts ? new Date((s.ts + 28800) * 1000).getUTCHours() : 12, night = hr < 6 || hr >= 18, wet = !!v?.hour, on = day === today() ? 'today' : `on ${day ? longDay(day).replace(/, \d+$/, '') : ''}`;
   const hi = s.temp != null && s.rh != null ? heatIndex(s.temp, s.rh) : null, sunBad = problems.some((p) => p.rule === 'solar'), quarter = Math.floor(+day.slice(5, 7) / 3.01) + 1;
   return <><div className="head"><div><h1>{s.protected_area || s.name}</h1><p className="soft">{STATE[st]}{s.ts ? `. Last reading ${manila(s.ts, { dateStyle: 'long', timeStyle: 'short' })}${st === 'manual' ? '' : ` (${ago(s.ts)})`}` : ''}</p></div>
       {s.ts ? <a className="btn primary" href="#/report">Open {['1st', '2nd', '3rd', '4th'][quarter - 1]} quarter report<Icon n="arrow" s={18} /></a> : null}</div>
     <Err e={error} />{s.last_sync_error && <p className="err">Sync: {s.last_sync_error}</p>}
-    {!s.ts ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h2>No readings yet</h2><p className="soft">Add the CSV file downloaded from ZENTRA Cloud to see the weather of this station.</p>{mayEdit('stations', 'readings') && <a className="btn primary" href="#/import">Import data</a>}</section> : <>
+    {!s.ts ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h2>No readings yet</h2><p className="soft">Add the CSV file downloaded from ZENTRA Cloud to see the weather of this station.</p>{mayEdit('stations', 'readings') && <a className="btn primary" href="#/database/zentra">Import data</a>}</section> : <>
       <section className="now"><div><span className="blue"><Icon n={wet ? 'rain' : night ? 'moon' : 'sun'} s={52} w={1.2} /></span><div className="big-t">{num(s.temp, 'temp')}°</div><div className="cond">{v ? (v.hour == null ? 'No rain data' : rainName(v.hour)) : '\u00a0'}</div>
           <div className="soft">{v?.hi != null && v.lo != null ? `High ${v.hi.toFixed(1)}°, low ${v.lo.toFixed(1)}° ${on}` : '\u00a0'}</div>{hi !== null && hi >= 27 && <div className="soft">Heat index {hi.toFixed(1)}°, {heatBand(hi).toLowerCase()}</div>}</div>
         <div><div className="legend"><h2>Last 24 hours</h2><span className="soft"><span><i className="k-line" />Temperature</span><span><i className="k-bar" />Rain{v ? `, ${v.total.toFixed(1)} mm` : ''}</span></span></div>{v ? <Chart make={make} height={280} label="Hourly temperature and rain of the last 24 hours" /> : <div style={{ height: 280 }} />}</div></section>
       <section className="cells" aria-label="Latest readings">
-        <Cell i="drop" n="Humidity" v={num(s.rh, 'rh')} u="%" s={s.rh != null ? rhBand(s.rh) : ''} /><Cell i="wind" n="Wind" v={num(s.wspd, 'wspd')} u="km/h" s={s.wspd != null ? `${windBand(s.wspd)}${s.wdir != null ? `, ${compass(s.wdir)}` : ''}` : 'No data'} />
-        <Cell i="gust" n="Gust" v={num(s.gust, 'gust')} u="km/h" s={v ? `Highest ${v.gust.toFixed(1)} ${on}` : ''} /><Cell i="gauge" n="Pressure" v={num(s.press, 'press')} u="hPa" s={v?.press} />
-        <Cell i="rain" n={`Rain ${on}`} v={v?.today == null ? '–' : v.today.toFixed(1)} u="mm" s={gauge === 'rain_atmos' ? 'ATMOS 41 G2' : 'ECRN-100'} /><Cell i="sun" n="Solar radiation" v={num(s.solar, 'solar')} u="W/m²" s={sunBad ? 'Sensor needs checking' : ''} />
-        <Cell i="soil" n="Soil moisture" v={num(s.vwc, 'vwc')} u="%" s={s.vwc != null ? vwcBand(s.vwc) : ''} /><Cell i="signal" n="Signal" v={num(s.signal, 'signal')} u="%" s={`Battery ${num(s.batt, 'batt')}%`} /></section></>}
+        {has('rh') && <Cell i="drop" n="Humidity" v={num(s.rh, 'rh')} u="%" s={s.rh != null ? rhBand(s.rh) : ''} />}{has('wspd') && <Cell i="wind" n="Wind" v={num(s.wspd, 'wspd')} u="km/h" s={s.wspd != null ? `${windBand(s.wspd)}${s.wdir != null ? `, ${compass(s.wdir)}` : ''}` : 'No data'} />}
+        {has('gust') && <Cell i="gust" n="Gust" v={num(s.gust, 'gust')} u="km/h" s={v?.gust ? `Highest ${v.gust.toFixed(1)} ${on}` : ''} />}{has('press') && <Cell i="gauge" n="Pressure" v={num(s.press, 'press')} u="hPa" s={v?.press} />}
+        {has('rain_atmos', 'rain_ecrn') && <Cell i="rain" n={`Rain ${on}`} v={v?.today == null ? '–' : v.today.toFixed(1)} u="mm" s={gauge === 'rain_atmos' ? 'ATMOS 41 G2' : 'ECRN-100'} />}{has('solar') && <Cell i="sun" n="Solar radiation" v={num(s.solar, 'solar')} u="W/m²" s={sunBad ? 'Sensor needs checking' : ''} />}
+        {has('vwc') && <Cell i="soil" n="Soil moisture" v={num(s.vwc, 'vwc')} u="%" s={s.vwc != null ? vwcBand(s.vwc) : ''} />}<Cell i="signal" n="Signal" v={num(s.signal, 'signal')} u="%" s={`Battery ${num(s.batt, 'batt')}%`} /></section></>}
     <div className="two">{!!s.ts && <section><h2>Needs attention</h2><Problems s={s} problems={problems} reload={reload} /></section>}<section><h2>Instruments</h2><Instruments s={s} problems={problems} /></section></div>
+    {s.lat != null && s.lon != null && <section className="others"><h2>Location</h2><Suspense fallback={<div className="map" />}><StationMap lat={s.lat} lon={s.lon} /></Suspense>{s.location && <p className="soft">{s.location}</p>}</section>}
     {others.length > 0 && <section className="others"><h2>Other stations</h2>{others.map((x) => <button className="inst go" key={x.pa + x.id} onClick={() => choose(x.pa, x.id)}><Icon n="rain" /><span>{x.name}<br /><small className="soft">{x.protected_area}</small></span><span>{STATE[state(x)]}</span><Icon n="arrow" s={18} /></button>)}</section>}</>;
 }

@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { can, type Role } from '../shared/roles.ts';
-export interface Me { id: number; username: string; name: string | null; role: Role; must_change: boolean; pa: string | null }
+import { can, type Perms, type Role } from '../shared/roles.ts';
+export interface Me { id: number; username: string; name: string | null; role: Role; must_change: boolean; pa: string | null; perm?: Perms }
+export interface Site { name: string; subtitle: string; logo: string; about: string; dpo: string }
 /** The signed-in account. Set before any page is drawn; the server checks every request again. */
-export const session: { me: Me | null; pa: string } = { me: null, pa: '' };
-export const mayEdit = (table: string, sub?: string) => !!session.me && can(session.me.role, 'POST', table, sub);
+export const session: { me: Me | null; pa: string; site: Site } = { me: null, pa: '', site: { name: 'Weather Station', subtitle: '', logo: '', about: '', dpo: '' } };
+export const may = (method: string, table: string, sub?: string) => !!session.me && can(session.me, method, table, sub);
+export const mayEdit = (table: string, sub?: string) => may('POST', table, sub);
+/** Opens the Settings window on one section, from anywhere. */
+export const openSettings = (section = '') => dispatchEvent(new CustomEvent('open-settings', { detail: section }));
 export type Row = Record<string, any>;
 export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   // The server gives non-administrators their own protected area whatever is sent here.
-  if (session.pa && !/^(auth\/|users|overview)/.test(path)) path += `${path.includes('?') ? '&' : '?'}pa=${session.pa}`;
+  if (session.pa && !/^(auth\/|users|overview|site|roles|storage|usage|area-name)/.test(path)) path += `${path.includes('?') ? '&' : '?'}pa=${session.pa}`;
   const r = await fetch('/api/' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: `The server answered HTTP ${r.status}.` })) as any;
   if (r.status === 401 && !path.startsWith('auth/')) dispatchEvent(new Event('signed-out'));

@@ -1,8 +1,9 @@
 import type { Env } from './env.ts';
 import { Bad } from './errors.ts';
-import { MIN_PASSWORD, type Role } from '../shared/roles.ts';
+import { site } from './admin.ts';
+import { cleanRoles, MIN_PASSWORD, type Perms, type Role } from '../shared/roles.ts';
 
-export interface User { id: number; username: string; name: string | null; role: Role; must_change: number; pa: string | null; sid: string }
+export interface User { id: number; username: string; name: string | null; role: Role; must_change: number; pa: string | null; sid: string; perm?: Perms }
 const COOKIE = 'aws_session', DAYS = 30, WINDOW = 900, enc = new TextEncoder();
 const now = () => Math.floor(Date.now() / 1000);
 const b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -16,14 +17,19 @@ async function hash(password: string, salt: string) {
 }
 const cookie = (token: string, age: number) => `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
 const tokenOf = (req: Request) => /(?:^|;\s*)aws_session=([\w-]+)/.exec(req.headers.get('Cookie') ?? '')?.[1];
-const shown = (u: { id: number; username: string; name: string | null; role: Role; must_change: number; pa?: string | null }) => ({ id: u.id, username: u.username, name: u.name, role: u.role, must_change: !!u.must_change, pa: u.role === 'admin' ? null : u.pa ?? null });
+const shown = (u: { id: number; username: string; name: string | null; role: Role; must_change: number; pa?: string | null; perm?: Perms }) => ({ id: u.id, username: u.username, name: u.name, role: u.role, must_change: !!u.must_change, pa: u.role === 'admin' ? null : u.pa ?? null, perm: u.role === 'admin' ? undefined : u.perm });
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
+const withPerms = (u: User, roles?: string | null): User => (u.role === 'admin' ? u : { ...u, perm: cleanRoles(JSON.parse(roles ?? 'null'))[u.role] });
 export async function currentUser(req: Request, env: Env): Promise<User | null> {
   const t = tokenOf(req);
-  return t ? env.DB.prepare('SELECT u.id, u.username, u.name, u.role, u.must_change, u.pa, s.id sid FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.disabled=0').bind(await sha(t), now()).first<User>() : null;
+  const u = t ? await env.DB.prepare("SELECT u.id, u.username, u.name, u.role, u.must_change, u.pa, s.id sid, (SELECT value FROM site_settings WHERE key='roles') roles FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.disabled=0").bind(await sha(t), now()).first<User & { roles?: string | null }>() : null;
+  if (!u) return null;
+  const { roles, ...me } = u;
+  return withPerms(me, roles);
 }
-async function signIn(env: Env, u: Parameters<typeof shown>[0]) {
+async function signIn(env: Env, who: User) {
+  const u = withPerms(who, (await env.DB.prepare("SELECT value FROM site_settings WHERE key='roles'").first<{ value: string }>())?.value);
   const t = rand(32);
   await env.DB.batch([env.DB.prepare('INSERT INTO sessions VALUES (?,?,?)').bind(await sha(t), u.id, now() + DAYS * 86400), env.DB.prepare('UPDATE users SET last_login=? WHERE id=?').bind(now(), u.id)]);
   return Response.json({ user: shown(u) }, { headers: { 'Set-Cookie': cookie(t, DAYS * 86400), 'Cache-Control': 'no-store' } });
@@ -44,7 +50,7 @@ async function limited<T>(req: Request, env: Env, name: string, check: () => Pro
 /** /api/auth/... : the only routes that work before signing in. */
 export async function authRoute(req: Request, env: Env, action: string): Promise<Response> {
   const user = await currentUser(req, env);
-  if (action === 'state' && req.method === 'GET') return Response.json({ setup_needed: !user && !(await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first()), user: user && shown(user) }, { headers: { 'Cache-Control': 'no-store' } });
+  if (action === 'state' && req.method === 'GET') return Response.json({ setup_needed: !user && !(await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first()), user: user && shown(user), site: await site(env) }, { headers: { 'Cache-Control': 'no-store' } });
   if (req.method !== 'POST') throw new Bad('Not found', 404);
   const b = await req.json<Record<string, unknown>>();
   if (action === 'setup') {

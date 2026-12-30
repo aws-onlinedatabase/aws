@@ -1,10 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Icon } from './icons.tsx';
-import { api, type Me } from './api.ts';
+import { api, session, type Me } from './api.ts';
 import { Modal } from './ui.tsx';
 import { MIN_PASSWORD } from '../shared/roles.ts';
 
-export const APP = 'Automated Weather Station Monitoring', DEV = 'Developed by John Paul V. Ibo';
+export const DEV = 'Developed by John Paul V. Ibo';
 /** The quiet side of the sign-in page: what the station measures, as icons. */
 const Panel = () => <div className="panel" aria-hidden="true"><div>{(['sun', 'wind', 'temp', 'drop', 'rain', 'gauge', 'soil', 'moon', 'signal'] as const).map((n) => <Icon key={n} n={n} s={72} w={1} />)}</div></div>;
 function Input({ label, name, type = 'text', auto, value }: { label: string; name: string; type?: string; auto: string; value?: string }) {
@@ -32,7 +32,7 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
     (v) => (!v.username.trim() ? 'Enter a username.' : !v.password ? 'Enter a password.' : setup ? twice(v) : ''));
   return <main className="login"><div className="side"><form className="lform" onSubmit={f.submit} noValidate>
       {setup ? <><span className="blue"><Icon n="rain" s={40} w={1.5} /></span><h1>Set up the app</h1><p className="sub">Create the first administrator account. This screen appears only once, before anyone has signed in.</p>{!code.current && <Input label="Setup code" name="code" auto="off" />}<Input label="Full name" name="name" auto="name" /></>
-        : <><span className="blue"><Icon n="rain" s={40} w={1.5} /></span><h1>{saved ? 'Welcome back' : 'Sign in'}</h1><p className="sub">{APP}</p></>}
+        : <><span className="blue">{session.site.logo ? <img src={session.site.logo} alt="" height={56} /> : <Icon n="rain" s={40} w={1.5} />}</span><h1>{saved ? 'Welcome back' : 'Sign in'}</h1><p className="sub">{session.site.subtitle || session.site.name}</p></>}
       <Input label={setup ? 'Choose a username' : 'Username'} name="username" auto="username" value={setup ? '' : saved} />
       <Input label={setup ? `Password (at least ${MIN_PASSWORD} characters)` : 'Password'} name="password" type="password" auto={setup ? 'new-password' : 'current-password'} />
       {setup && <Input label="Repeat password" name="repeat" type="password" auto="new-password" />}
@@ -46,15 +46,15 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
       <h3>What the app keeps about people</h3><ul><li><b>Accounts:</b> username, full name, account type, protected area and last sign-in. Passwords are stored scrambled, never as plain text.</li><li><b>Wrong sign-ins:</b> counted for 15 minutes to block guessing. The network address is stored scrambled.</li><li><b>Alert contacts:</b> name and email address or Telegram ID.</li><li><b>Records:</b> names typed in the data request log and in event organizers.</li></ul>
       <h3>Why</h3><p>To monitor the weather stations, warn the protected area of problems and prepare the report for DENR.</p>
       <h3>Who can see it</h3><p>Signed-in users see the records of their own protected area. Only administrators see accounts and alert contacts. The data is stored with Cloudflare.</p>
-      <h3>Your rights</h3><p>You may ask your administrator to see, correct or remove your personal data.</p></Modal>}
+      <h3>Your rights</h3><p>You may ask your administrator to see, correct or remove your personal data.{session.site.dpo && <> Data Protection Officer: {session.site.dpo}</>}</p></Modal>}
   </main>;
 }
 
-export function PasswordForm({ forced, done }: { forced?: boolean; done: (u: Me) => void }) {
+function PasswordForm({ done }: { done: (u: Me) => void }) {
   const f = usePost((v) => api('auth/password', 'POST', { current: v.current, password: v.password }), done, (v) => (!v.current ? 'Enter your current password.' : twice(v)));
-  return <form className="lform" onSubmit={f.submit} noValidate>{forced && <><span className="blue"><Icon n="rain" s={40} w={1.5} /></span><h1>Set your password</h1><p className="sub">Your administrator gave you a temporary password. Choose your own to continue.</p></>}
-    <Input label={forced ? 'Temporary password' : 'Current password'} name="current" type="password" auto="current-password" />
+  return <form className="lform" onSubmit={f.submit} noValidate><span className="blue"><Icon n="rain" s={40} w={1.5} /></span><h1>Set your password</h1><p className="sub">Your administrator gave you a temporary password. Choose your own to continue.</p>
+    <Input label="Temporary password" name="current" type="password" auto="current-password" />
     <Input label={`New password (at least ${MIN_PASSWORD} characters)`} name="password" type="password" auto="new-password" /><Input label="Repeat new password" name="repeat" type="password" auto="new-password" />
     {f.err && <p className="err" role="alert">{f.err}</p>}<button className="primary big" disabled={f.busy}>{f.busy ? 'Saving…' : 'Save password'}</button></form>;
 }
-export const ForcedPassword = ({ done, out }: { done: (u: Me) => void; out: () => void }) => <main className="login"><div className="side"><div><PasswordForm forced done={done} /><button className="tlink" onClick={out}>Sign out</button></div></div><Panel /></main>;
+export const ForcedPassword = ({ done, out }: { done: (u: Me) => void; out: () => void }) => <main className="login"><div className="side"><div><PasswordForm done={done} /><button className="tlink" onClick={out}>Sign out</button></div></div><Panel /></main>;

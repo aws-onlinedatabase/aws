@@ -3,6 +3,7 @@ import { TZ_SECONDS } from '../shared/params.ts';
 import { inPa, paCodes, type Env, type PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
 import { daily, saveRows } from './db.ts';
+import { zentraKey } from './zentra-settings.ts';
 import { fetchPage, nextCursor, toRows, type Page } from './zentra.ts';
 
 export interface Station { id: string; name: string; limits: string; auto_sync: number; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null }
@@ -22,7 +23,7 @@ export async function send(env: Env, c: Pick<Contact, 'channel' | 'address'>, su
 
 /** Returns the sensor faults that ZENTRA itself reports. */
 export async function syncStation(env: PaEnv, s: Station, now: number): Promise<Finding[]> {
-  if (!env.ZENTRA_API_KEY) throw new Error('ZENTRA_API_KEY is not set');
+  if (!env.ZENTRA_API_KEY) throw new Error('No ZENTRA API key is saved for this protected area');
   const get = (f: Parameters<typeof fetchPage>[3]) => fetchPage(env.ZENTRA_BASE_URL || 'https://api.zentracloud.io/v5', env.ZENTRA_API_KEY!, s.id, f);
   let page: Page;
   if (s.next_reading_id) page = await get({ cursor: s.next_reading_id });
@@ -96,8 +97,11 @@ export async function runAll(env: Env, now = Math.floor(Date.now() / 1000)) {
   // One protected area with a problem must not stop the checks of the others.
   for (const code of paCodes(env)) await runArea(inPa(env, code)!, now).catch((e) => console.error('area', code, String(e)));
 }
-async function runArea(env: PaEnv, now: number) {
-  const stations = (await env.DB.prepare('SELECT * FROM stations WHERE auto_sync=1').all<Station>()).results;
+/** Read new data and check it: every station with automatic sync, or the one asked for in Settings. */
+export async function runArea(area: PaEnv, now: number, only?: string) {
+  const stations = (await (only ? area.DB.prepare('SELECT * FROM stations WHERE id=?').bind(only) : area.DB.prepare('SELECT * FROM stations WHERE auto_sync=1')).all<Station>()).results;
+  if (!stations.length) return;
+  const env = { ...area, ZENTRA_API_KEY: await zentraKey(area).catch((e) => { console.error('key', area.pa, String(e)); return undefined; }) };
   for (const s of stations) {
     let err: string | null = null, faults: Finding[] | null = null;
     try { faults = await syncStation(env, s, now); } catch (e) { err = e instanceof Error ? e.message : String(e); console.error('sync', s.id, err); }
