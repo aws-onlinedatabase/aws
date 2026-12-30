@@ -9,7 +9,30 @@ export const mayEdit = (table: string, sub?: string) => may('POST', table, sub);
 /** Opens the Settings window on one section, from anywhere. */
 export const openSettings = (section = '') => dispatchEvent(new CustomEvent('open-settings', { detail: section }));
 export type Row = Record<string, any>;
+/**
+ * Station data already loaded, kept until something is saved or the overview shows newer readings.
+ * Going back to a page then costs no database reads. The large pages of a CSV download are not kept.
+ */
+const kept = new Map<string, { at: number; got: Promise<any> }>(), KEEP = 30 * 60e3;
+let newest = '';
+export const keeps = (path: string) => /^stations\/[^/]+\/(daily|week|readings|table)\?/.test(path) && !/[?&]size=2000(&|$)/.test(path);
 export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  if (method !== 'GET') { kept.clear(); return ask<T>(path, method, body).finally(() => kept.clear()); }
+  if (path === 'overview') {
+    const ov = await ask<any>(path, method), mark = JSON.stringify(ov.stations?.map((s: Row) => [s.id, s.ts, s.last_sync_at]));
+    if (mark !== newest) { newest = mark; kept.clear(); }
+    return ov;
+  }
+  if (!keeps(path)) return ask<T>(path, method);
+  const key = `${session.pa} ${path}`, old = kept.get(key);
+  if (old && Date.now() - old.at < KEEP) return old.got;
+  const got = ask<T>(path, method), entry = { at: Date.now(), got };
+  kept.delete(key); kept.set(key, entry);
+  got.catch(() => { if (kept.get(key) === entry) kept.delete(key); });
+  if (kept.size > 60) kept.delete(kept.keys().next().value!);
+  return got;
+}
+async function ask<T>(path: string, method: string, body?: unknown): Promise<T> {
   // The server gives non-administrators their own protected area whatever is sent here.
   if (session.pa && !/[?&]pa=/.test(path) && !/^(auth\/|users|overview|site|roles|storage|usage|activity|area-name|zentra-add)/.test(path)) path += `${path.includes('?') ? '&' : '?'}pa=${session.pa}`;
   const r = await fetch('/api/' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
