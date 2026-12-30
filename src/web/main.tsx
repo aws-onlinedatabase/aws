@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter';
 import './style.css';
 import { installed } from './look.ts';
+import { opens } from '../shared/landing.ts';
 import { Database, dbPages } from './database.tsx';
 import { initials, Settings, type Area } from './settings.tsx';
 import { ForcedPassword, Login } from './login.tsx';
@@ -77,7 +78,7 @@ function App({ me, out }: { me: Me; out: () => void }) {
     <div className="col"><header className="top"><a className="mlogo" href="#/" aria-label="Overview"><Logo s={24} /></a><button className="iconb burger" aria-label="Menu" aria-controls="menu" onClick={toggle}><Icon n="menu" s={18} /></button>
         <div className="where">{ov && pa && (ov.areas.length > 1 ? <select className="pa" aria-label="Protected area" value={pa.code} onChange={(e) => choose(e.target.value)}>{ov.areas.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select> : <b>{pa.name}</b>)}{here && s && here.stations.length > 1 && <select aria-label="Station" value={s.id} onChange={(e) => choose(pa!.code, e.target.value)}>{here.stations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</div>
         <a className="iconb" href="#/alerts" aria-label={`Alerts: ${notices} open`}><Icon n="bell" s={18} />{notices > 0 && <b className="count">{notices}</b>}</a>
-        <details className="me" key={hash + set}><summary aria-label={`Account: ${me.name || me.username}`}>{initials(me.name || me.username)}</summary><div><p><b>{me.name || me.username}</b><br /><span className="soft">{me.username}, {ROLE_NAME[me.role]}</span></p><button onClick={() => openSettings('account')}>Account</button><button onClick={out}>Sign out</button></div></details></header>
+        <details className="me" key={hash + set}><summary aria-label={`Account: ${me.name || me.username}`}>{initials(me.name || me.username)}</summary><div><p><b>{me.name || me.username}</b><br /><span className="soft">{me.username}, {ROLE_NAME[me.role]}</span></p><button onClick={() => openSettings('account')}>Account</button><button onClick={() => { location.hash = '#/welcome'; }}>Landing page</button><button onClick={out}>Sign out</button></div></details></header>
       <main className={page === 'database' ? 'dbm' : undefined}><Err e={error} />{ov && !pa && <p className="note">Your account has no protected area yet. Ask an administrator to choose one.</p>}
         {ov && here && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <><AskPush /><Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={ov.stations} choose={choose} /></> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'report' ? <ReportPage key={k} s={s} stations={here.stations} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div>
     {news.length > 0 && <div className="toast" role="alert"><Icon n="bell" /><div><b>{news[0].title}</b><p className="soft">{ov?.stations.find((x) => x.pa === news[0].pa && x.id === news[0].station_id)?.name}{news.length > 1 ? `, and ${news.length - 1} more` : ''}</p><p>{news[0].detail}</p><div className="acts"><a className="btn" href="#/alerts" onClick={() => { choose(news[0].pa, news[0].station_id); setNews(NONE); }}>Open alerts</a><button onClick={() => setNews(NONE)}>Close</button></div></div></div>}
@@ -87,20 +88,24 @@ function App({ me, out }: { me: Me; out: () => void }) {
     {set !== null && ov && <Settings start={set} close={() => { setSet(null); reload(); }} c={{ areas: ov.areas, area: pa, stations: here?.stations ?? NONE, all: ov.stations, spare: ov.spare, configured: ov.configured, reload, choose, setSite: (x) => { applySite(x); redraw((n) => n + 1); } }} />}</div>;
 }
 const applySite = (x: Site) => { session.site = x; document.title = x.subtitle ? `${x.name} · ${x.subtitle}` : x.name; };
-/** The landing page has the bare address. The installed app, a link to a page inside, and signing out go to the sign-in page. */
-const atDoor = () => installed() || !['', '#', '#/'].includes(location.hash);
+/** The landing page opens by itself on the first visit of a device; #/welcome always opens it. The page does not change to the sign-in form while it is being read. */
+const first = !localStorage.getItem('landing-seen');
+const place = () => opens(location.hash, first, session.site.land.show, installed());
 function Root() {
-  const [door, setDoor] = useState(atDoor);
-  useEffect(() => { const f = () => { setDoor(atDoor()); if (!session.me) scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const [at, setAt] = useState(place);
+  useEffect(() => { const f = () => { setAt(place()); if (!session.me || location.hash === '#/welcome') scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   const [st, setSt] = useState<{ setup_needed: boolean; user: Me | null; areas?: string[]; videos?: Videos } | null>(null), [err, setErr] = useState<string | null>(null);
-  const enter = (user: Me | null) => { if (!user || location.hash === '#/login') { history.replaceState(null, '', user ? '#/' : '#/login'); setDoor(!user); } session.me = user; setErr(null); setSt((s) => ({ ...s, setup_needed: false, user })); };
+  const enter = (user: Me | null) => { if (!user || location.hash === '#/login') { history.replaceState(null, '', user ? '#/' : '#/login'); setAt(place()); } session.me = user; setErr(null); setSt((s) => ({ ...s, setup_needed: false, user })); };
   useEffect(() => {
-    api('auth/state').then((s) => { applySite(s.site); session.videos = s.videos; session.me = s.user; setSt(s); }, (e) => setErr(e.message));
+    api('auth/state').then((s) => { applySite(s.site); session.videos = s.videos; session.me = s.user; setAt(place()); setSt(s); }, (e) => setErr(e.message));
     const f = () => enter(null); addEventListener('signed-out', f); return () => removeEventListener('signed-out', f);
   }, []);
   const out = () => releaseDevice().catch(() => {}).then(() => api('auth/logout', 'POST', {}).then(() => enter(null), (e) => alert(`Not signed out: ${e.message}`)));
   if (!st) return <main><Err e={err} />{!err && <p>Loading…</p>}</main>;
-  if (!st.user && !st.setup_needed && !door) return <Suspense><Landing areas={st.areas ?? []} videos={session.videos} /></Suspense>;
+  if (!st.setup_needed && !st.user?.must_change && (st.user ? location.hash === '#/welcome' : at === 'landing')) {
+    localStorage.setItem('landing-seen', '1');
+    return <Suspense><Landing areas={st.areas ?? []} videos={session.videos} back={st.user ? { label: 'Open the app', go: () => { location.hash = '#/'; } } : undefined} /></Suspense>;
+  }
   if (!st.user) return <Login setup={st.setup_needed} done={enter} />;
   return st.user.must_change ? <ForcedPassword done={enter} out={out} /> : <App key={st.user.id} me={st.user} out={out} />;
 }

@@ -4,13 +4,15 @@ import { addInstruments, summarise } from './db.ts';
 import { checkKey, saveKey } from './zentra-settings.ts';
 import type { Note } from './audit.ts';
 import { cleanRoles } from '../shared/roles.ts';
+import { appLink, LAND, LAND_LIMIT, NO_APPS, type Apps, type Land, type Slot } from '../shared/landing.ts';
 
-export interface Site { name: string; subtitle: string; logo: string; about: string; dpo: string }
-export const SITE: Site = { name: 'Weather Station', subtitle: 'Automated Weather Station Monitoring', logo: '', about: 'This system monitors the **Automated Weather Stations** of the protected areas. It keeps the readings of each station, warns the team when an instrument has a problem, and prepares the quarterly and annual report in the DENR format.\n\nThe data comes from ZENTRA Cloud or from files downloaded from the data logger.', dpo: '' };
-const LIMIT: Record<keyof Site, number> = { name: 60, subtitle: 120, logo: 280_000, about: 6000, dpo: 300 };
+export interface Site { name: string; subtitle: string; logo: string; about: string; dpo: string; land: Land; apps: Apps }
+export const SITE: Site = { name: 'Weather Station', subtitle: 'Automated Weather Station Monitoring', logo: '', about: 'This system monitors the **Automated Weather Stations** of the protected areas. It keeps the readings of each station, warns the team when an instrument has a problem, and prepares the quarterly and annual report in the DENR format.\n\nThe data comes from ZENTRA Cloud or from files downloaded from the data logger.', dpo: '', land: LAND, apps: NO_APPS };
+type Words = Exclude<keyof Site, 'land' | 'apps'>;
+const LIMIT: Record<Words, number> = { name: 60, subtitle: 120, logo: 280_000, about: 6000, dpo: 300 };
 const getSetting = async (env: Env, k: string) => (await env.DB.prepare('SELECT value FROM site_settings WHERE key=?').bind(k).first<{ value: string }>())?.value;
 const putSetting = (env: Env, k: string, v: string) => env.DB.prepare('INSERT INTO site_settings VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value').bind(k, v).run();
-export async function site(env: Env): Promise<Site> { const v = await getSetting(env, 'site'); return { ...SITE, ...(v ? JSON.parse(v) : {}) }; }
+export async function site(env: Env): Promise<Site> { const v = await getSetting(env, 'site'); const s = v ? JSON.parse(v) : {}; return { ...SITE, ...s, land: { ...LAND, ...s.land }, apps: { ...NO_APPS, ...s.apps } }; }
 
 const areaName = (v: unknown) => { const s = String(v ?? '').trim().replace(/\s+/g, ' '); if (s.length < 3 || s.length > 120) throw new Bad('Enter the full name of the protected area.'); return s; };
 const wipe = (db: D1Database) => db.batch([...Object.keys(TABLES).reverse(), 'days', 'recycle', 'area_settings'].map((t) => db.prepare(`DELETE FROM ${t}`)));
@@ -42,14 +44,24 @@ export async function adminRoute(req: Request, env: Env, a: string, id: string |
   const m = req.method;
   if (a === 'site' && m === 'PUT') {
     const b = await req.json<Record<string, unknown>>(), v = await site(env);
-    for (const k of Object.keys(LIMIT) as (keyof Site)[]) if (k in b) {
+    for (const k of Object.keys(LIMIT) as Words[]) if (k in b) {
       if (typeof b[k] !== 'string' || (b[k] as string).length > LIMIT[k]) throw new Bad(k === 'logo' ? 'The logo must be under 200 KB.' : 'A text is too long.');
       v[k] = (b[k] as string).trim();
+    }
+    if (b.land && typeof b.land === 'object') {
+      const l = b.land as Record<string, unknown>;
+      for (const k of ['show', 'areas'] as const) if (typeof l[k] === 'boolean') v.land[k] = l[k];
+      for (const k of ['h1', 'h2', 'intro'] as const) if (k in l) { if (typeof l[k] !== 'string' || l[k].length > LAND_LIMIT[k]) throw new Bad('A text is too long.'); v.land[k] = l[k].trim(); }
+    }
+    if (b.apps && typeof b.apps === 'object') for (const k of Object.keys(NO_APPS) as Slot[]) if (k in b.apps) {
+      const u = appLink((b.apps as Record<string, unknown>)[k]);
+      if (u === null) throw new Bad('Paste a full link that starts with https://');
+      v.apps[k] = u;
     }
     if (!v.name) throw new Bad('Enter a name.');
     if (v.logo && !/^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(v.logo)) throw new Bad('Use an SVG, PNG, JPG or WebP image.');
     await putSetting(env, 'site', JSON.stringify(v));
-    note.action = 'settings'; note.detail = 'about' in b && !('name' in b) ? 'About' : 'Title and logo';
+    note.action = 'settings'; note.detail = b.land ? 'Landing page' : b.apps ? 'Downloads' : 'about' in b && !('name' in b) ? 'About' : 'Title and logo';
     return v;
   }
   if (a === 'roles') {

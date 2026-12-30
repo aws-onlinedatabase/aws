@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons.tsx';
 import { api, session, type Me } from './api.ts';
-import { accent, installed, isDark, setLook } from './look.ts';
+import { accent, isDark, setLook } from './look.ts';
 import { Modal } from './ui.tsx';
 import { readSun, type Sun } from './sun.ts';
 import { fly } from './sunpath.ts';
 import { MIN_PASSWORD } from '../shared/roles.ts';
+import { LAND_TEXT, type Slot } from '../shared/landing.ts';
 
 export const DEV = 'Developed by John Paul V. Ibo';
 const greeting = (h: number) => (h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
@@ -18,17 +19,17 @@ const rnd = (i: number) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
 const HILLS = [far(38, 0.8), far(30, 3.1)], NEAR = line(near, 5200, 240, 10);
 const GRASS = [0, 1, 2, 3].map((g) => { let d = ''; for (let i = g; i < 372; i += 4) { const x = i * 14 + rnd(i) * 9, y = near(x), h = 8 + rnd(i + 50) * 14, b = (rnd(i + 90) - 0.3) * 7; d += `M${x.toFixed(1)} ${(y + 3).toFixed(1)}q0 ${(-h * 0.6).toFixed(1)} ${b.toFixed(1)} ${(-h).toFixed(1)}`; } return d; });
 const STARS = Array.from({ length: 80 }, (_, i) => ({ left: `${rnd(i + 400) * 100}%`, top: `${rnd(i + 800) * 66}%`, animationDelay: `-${(rnd(i) * 7).toFixed(1)}s` }));
-/** Ready for the apps that come later: each line gets its download link when its file exists. */
-const APPS: [icon: IconName, name: string, href: string][] = [['phone', 'Android phone', ''], ['screen', 'Windows computer', '']];
+/** Each line gets its link in Settings, About, Downloads. */
+export const APPS: [icon: IconName, name: string, slot: Slot][] = [['phone', 'Android phone', 'android'], ['screen', 'Windows computer', 'win'], ['screen', 'Mac computer', 'mac']];
 export function GetApp() {
   const box = useRef<HTMLDetailsElement>(null);
   useEffect(() => { const shut = (e: Event) => { const d = box.current; if (d?.open && (e instanceof KeyboardEvent ? e.key === 'Escape' : !d.contains(e.target as Node))) d.open = false; }; addEventListener('click', shut); addEventListener('keydown', shut); return () => { removeEventListener('click', shut); removeEventListener('keydown', shut); }; }, []);
   return <details className="getapp" ref={box}><summary><Icon n="download" s={20} /><span><b>AWS Database</b><small>Get the app</small></span><Icon n="chev" s={16} /></summary>
-    <ul>{APPS.map(([i, name, href]) => <li key={name}><Icon n={i} s={18} />{href ? <a href={href}>{name}</a> : <span>{name}</span>}{!href && <small>Coming soon</small>}</li>)}</ul></details>;
+    <ul>{APPS.map(([i, name, slot]) => { const href = session.site.apps[slot]; return <li key={name}><Icon n={i} s={18} />{href ? <a href={href} rel="noreferrer">{name}</a> : <span>{name}</span>}{!href && <small>Coming soon</small>}</li>; })}</ul></details>;
 }
 export const ModeButton = ({ dark }: { dark: boolean }) => <button type="button" className="mode" aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>;
 /** The station on its hill, listening: by day in light mode, by night in dark mode. The landing page opens with it too, with `land` under the title. */
-export function Stage({ children, after, land }: { children: ReactNode; after?: ReactNode; land?: ReactNode }) {
+export function Stage({ children, after, land, h1, h2 }: { children: ReactNode; after?: ReactNode; land?: ReactNode; h1?: string; h2?: string }) {
   const [, redraw] = useState(0), dark = isDark();
   useEffect(() => { const f = () => redraw((n) => n + 1); addEventListener('look', f); return () => removeEventListener('look', f); }, []);
   // The drop that lands on the station jumps on into the logo and becomes its sun.
@@ -43,7 +44,7 @@ export function Stage({ children, after, land }: { children: ReactNode; after?: 
         <g className="mast"><path d="M0 74V372M0 150H92V122M0 322L-66 386M0 322L66 386" /><rect x="-25" y="26" width="50" height="52" rx="9" /><path className="solid" d="M-21 22H21L12 8H-12Z" /><rect x="74" y="88" width="36" height="36" rx="5" /><rect x="-32" y="200" width="64" height="84" rx="9" /><rect className="lcd" x="-20" y="212" width="40" height="24" rx="4" /><circle className="led" cy="262" r="5" /></g></svg>
       <div className="halo" /><div className="hit" /><div className="fly"><div className="fly-y"><div className="orb" /></div></div>
       <div className="near">{GRASS.map((d, i) => <svg key={i} className="grass" viewBox="0 0 5200 240"><path d={d} /></svg>)}<svg viewBox="0 0 5200 240"><path d={NEAR} /></svg></div></div>
-    <div className="brand"><img ref={logo} src={session.site.logo || '/logo.png'} alt="" onLoad={(e) => setSun(readSun(e.currentTarget))} onError={() => setSun(null)} style={sun ? { '--sx': `${sun.x * 100}%`, '--sy': `${sun.y * 100}%`, '--sr': `${sun.r * 118}%` } as CSSProperties : undefined} /><Title>{session.site.subtitle || session.site.name}</Title><span>Someone is listening.</span>{land ?? <GetApp />}</div>
+    <div className="brand"><img ref={logo} src={session.site.logo || '/logo.png'} alt="" onLoad={(e) => setSun(readSun(e.currentTarget))} onError={() => setSun(null)} style={sun ? { '--sx': `${sun.x * 100}%`, '--sy': `${sun.y * 100}%`, '--sr': `${sun.r * 118}%` } as CSSProperties : undefined} /><Title>{h1 || session.site.subtitle || session.site.name}</Title><span>{h2 || LAND_TEXT.h2}</span>{land ?? <GetApp />}</div>
     {land ? children : <><div className="gate"><ModeButton dark={dark} />{children}</div><p className="dev">{DEV}</p></>}{after}
   </Tag>;
 }
@@ -85,8 +86,8 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
       {f.err && <p className="err" role="alert">{f.err}</p>}
       {!setup && <div className="row"><label className="chk"><input type="checkbox" name="remember" defaultChecked={!!saved} />Remember username</label><button type="button" className="tlink" onClick={() => setForgot(true)}>Forgot password?</button></div>}
       {forgot && <p className="sub" role="status">Ask your administrator to reset your password.</p>}
-      <button className="primary big" disabled={f.busy}>{f.busy ? (setup ? 'Creating account…' : 'Signing in…') : setup ? 'Create administrator' : 'Sign in'}</button>
-      <p className="pv"><span className="mdev">{DEV}<br /></span>By {setup ? 'creating the account' : 'signing in'}, you agree to the <button type="button" className="tlink" onClick={() => setPrivacy(true)}>Privacy Notice</button> (RA 10173).{!setup && !installed() && <> <a className="tlink" href="#/">About this system</a></>}</p>
+      <div className="go"><button className="primary big" disabled={f.busy}>{f.busy ? (setup ? 'Creating account…' : 'Signing in…') : setup ? 'Create administrator' : 'Sign in'}</button>{!setup && <a className="btn big" href="#/welcome"><Icon n="info" s={18} />About AWS</a>}</div>
+      <p className="pv"><span className="mdev">{DEV}<br /></span>By {setup ? 'creating the account' : 'signing in'}, you agree to the <button type="button" className="tlink" onClick={() => setPrivacy(true)}>Privacy Notice</button> (RA 10173).</p>
     </form></Stage>;
 }
 

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Videos } from '../shared/video.ts';
 import { can, type Perms, type Role } from '../shared/roles.ts';
+import { LAND, NO_APPS, type Apps, type Land } from '../shared/landing.ts';
 export interface Me { id: number; username: string; name: string | null; role: Role; must_change: boolean; pa: string | null; perm?: Perms }
 export type { Videos } from '../shared/video.ts';
-export interface Site { name: string; subtitle: string; logo: string; about: string; dpo: string }
+export interface Site { name: string; subtitle: string; logo: string; about: string; dpo: string; land: Land; apps: Apps }
 /** The signed-in account. Set before any page is drawn; the server checks every request again. */
-export const session: { me: Me | null; pa: string; area: string; site: Site; videos: Videos } = { me: null, pa: '', area: '', videos: {}, site: { name: 'Weather Station', subtitle: '', logo: '', about: '', dpo: '' } };
+export const session: { me: Me | null; pa: string; area: string; site: Site; videos: Videos } = { me: null, pa: '', area: '', videos: {}, site: { name: 'Weather Station', subtitle: '', logo: '', about: '', dpo: '', land: LAND, apps: NO_APPS } };
 export const may = (method: string, table: string, sub?: string) => !!session.me && can(session.me, method, table, sub);
 export const mayEdit = (table: string, sub?: string) => may('POST', table, sub);
 /** Opens the Settings window on one section, from anywhere. */

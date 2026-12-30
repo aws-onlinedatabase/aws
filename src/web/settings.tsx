@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Accounts } from './accounts.tsx';
 import { api, longDay, manila, may, session, today, useApi, type Row, type Site } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
@@ -13,7 +14,8 @@ import { Import } from './database.tsx';
 import { CHECK_EVERY, SYNC_EVERY } from '../shared/params.ts';
 import { MAX_VIDEO, PART, partsOf, type Kind, type Videos } from '../shared/video.ts';
 import { ACCENTS, accent, mode, setLook, type Mode } from './look.ts';
-const StationMap = lazy(() => import('./map.tsx'));
+import { LAND_LIMIT, LAND_TEXT } from '../shared/landing.ts';
+const StationMap = lazy(() => import('./map.tsx')), Landing = lazy(() => import('./landing.tsx'));
 export interface Area { code: string; name: string; short: string | null; zentra: boolean }
 export interface Ctx { areas: Area[]; area?: Area; /** of the chosen area */ stations: Row[]; /** of every area this account may see */ all: Row[]; /** databases waiting for a new protected area */ spare: number; configured: Record<string, boolean>; reload: () => void; choose: (pa: string) => void; setSite: (s: Site) => void }
 export const initials = (n: string) => (n.trim().split(/[\s.]+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('') || '?').toUpperCase();
@@ -77,12 +79,36 @@ function VideoSet() {
       <span className="acts"><label className="btn" aria-disabled={busy}>{x ? 'Replace' : 'Upload'}<input type="file" disabled={busy} accept="video/mp4,video/webm,.mp4,.webm" aria-label={`${t} video`} onChange={(e) => { send(k, e.target.files?.[0]); e.target.value = ''; }} /></label>{x && <button type="button" disabled={busy} onClick={() => confirm(`Remove the ${t.toLowerCase()} video from the landing page?`) && run(async () => { save(await api(`video/${k}`, 'DELETE')); return 'Video removed'; })}>Remove</button>}</span></div>; })}</div>
     <Err e={err} />{(at || msg) && <p role="status" className="soft">{at || msg}</p>}</section>;
 }
+const ABOUT = [['about', 'About'], ['landing', 'Landing page'], ['apps', 'Downloads']] as const;
 function About({ c }: { c: Ctx }) {
-  const [v, set] = useState(session.site), [see, setSee] = useState(false), { err, msg, busy, run } = useRun();
+  const [tab, setTab] = useState<(typeof ABOUT)[number][0]>('about'), [v, set] = useState(session.site), [see, setSee] = useState(false), { err, msg, busy, run } = useRun(), [saved, setSaved] = useState('');
   const show = <><Rich t={v.about} />{v.dpo && <p className="soft">Data Protection Officer: {v.dpo}</p>}<p className="soft">Developed by John Paul V. Ibo</p></>;
   if (!admin()) return show;
-  return <><form onSubmit={(e) => { e.preventDefault(); run(async () => c.setSite(await api('site', 'PUT', { about: v.about, dpo: v.dpo }))); }}>{see ? show : <><Text label="About this system" hint="Leave an empty line between paragraphs. Put **two stars** around bold words."><textarea rows={11} maxLength={6000} value={v.about} onChange={(e) => set({ ...v, about: e.target.value })} /></Text><Text label="Data Protection Officer contact" hint="Shown in the Privacy Notice."><input maxLength={300} value={v.dpo} onChange={(e) => set({ ...v, dpo: e.target.value })} /></Text></>}
-    <Err e={err} /><div className="end">{msg && <span role="status">{msg}</span>}<button type="button" onClick={() => setSee(!see)}>{see ? 'Edit' : 'Preview'}</button><button className="primary" disabled={busy}>Save</button></div></form><VideoSet /></>;
+  const land = (x: Partial<Site['land']>) => set({ ...v, land: { ...v.land, ...x } });
+  const save = () => run(async () => {
+    const x: Site = await api('site', 'PUT', tab === 'about' ? { about: v.about, dpo: v.dpo } : tab === 'landing' ? { land: v.land } : { apps: v.apps });
+    c.setSite(x); setSaved(tab); set((o) => (tab === 'about' ? { ...o, about: x.about, dpo: x.dpo } : tab === 'landing' ? { ...o, land: x.land } : { ...o, apps: x.apps }));
+  });
+  const flip = (k: 'show' | 'areas', t: string, d: string) => <label className="line-r sw-r"><span><b>{t}</b><small>{d}</small></span><input className="sw" type="checkbox" checked={v.land[k]} onChange={(e) => land({ [k]: e.target.checked })} /></label>;
+  return <><div className="utabs" role="tablist">{ABOUT.map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setSee(false); setSaved(''); }}>{t}</button>)}</div>
+    <form noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
+      {tab === 'about' && (see ? show : <><Text label="About this system" hint="Leave an empty line between paragraphs. Put **two stars** around bold words."><textarea rows={11} maxLength={6000} value={v.about} onChange={(e) => set({ ...v, about: e.target.value })} /></Text><Text label="Data Protection Officer contact" hint="Shown in the Privacy Notice."><input maxLength={300} value={v.dpo} onChange={(e) => set({ ...v, dpo: e.target.value })} /></Text></>)}
+      {tab === 'landing' && <><p className="soft">The page people see the first time they open the system on a device. After that it opens on the sign-in page. <b>About AWS</b> on the sign-in page and <b>Landing page</b> in the account menu open it again.</p>
+        {flip('show', 'Show the landing page on the first visit', 'Off: the system always opens on the sign-in page')}
+        <Text label="Headline"><input maxLength={LAND_LIMIT.h1} placeholder={session.site.subtitle || session.site.name} value={v.land.h1} onChange={(e) => land({ h1: e.target.value })} /></Text>
+        <Text label="Line under the headline"><input maxLength={LAND_LIMIT.h2} placeholder={LAND_TEXT.h2} value={v.land.h2} onChange={(e) => land({ h2: e.target.value })} /></Text>
+        <Text label="Introduction" hint="Leave a box empty to use the text shown in it."><textarea rows={3} maxLength={LAND_LIMIT.intro} placeholder={LAND_TEXT.intro} value={v.land.intro} onChange={(e) => land({ intro: e.target.value })} /></Text>
+        {flip('areas', 'Show the protected areas', 'Their names, at the end of the page')}</>}
+      {tab === 'apps' && <><p className="soft">Links in the <b>Get the app</b> menu, on the landing page and the sign-in page. Upload each installer to Google Drive, set sharing to <b>Anyone with the link</b>, then paste the link here. An empty box shows Coming soon.</p>
+        {([['android', 'Android (.apk)'], ['win', 'Windows (.exe or .zip)'], ['mac', 'Mac (.dmg or .zip)']] as const).map(([k, t]) => <Text key={k} label={t}><input type="url" inputMode="url" maxLength={1000} placeholder="https://drive.google.com/file/d/…/view" value={v.apps[k]} onChange={(e) => set({ ...v, apps: { ...v.apps, [k]: e.target.value } })} /></Text>)}</>}
+      <Err e={err} /><div className="end">{msg && saved === tab && <span role="status">{msg}</span>}{tab !== 'apps' && <button type="button" onClick={() => setSee(!see)}>{see && tab === 'about' ? 'Edit' : 'Preview'}</button>}<button className="primary" disabled={busy}>Save</button></div></form>
+    {tab === 'landing' && <VideoSet />}{tab === 'landing' && see && createPortal(<Peek close={() => setSee(false)}><Landing land={v.land} areas={c.areas.map((a) => a.name)} videos={session.videos} back={{ label: 'Close preview', go: () => setSee(false) }} /></Peek>, document.body)}</>;
+}
+/** The landing page with texts that are not saved yet, over the whole screen. */
+function Peek({ close, children }: { close: () => void; children: ReactNode }) {
+  const el = useRef<HTMLDialogElement>(null);
+  useEffect(() => { el.current!.showModal(); el.current!.scrollTop = 0; }, []);
+  return <dialog ref={el} className="lp-peek" aria-label="Preview of the landing page" onCancel={(e) => { e.stopPropagation(); if (e.target !== el.current) return; e.preventDefault(); close(); }}><Suspense>{children}</Suspense></dialog>;
 }
 /** Which protected area the section changes. Administrators can switch here. */
 const AreaPick = ({ c }: { c: Ctx }) => <div className="areabar"><Icon n="pin" s={16} />{c.areas.length > 1 ? <select aria-label="Protected area of these settings" value={c.area?.code} onChange={(e) => c.choose(e.target.value)}>{c.areas.map((a) => <option key={a.code} value={a.code}>{a.name}</option>)}</select> : <b>{c.area?.name ?? 'No protected area'}</b>}</div>;
