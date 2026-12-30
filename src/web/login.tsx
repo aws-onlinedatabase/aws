@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Icon } from './icons.tsx';
+import { Icon, type IconName } from './icons.tsx';
 import { api, session, type Me } from './api.ts';
 import { accent, isDark, setLook } from './look.ts';
 import { Modal } from './ui.tsx';
@@ -10,12 +10,20 @@ const greeting = (h: number) => (h < 12 ? 'Good morning' : h < 18 ? 'Good aftern
 const line = (y: (x: number) => number, w: number, h: number, step: number) => { let d = `M0 ${h}`; for (let x = 0; x <= w; x += step) d += `L${x} ${y(x).toFixed(1)}`; return `${d}L${w} ${h}Z`; };
 /** A far hill repeats every 1200 units, so it can slide by one length without a seam. */
 const far = (a: number, p: number) => line((x) => { const t = (x / 1200) * 2 * Math.PI; return 70 + a * Math.sin(t + p) + a * 0.4 * Math.sin(t * 2 + p * 2); }, 2400, 140, 20);
-/** The near hill, 3200 wide. Its top, 40 below the edge, is where the station stands. */
+/** The near hill, 5200 wide for the largest screens. Its top, 40 below the edge, is where the station stands. */
 const near = (x: number) => { const d = x - 1600; return 112 + 18 * Math.sin(d / 210) + 6 * Math.sin(d / 85) - 72 * Math.exp(-((d / 330) ** 2)); };
 const rnd = (i: number) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-const HILLS = [far(38, 0.8), far(30, 3.1)], NEAR = line(near, 3200, 240, 10);
-const GRASS = [0, 1, 2, 3].map((g) => { let d = ''; for (let i = g; i < 230; i += 4) { const x = i * 14 + rnd(i) * 9, y = near(x), h = 8 + rnd(i + 50) * 14, b = (rnd(i + 90) - 0.3) * 7; d += `M${x.toFixed(1)} ${(y + 3).toFixed(1)}q0 ${(-h * 0.6).toFixed(1)} ${b.toFixed(1)} ${(-h).toFixed(1)}`; } return d; });
+const HILLS = [far(38, 0.8), far(30, 3.1)], NEAR = line(near, 5200, 240, 10);
+const GRASS = [0, 1, 2, 3].map((g) => { let d = ''; for (let i = g; i < 372; i += 4) { const x = i * 14 + rnd(i) * 9, y = near(x), h = 8 + rnd(i + 50) * 14, b = (rnd(i + 90) - 0.3) * 7; d += `M${x.toFixed(1)} ${(y + 3).toFixed(1)}q0 ${(-h * 0.6).toFixed(1)} ${b.toFixed(1)} ${(-h).toFixed(1)}`; } return d; });
 const STARS = Array.from({ length: 80 }, (_, i) => ({ left: `${rnd(i + 400) * 100}%`, top: `${rnd(i + 800) * 66}%`, animationDelay: `-${(rnd(i) * 7).toFixed(1)}s` }));
+/** Ready for the apps that come later: each line gets its download link when its file exists. */
+const APPS: [icon: IconName, name: string, href: string][] = [['phone', 'Android phone', ''], ['screen', 'Windows computer', '']];
+function GetApp() {
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { const shut = (e: Event) => { const d = box.current; if (d?.open && (e instanceof KeyboardEvent ? e.key === 'Escape' : !d.contains(e.target as Node))) d.open = false; }; addEventListener('click', shut); addEventListener('keydown', shut); return () => { removeEventListener('click', shut); removeEventListener('keydown', shut); }; }, []);
+  return <details className="getapp" ref={box}><summary><Icon n="download" s={20} /><span><b>AWS Database</b><small>Get the app</small></span><Icon n="chev" s={16} /></summary>
+    <ul>{APPS.map(([i, name, href]) => <li key={name}><Icon n={i} s={18} />{href ? <a href={href}>{name}</a> : <span>{name}</span>}{!href && <small>Coming soon</small>}</li>)}</ul></details>;
+}
 /** The station on its hill, listening: by day in light mode, by night in dark mode. */
 function Stage({ children, after }: { children: ReactNode; after?: ReactNode }) {
   const [, redraw] = useState(0), dark = isDark();
@@ -26,9 +34,9 @@ function Stage({ children, after }: { children: ReactNode; after?: ReactNode }) 
       <svg className="aws" viewBox="-120 -40 240 430">{[0, 1, 2, 3].map((i) => <path key={i} className="arc" vectorEffect="non-scaling-stroke" d="M-484 -133A500 500 0 0 1 484 -133" />)}
         <g className="mast"><path d="M0 74V372M0 150H92V122M0 322L-66 386M0 322L66 386" /><rect x="-25" y="26" width="50" height="52" rx="9" /><path className="solid" d="M-21 22H21L12 8H-12Z" /><rect x="74" y="88" width="36" height="36" rx="5" /><rect x="-32" y="200" width="64" height="84" rx="9" /><rect className="lcd" x="-20" y="212" width="40" height="24" rx="4" /><circle className="led" cy="262" r="5" /></g>
         <circle className="hit" cy="-8" r="17" /><g className="ear"><circle className="halo" cy="-8" r="66" /><circle cy="-8" r="17" /></g><radialGradient id="halo"><stop stopColor="#fd8312" stopOpacity=".55" /><stop offset="1" stopColor="#fd8312" stopOpacity="0" /></radialGradient></svg>
-      <div className="near">{GRASS.map((d, i) => <svg key={i} className="grass" viewBox="0 0 3200 240"><path d={d} /></svg>)}<svg viewBox="0 0 3200 240"><path d={NEAR} /></svg></div></div>
-    <div className="brand"><img src={session.site.logo || '/logo.png'} alt="" /><b>{session.site.subtitle || session.site.name}</b><span>Someone is listening.</span></div>
-    <div className="gate"><button type="button" className="mode" aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>{children}</div>{after}
+      <div className="near">{GRASS.map((d, i) => <svg key={i} className="grass" viewBox="0 0 5200 240"><path d={d} /></svg>)}<svg viewBox="0 0 5200 240"><path d={NEAR} /></svg></div></div>
+    <div className="brand"><img src={session.site.logo || '/logo.png'} alt="" /><b>{session.site.subtitle || session.site.name}</b><span>Someone is listening.</span><GetApp /></div>
+    <div className="gate"><button type="button" className="mode" aria-label={dark ? 'Use light mode' : 'Use dark mode'} title={dark ? 'Use light mode' : 'Use dark mode'} onClick={() => setLook('look-theme', dark ? 'light' : 'dark')}><Icon n={dark ? 'moon' : 'sun'} s={18} /></button>{children}</div><p className="dev">{DEV}</p>{after}
   </main>;
 }
 function Input({ label, name, type = 'text', auto, value }: { label: string; name: string; type?: string; auto: string; value?: string }) {
@@ -69,7 +77,7 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
       {!setup && <div className="row"><label className="chk"><input type="checkbox" name="remember" defaultChecked={!!saved} />Remember username</label><button type="button" className="tlink" onClick={() => setForgot(true)}>Forgot password?</button></div>}
       {forgot && <p className="sub" role="status">Ask your administrator to reset your password.</p>}
       <button className="primary big" disabled={f.busy}>{f.busy ? (setup ? 'Creating account…' : 'Signing in…') : setup ? 'Create administrator' : 'Sign in'}</button>
-      <p className="pv">{DEV}<br />By {setup ? 'creating the account' : 'signing in'}, you agree to the <button type="button" className="tlink" onClick={() => setPrivacy(true)}>Privacy Notice</button> (RA 10173).</p>
+      <p className="pv"><span className="mdev">{DEV}<br /></span>By {setup ? 'creating the account' : 'signing in'}, you agree to the <button type="button" className="tlink" onClick={() => setPrivacy(true)}>Privacy Notice</button> (RA 10173).</p>
     </form></Stage>;
 }
 
