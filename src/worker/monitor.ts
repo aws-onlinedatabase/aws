@@ -31,13 +31,13 @@ const faultsOf = (page: Page): Finding[] => (page.sensor_errors ?? []).map((e) =
   title: `${e.sensor_name ?? 'Sensor'}${e.port_num != null ? ` (port ${e.port_num})` : ''} fault`, detail: `ZENTRA Cloud reports: ${page.error_codes?.[e.error_code] ?? `error ${e.error_code}`}`,
 }));
 
-const HALF = 43200, DAY = 86400;
+const DAY = 86400, STEP = 7 * DAY;
 /** The first second of the UTC month after `ts`. ZENTRA answers one such month at a time. */
 const nextMonth = (ts: number) => { const d = new Date(ts * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000; };
 /** Midnight in the Philippines, at or after `ts`. The daily summaries of ZENTRA start there. */
 const midnight = (ts: number) => Math.ceil((ts + TZ_SECONDS) / DAY) * DAY - TZ_SECONDS;
 /**
- * Save the readings that follow the last stored one, half a day per run: more would not fit in the processing time of the free plan.
+ * Save the readings that follow the last stored one, one week per run, to stay well within the processing time of the free plan.
  * Returns the faults, or 'behind' while older readings are still arriving.
  * When there are none, `next_reading_id` keeps 't' and the time to go on from. Once that is a midnight, daily summaries find the next day with data.
  */
@@ -45,11 +45,11 @@ export async function syncStation(env: PaEnv, s: Station, now: number): Promise<
   const last = (await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? now - DAY;
   const mark = s.next_reading_id?.startsWith('t') ? +s.next_reading_id.slice(1) : 0, put = (t: number | null) => env.DB.prepare('UPDATE stations SET next_reading_id=? WHERE id=?').bind(t === null ? null : `t${t}`, s.id).run();
   const gap = mark > last && mark < now, start = Math.min(gap ? mark : last + 1, now - 1), search = gap && mark === midnight(mark);
-  const end = Math.min(now, nextMonth(start) - 1, ...(search ? [] : [start + HALF]), ...(gap && !search ? [midnight(start + 2) - 1] : []));
+  const end = Math.min(now, nextMonth(start) - 1, ...(search ? [] : [start + STEP]), ...(gap && !search ? [midnight(start + 2) - 1] : []));
   let page = await read(env, s, { start, end, daily: search }), { rows, unknown } = toRows(page), done = end >= now;
   if (gap && !search && rows.length) {
     // The logger may have sent the missing part while later days were searched: look there once more before going past it.
-    const from = nextMonth(last) - last <= 3600 ? nextMonth(last) : last + 1, late = await read(env, s, { start: from, end: Math.min(from + HALF, start - 1) }), r = toRows(late);
+    const from = nextMonth(last) - last <= 3600 ? nextMonth(last) : last + 1, late = await read(env, s, { start: from, end: Math.min(from + STEP, start - 1) }), r = toRows(late);
     if (r.rows.length) { page = late; rows = r.rows; done = false; }
   }
   if (page.values?.length && !rows.length) throw new Error(`ZENTRA sent no known measurement (${unknown.slice(0, 3).join(', ')})`);

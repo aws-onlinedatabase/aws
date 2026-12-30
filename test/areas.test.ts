@@ -317,6 +317,7 @@ describe('protected areas', () => {
     const open = async () => (await call('admin', 'overview')).body.alerts.filter((a: any) => a.station_id === id).map((a: any) => [a.rule, a.severity, a.title]);
     const real = globalThis.fetch, answer = (status: number, body: unknown) => { globalThis.fetch = (async () => new Response(JSON.stringify(body), { status })) as any; };
     try {
+      await area.DB.prepare('INSERT INTO readings (station_id, ts, batt) VALUES (?,?,90)').bind(id, now - 41 * 86400).run();
       // The sync gets old readings, the check asks for the last 3 hours.
       globalThis.fetch = (async (u: string) => { const q = new URL(u).searchParams; return new Response(JSON.stringify({ values: [v(+q.get('end_timestamp')! - +q.get('start_timestamp')! === 10800 ? now - 900 : now - 40 * 86400, 90)] })); }) as any;
       await runNow(area, now, id); expect(await open()).toEqual([]);
@@ -352,7 +353,7 @@ describe('protected areas', () => {
       await runAll(env, now + 3700); expect(await at()).toEqual([3660, 3660]);
     } finally { globalThis.fetch = real; }
   });
-  it('catches up half a day at a time, over a new month and over weeks without data', async () => {
+  it('catches up one week at a time, over a new month and over weeks without data', async () => {
     const t0 = Date.UTC(2026, 0, 31, 22) / 1000, back = Date.UTC(2026, 2, 20) / 1000, now = back + 20 * 3600, area = inPa(env, 'SPL')!, id = 'z6-777';
     await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Gap' });
     // Like ZENTRA: only the first calendar month (UTC) of the window, one row per day when asked for daily.
@@ -366,7 +367,7 @@ describe('protected areas', () => {
     try {
       await area.DB.prepare('INSERT INTO readings (station_id, ts, batt) VALUES (?,?,90)').bind(id, t0).run();
       let i = 0; do await go(); while ((await st())!.behind && ++i < 20);
-      expect(await st()).toEqual({ behind: 0, c: null, n: have.length }); expect(i).toBeLessThan(13); expect(Math.max(...big)).toBeLessThanOrEqual(49);
+      expect(await st()).toEqual({ behind: 0, c: null, n: have.length }); expect(i).toBeLessThan(13); expect(Math.max(...big)).toBeLessThanOrEqual(673);
       // The logger is silent for two days, then sends everything at once: nothing is lost.
       const later = now + 2 * 86400; const seen: number[] = []; for (i = 0; i < 6; i++) { await go(later); seen.push((await st())!.behind); } expect(seen).toContain(0);
       have.push(...Array.from({ length: 192 }, (_, k) => now - 3600 + 900 + (k + 1) * 900)); i = 0; do await go(later); while ((await st())!.behind && ++i < 20); await go(later);
