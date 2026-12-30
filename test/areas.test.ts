@@ -355,6 +355,27 @@ describe('protected areas', () => {
       await runAll(env, now + 3700); expect(await at()).toEqual([3660, 3660]);
     } finally { globalThis.fetch = real; }
   });
+  it('stops catching up until Sync now or a CSV file with recent readings', async () => {
+    const now = Math.floor(Date.now() / 1000), area = inPa(env, 'SPL')!, id = 'z6-778', real = globalThis.fetch; let asked = 0;
+    await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Stop' });
+    for (const c of ['LBPL', 'TPPL', 'BPNML', 'SPL']) await ((env as any)[`PA_${c}`] as D1Database).prepare('UPDATE stations SET auto_check=0, auto_sync=0 WHERE id<>?').bind(id).run();
+    await area.DB.batch([area.DB.prepare('INSERT INTO readings (station_id, ts, batt) VALUES (?,?,90)').bind(id, now - 60 * 86400), area.DB.prepare('UPDATE stations SET auto_sync=1, behind=1 WHERE id=?').bind(id)]);
+    await call('admin', 'zentra?pa=SPL', 'PUT', { key: 'k'.repeat(24) });
+    const behind = async () => (await area.DB.prepare('SELECT behind FROM stations WHERE id=?').bind(id).first<{ behind: number }>())!.behind, post = (action: string, more = false) => call('admin', `zentra/${action}?pa=SPL`, 'POST', { station: id, more });
+    let during: (() => Promise<unknown>) | null = null;
+    globalThis.fetch = (async (u: string) => { asked++; await during?.(); const from = +new URL(u).searchParams.get('start_timestamp')!; return Response.json({ values: [{ timestamp: from + 900, sensor_name: 'Battery', measurement: 'Battery Percent', unit: '%', value: 90, error_code: 0 }] }); }) as any;
+    try {
+      expect((await post('stop')).status).toBe(200); expect(await behind()).toBe(2);
+      await runAll(env, now + 7200); expect(asked).toBe(0); // the timer leaves it alone
+      expect((await post('sync', true)).body.behind).toBe(2); expect(asked).toBe(0); // so does a page that was still going on
+      expect((await post('sync')).body.behind).toBe(1); expect(asked).toBe(1); // Sync now goes on
+      during = () => post('stop'); await post('sync', true); expect(await behind()).toBe(2); during = null; // stopped while a week was arriving
+      const row = (ts: number) => [ts, ...KEYS.map(() => null)], put = (ts: number) => call('admin', `stations/${id}/readings?pa=SPL`, 'POST', [row(ts)]);
+      expect((await put(now - 30 * 86400)).status).toBe(200); expect(await behind()).toBe(2); // an old file does not finish it
+      expect((await put(now - 3600)).status).toBe(200); expect(await behind()).toBe(0);
+      asked = 0; await runAll(env, now + 2 * 86400); expect(asked).toBeGreaterThan(0); // and the schedule goes on
+    } finally { globalThis.fetch = real; }
+  });
   it('catches up one week at a time, over a new month and over weeks without data', async () => {
     const t0 = Date.UTC(2026, 0, 31, 22) / 1000, back = Date.UTC(2026, 2, 20) / 1000, now = back + 20 * 3600, area = inPa(env, 'SPL')!, id = 'z6-777';
     await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Gap' });

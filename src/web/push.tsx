@@ -32,18 +32,19 @@ async function turnOn() {
   await save(s, false);
 }
 
-export function AppSettings() {
-  const [, redraw] = useState(0), [on, setOn] = useState<boolean | null>(null), [crit, setCrit] = useState(false), [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+export function InstallApp() {
+  const [, redraw] = useState(0);
   useEffect(() => { const f = () => redraw((n) => n + 1); changed.addEventListener('x', f); return () => changed.removeEventListener('x', f); }, []);
+  return <>{installed() ? <p>The app is installed on this device.</p> : ask ? <div className="line-r"><span>Opens from your home screen or desktop, in its own window.</span><button className="primary" onClick={async () => { const a = ask!; await a.prompt(); if ((await a.userChoice).outcome === 'accepted') ask = null; redraw((n) => n + 1); }}>Install app</button></div>
+      : apple ? <ol><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Share</b>, then <b>Add to Home Screen</b>.</li><li>Open the app from your home screen and turn on alerts under Settings, Notifications.</li></ol>
+        : <p className="soft">Open the menu of your browser and choose <b>Install app</b> or <b>Add to Home screen</b>. Chrome and Edge support this. If the app is already installed, open it from your home screen or desktop.</p>}</>;
+}
+export function Notifications() {
+  const [on, setOn] = useState<boolean | null>(null), [crit, setCrit] = useState(false), [err, setErr] = useState<string | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
   useEffect(() => { current().then(async (s) => { if (!s || Notification.permission !== 'granted') return setOn(false); const r = await api('push/state', 'POST', { endpoint: s.endpoint }); setOn(r.on); setCrit(r.critical_only); }).catch((e) => { setOn(false); setErr(e.message); }); }, []);
   const run = async (f: () => Promise<string>) => { setErr(null); setMsg(''); setBusy(true); try { setMsg(await f()); } catch (e: any) { setErr(e.message); } setBusy(false); };
   const flip = (v: boolean) => run(async () => { if (v) { await turnOn(); setOn(true); setCrit(false); return 'Notifications are on for this device'; } await releaseDevice(); setOn(false); return 'Notifications are off for this device'; });
-  return <><h3 className="seth"><Icon n="phone" s={16} />Install the app</h3>
-    {installed() ? <p>The app is installed on this device.</p> : ask ? <div className="line-r"><span>Opens from your home screen or desktop, in its own window.</span><button className="primary" onClick={async () => { const a = ask!; await a.prompt(); if ((await a.userChoice).outcome === 'accepted') ask = null; redraw((n) => n + 1); }}>Install app</button></div>
-      : apple ? <ol><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Share</b>, then <b>Add to Home Screen</b>.</li><li>Open the app from your home screen and return here to turn on notifications.</li></ol>
-        : <p className="soft">Open the menu of your browser and choose <b>Install app</b> or <b>Add to Home screen</b>. Chrome and Edge support this. If the app is already installed, open it from your home screen or desktop.</p>}<hr />
-    <h3 className="seth"><Icon n="bell" s={16} />Notifications</h3>
-    {!able ? <p>{apple ? 'On iPhone and iPad, notifications work only in the installed app. Follow the steps above first.' : 'This browser does not support notifications. Use Chrome, Edge or Firefox.'}</p> : <>
+  return <>{!able ? <p>{apple ? 'On iPhone and iPad, notifications work only in the installed app. Install it first.' : 'This browser does not support notifications. Use Chrome, Edge or Firefox.'}</p> : <>
       <label className="line-r sw-r"><span><b>Alerts on this device</b><small>Station offline, weak signal, low battery and instrument problems, and when they are solved. Works while the app is closed.</small></span><input className="sw" type="checkbox" aria-label="Alerts on this device" checked={!!on} disabled={busy || on === null} onChange={(e) => flip(e.target.checked)} /></label>
       {on && <><label className="line-r sw-r"><span><b>Critical alerts only</b><small>Skips warnings, like a weak signal.</small></span><input className="sw" type="checkbox" aria-label="Critical alerts only" checked={crit} disabled={busy} onChange={(e) => { const v = e.target.checked; run(async () => { await save((await current())!, v); setCrit(v); return 'Saved'; }); }} /></label>
         <div className="line-r"><span className="soft">Repeat this on each phone or computer that should receive alerts.</span><button disabled={busy} onClick={() => run(async () => { await api('push/test', 'POST', { endpoint: (await current())!.endpoint }); return 'Sent. It should appear in a few seconds.'; })}>Send a test</button></div></>}</>}
@@ -52,5 +53,5 @@ export function AppSettings() {
 /** One line on Overview until alerts are on or the line is closed. */
 export function AskPush() {
   const [hide, setHide] = useState(() => !!localStorage.getItem('push-ask') || (able && Notification.permission !== 'default'));
-  return hide ? null : <div className="note askp"><Icon n="bell" /><span>Get alerts on this device, even when the app is closed.</span><button className="sm" onClick={() => openSettings('app')}>Set up</button><button className="iconb" aria-label="Close" onClick={() => { localStorage.setItem('push-ask', '1'); setHide(true); }}><Icon n="x" s={14} /></button></div>;
+  return hide ? null : <div className="note askp"><Icon n="bell" /><span>Get alerts on this device, even when the app is closed.</span><button className="sm" onClick={() => openSettings('notify')}>Set up</button><button className="iconb" aria-label="Close" onClick={() => { localStorage.setItem('push-ask', '1'); setHide(true); }}><Icon n="x" s={14} /></button></div>;
 }

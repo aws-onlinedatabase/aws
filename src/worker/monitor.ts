@@ -7,6 +7,7 @@ import { zentraKey } from './zentra-settings.ts';
 import { pushArea } from './push.ts';
 import { fetchPage, fetchRecent, toRows, type Page } from './zentra.ts';
 
+/** `behind`: 1 while older readings are being caught up, 2 when someone stopped that. */
 export interface Station { id: string; name: string; limits: string; auto_sync: number; sync_every: number; behind: number; auto_check: number; check_every: number; last_check_at: number | null; live: string | null; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
 interface Contact { station_id: string | null; channel: string; address: string; critical_only: number }
 
@@ -104,7 +105,7 @@ export async function notifyTeam(env: PaEnv, s: Station): Promise<{ sent: number
   const to = (await env.DB.prepare('SELECT station_id, channel, address, critical_only FROM contacts WHERE station_id IS NULL OR station_id=?').bind(s.id).all<Contact>()).results.filter((c) => critical || !c.critical_only);
   const dev = await pushArea(env, { title: `${s.name}: please check the station`, body: found.map((f) => f.title).join(', ').slice(0, 900), tag: `${s.id}-ask`, url: link(env, s), critical });
   if (!to.length && dev.sent) return { sent: dev.sent, failed: dev.failed.length };
-  if (!to.length) throw new Bad('No one is set to receive this yet. Each person can turn on alerts in Settings, App and notifications.');
+  if (!to.length) throw new Bad('No one is set to receive this yet. Each person can turn on alerts in Settings, Notifications.');
   const text = found.map((f) => `${f.title}\n${f.detail}`).join('\n\n');
   const res = await Promise.allSettled(to.map((c) => send(env, c, `${s.name}: please check the station`, text)));
   const failed = res.filter((x) => x.status === 'rejected');
@@ -131,7 +132,7 @@ export async function checkStation(env: PaEnv, s: Station, now: number, faults: 
 
 export interface Jobs { check: boolean; sync: boolean }
 /** What a station needs now. The timer is not exact to the second, so a minute early is on time. */
-const jobs = (s: Station, now: number): Jobs => { const due = (at: number | null, every: number) => (at ?? 0) <= now - every * 60 + 60; return { check: !!s.auto_check && due(s.last_check_at, s.check_every), sync: !!s.auto_sync && due(s.last_sync_at, s.behind ? 5 : s.sync_every) }; };
+const jobs = (s: Station, now: number): Jobs => { const due = (at: number | null, every: number) => (at ?? 0) <= now - every * 60 + 60; return { check: !!s.auto_check && due(s.last_check_at, s.check_every), sync: !!s.auto_sync && s.behind !== 2 && due(s.last_sync_at, s.behind ? 5 : s.sync_every) }; };
 
 /** Runs every 5 minutes, for the stations that are due, or by turns when there are more than PER_RUN: the free plan allows 50 database calls and little processing time in one run. */
 const PER_RUN = 3;
@@ -153,7 +154,7 @@ async function runStation(area: PaEnv, s: Station, now: number, job: Jobs) {
   if (job.sync) {
     let err: string | null = null, behind = s.behind;
     try { const r = await syncStation(env, s, now); behind = r === 'behind' ? 1 : 0; if (r !== 'behind') faults = r; } catch (e) { err = message(e); console.error('sync', s.id, err); }
-    await env.DB.prepare('UPDATE stations SET last_sync_at=?, last_sync_error=?, behind=? WHERE id=?').bind(now, err, behind, s.id).run();
+    await env.DB.prepare('UPDATE stations SET last_sync_at=?1, last_sync_error=?2, behind=CASE WHEN behind=2 AND ?3=1 THEN 2 ELSE ?3 END WHERE id=?4').bind(now, err, behind, s.id).run();
   }
   if (!job.check) return;
   if (faults) return checkStation(env, s, now, faults); // the sync has just read everything
@@ -165,6 +166,11 @@ async function runStation(area: PaEnv, s: Station, now: number, job: Jobs) {
   } catch (e) { err = message(e); console.error('check', s.id, err); }
   await checkStation(env, s, now, faults, fresh, err);
 }
+/** Stop catching up. The timer leaves the station alone until Sync now, or until a CSV file has brought it up to date. */
+export const stopSync = (db: D1Database, id: string) => db.prepare('UPDATE stations SET behind=2 WHERE id=? AND behind<2').bind(id).run();
+export const goOn = (db: D1Database, id: string) => db.prepare('UPDATE stations SET behind=1 WHERE id=? AND behind=2').bind(id).run();
+/** After an import: with recent readings there is nothing left to catch up, and the normal schedule goes on. */
+export const caughtUp = (db: D1Database, id: string, now: number) => db.prepare('UPDATE stations SET behind=0, next_reading_id=NULL WHERE id=?1 AND behind>0 AND (SELECT MAX(ts) FROM readings WHERE station_id=?1)>=?2').bind(id, now - STEP).run();
 /** Do it now, for the station asked for in Settings. */
 export async function runNow(area: PaEnv, now: number, id: string, job: Jobs = { check: true, sync: true }) {
   const s = await area.DB.prepare('SELECT * FROM stations WHERE id=?').bind(id).first<Station>();

@@ -28,7 +28,7 @@ export default function StationMap({ lat, lon, base, boundary, onMove }: { lat?:
   useEffect(() => {
     if (lat == null || lon == null) { pin.current?.remove(); pin.current = null; return; }
     if (!pin.current) {
-      pin.current = L.marker([lat, lon], { draggable: !!onMove, alt: 'Station', icon: L.divIcon({ className: 'pin', iconSize: [22, 22] }) }).addTo(map.current!);
+      pin.current = L.marker([lat, lon], { draggable: !!onMove, alt: 'Station', icon: L.divIcon({ className: 'mpin', iconSize: [22, 22] }) }).addTo(map.current!);
       pin.current.on('dragend', () => { const p = pin.current!.getLatLng(); move.current?.(+p.lat.toFixed(6), +p.lng.toFixed(6)); });
     } else pin.current.setLatLng([lat, lon]);
     if (!map.current!.getBounds().contains([lat, lon])) map.current!.setView([lat, lon], 14);

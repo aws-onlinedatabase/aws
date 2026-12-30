@@ -9,7 +9,7 @@ import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
 import { addInstruments, daily, dayStart, readingPage, saveRows, week } from './db.ts';
 import { CHECK_EVERY, KEYS, SYNC_EVERY, TZ_SECONDS } from '../shared/params.ts';
-import { notifyTeam, runAll, runNow, send, type Station } from './monitor.ts';
+import { notifyTeam, runAll, caughtUp, runNow, send, type Station } from './monitor.ts';
 
 const TABLES: Record<string, string[]> = {
   stations: ['id', 'name', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync', 'sync_every', 'auto_check', 'check_every'],
@@ -89,7 +89,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     const rows = await req.json<unknown>();
     if (!Array.isArray(rows) || rows.length > 2000 || !rows.every((r) => Array.isArray(r) && r.length === KEYS.length + 1 && Number.isInteger(r[0]) && r.every((v: unknown) => v === null || typeof v === 'number'))) throw new Bad('Rows are not in the expected layout.');
     if (!(await db.prepare('SELECT 1 FROM stations WHERE id=?').bind(id).first())) throw new Bad('Unknown station.');
-    await saveRows(db, id, rows as (number | null)[][]);
+    await saveRows(db, id, rows as (number | null)[][]); await caughtUp(db, id, Math.floor(Date.now() / 1000));
     Object.assign(note, { action: 'import', record: id, n: rows.length });
     return { saved: rows.length };
   }

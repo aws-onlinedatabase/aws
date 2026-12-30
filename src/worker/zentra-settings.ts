@@ -1,6 +1,7 @@
 import type { Env, PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
 import { hintOf, seal, unseal } from './secrets.ts';
+import { goOn, stopSync } from './monitor.ts';
 import { fetchRecent, toRows } from './zentra.ts';
 
 const saved = async (env: PaEnv) => (await env.DB.prepare("SELECT value FROM area_settings WHERE key='zentra_key'").first<{ value: string }>())?.value;
@@ -22,12 +23,15 @@ export async function zentraRoute(req: Request, env: PaEnv, action: string | und
   const m = req.method;
   if (m === 'GET') { const s = await saved(env); return { key: s ? 'own' : env.ZENTRA_API_KEY ? 'shared' : null, hint: s ? hintOf(s) : null }; }
   if (m === 'DELETE') { await env.DB.prepare("DELETE FROM area_settings WHERE key='zentra_key'").run(); return { ok: true }; }
-  const b = await req.json<{ key?: unknown; station?: unknown }>();
+  const b = await req.json<{ key?: unknown; station?: unknown; more?: unknown }>();
   if (m === 'PUT') { await (await saveKey(env, checkKey(b.key))).run(); return { ok: true }; }
   const id = String(b.station ?? '');
   if (!(await env.DB.prepare('SELECT 1 FROM stations WHERE id=?').bind(id).first())) throw new Bad('Unknown station.');
+  if (action === 'stop') { await stopSync(env.DB, id); return { ok: true }; }
   const key = await zentraKey(env);
   if (!key) throw new Bad('Save the ZENTRA API key first.');
+  // Pressing Sync now goes on after a stop. The following requests of the same press do not: someone may have stopped it meanwhile.
+  if (action === 'sync') { if (!b.more) await goOn(env.DB, id); else { const s = await env.DB.prepare('SELECT behind, (SELECT MAX(ts) FROM readings WHERE station_id=stations.id) last FROM stations WHERE id=?').bind(id).first<{ behind: number; last: number | null }>(); if (s?.behind === 2) return { ok: true, behind: 2, last: s.last }; } }
   try {
     if (action === 'sync' || action === 'check') { await run(id, { check: action === 'check', sync: action === 'sync' }); const s = await env.DB.prepare(`SELECT last_${action}_error e, behind, (SELECT MAX(ts) FROM readings WHERE station_id=stations.id) last FROM stations WHERE id=?`).bind(id).first<{ e: string | null; behind: number; last: number | null }>(); if (s?.e) throw new Bad(s.e); return { ok: true, behind: s?.behind ?? 0, last: s?.last ?? null }; }
     if (action !== 'test') return undefined;
