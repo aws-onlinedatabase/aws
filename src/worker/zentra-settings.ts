@@ -1,7 +1,7 @@
 import type { Env, PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
 import { hintOf, seal, unseal } from './secrets.ts';
-import { fetchPage, toRows } from './zentra.ts';
+import { fetchRecent, toRows } from './zentra.ts';
 
 const saved = async (env: PaEnv) => (await env.DB.prepare("SELECT value FROM area_settings WHERE key='zentra_key'").first<{ value: string }>())?.value;
 /** The key of this protected area, else the shared Worker secret. */
@@ -31,7 +31,7 @@ export async function zentraRoute(req: Request, env: PaEnv, action: string | und
   try {
     if (action === 'sync' || action === 'check') { await run(id, { check: action === 'check', sync: action === 'sync' }); const s = await env.DB.prepare(`SELECT last_${action}_error e, behind, (SELECT MAX(ts) FROM readings WHERE station_id=stations.id) last FROM stations WHERE id=?`).bind(id).first<{ e: string | null; behind: number; last: number | null }>(); if (s?.e) throw new Bad(s.e); return { ok: true, behind: s?.behind ?? 0, last: s?.last ?? null }; }
     if (action !== 'test') return undefined;
-    const now = Math.floor(Date.now() / 1000), page = await fetchPage(base(env), key, id, { start: now - 86400, end: now }), { rows, unknown } = toRows(page);
+    const now = Math.floor(Date.now() / 1000), page = await fetchRecent(base(env), key, id, now, 86400), { rows, unknown } = toRows(page);
     return { sensors: [...new Set([...(page.values ?? []), ...(page.sensor_errors ?? [])].map((v) => v.sensor_name).filter(Boolean))], readings: rows.length, last: rows.at(-1)?.[0] ?? null, unknown };
   } catch (e) { throw e instanceof Bad ? e : new Bad((e as Error).message); }
 }

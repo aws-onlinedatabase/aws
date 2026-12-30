@@ -361,20 +361,23 @@ describe('protected areas', () => {
     // Like ZENTRA: only the first calendar month (UTC) of the window, one row per day when asked for daily.
     const have = [...Array.from({ length: 17 }, (_, i) => t0 + i * 900), ...Array.from({ length: 73 }, (_, i) => back + 3600 + i * 900)], real = globalThis.fetch, big: number[] = [];
     globalThis.fetch = (async (u: string) => {
-      const q = new URL(u).searchParams, a = +q.get('start_timestamp')!, z = +q.get('end_timestamp')!, m = new Date(a * 1000).getUTCMonth(); let got = have.filter((x) => x >= a && x <= z && new Date(x * 1000).getUTCMonth() === m);
+      const q = new URL(u).searchParams, a = +q.get('start_timestamp')!, z = +q.get('end_timestamp')!, m = new Date(a * 1000).getUTCMonth(); if (z <= a) return new Response('{"detail":"End time must be later than start time."}', { status: 422 }); let got = have.filter((x) => x >= a && x <= z && new Date(x * 1000).getUTCMonth() === m);
       if (q.get('aggregate') === 'daily') got = [...new Set(got.map((x) => Math.floor((x + 28800) / 86400) * 86400 - 28800))].filter((x) => x >= a); big.push(got.length);
       return Response.json({ values: got.map((timestamp) => ({ timestamp, sensor_name: 'Battery', measurement: 'Battery Percent', unit: '%', value: 90, error_code: 0 })) });
     }) as any;
-    const st = () => area.DB.prepare('SELECT behind, next_reading_id c, (SELECT COUNT(*) FROM readings WHERE station_id=stations.id) n FROM stations WHERE id=?').bind(id).first<{ behind: number; c: string | null; n: number }>(), go = (at = now) => runNow(area, at, id, { check: false, sync: true });
+    const st = () => area.DB.prepare('SELECT behind, next_reading_id c, last_sync_error e, (SELECT COUNT(*) FROM readings WHERE station_id=stations.id) n FROM stations WHERE id=?').bind(id).first<{ behind: number; c: string | null; e: string | null; n: number }>(), go = (at = now) => runNow(area, at, id, { check: false, sync: true });
     try {
       await area.DB.prepare('INSERT INTO readings (station_id, ts, batt) VALUES (?,?,90)').bind(id, t0).run();
       let i = 0; do await go(); while ((await st())!.behind && ++i < 20);
-      expect(await st()).toEqual({ behind: 0, c: null, n: have.length }); expect(i).toBeLessThan(13); expect(Math.max(...big)).toBeLessThanOrEqual(673);
+      expect(await st()).toEqual({ behind: 0, c: null, e: null, n: have.length }); expect(i).toBeLessThan(13); expect(Math.max(...big)).toBeLessThanOrEqual(673);
+      // The first morning of a month: the check must see the new month too.
+      const first = Date.UTC(2026, 3, 1) / 1000 + 5400, extra = [first - 7200, first - 900]; have.push(...extra);
+      await runNow(area, first, id, { check: true, sync: false }); expect(JSON.parse((await area.DB.prepare('SELECT live FROM stations WHERE id=?').bind(id).first<{ live: string }>())!.live).ts).toBe(first - 900); have.splice(-2);
       // The logger is silent for two days, then sends everything at once: nothing is lost.
       const later = now + 2 * 86400; const seen: number[] = []; for (i = 0; i < 6; i++) { await go(later); seen.push((await st())!.behind); } expect(seen).toContain(0);
       have.push(...Array.from({ length: 192 }, (_, k) => now - 3600 + 900 + (k + 1) * 900)); i = 0; do await go(later); while ((await st())!.behind && ++i < 20); await go(later);
       const kept = new Set((await area.DB.prepare('SELECT ts FROM readings WHERE station_id=?').bind(id).all<{ ts: number }>()).results.map((r) => r.ts)); expect(have.filter((x) => !kept.has(x)).map((x) => (x - now) / 900)).toEqual([]);
-      expect((await st())!.n).toBe(new Set(have).size);
+      expect(await st()).toMatchObject({ e: null, n: new Set(have).size });
     } finally { globalThis.fetch = real; }
   });
   it('sends alerts to the devices of the area, and only there', async () => {

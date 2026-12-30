@@ -15,6 +15,14 @@ export async function fetchPage(base: string, apiKey: string, device: string, w:
   if (!res.ok) throw new Error(`ZENTRA answered HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json();
 }
+/** The last `seconds`, also in the first hours of a month, when ZENTRA would answer with the end of the old month only. */
+export async function fetchRecent(base: string, apiKey: string, device: string, now: number, seconds: number): Promise<Page> {
+  const d = new Date(now * 1000), month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000, start = now - seconds;
+  if (month - 1 <= start || now - month < 60) return fetchPage(base, apiKey, device, { start, end: now });
+  const old = await fetchPage(base, apiKey, device, { start, end: month - 1 }), page = await fetchPage(base, apiKey, device, { start: month, end: now });
+  return { ...page, values: [...(old.values ?? []), ...(page.values ?? [])] };
+}
+
 export function toRows(page: Page): { rows: (number | null)[][]; unknown: string[] } {
   const by = new Map<number, (number | null)[]>(), unknown = new Set<string>();
   for (const v of page.values ?? []) {

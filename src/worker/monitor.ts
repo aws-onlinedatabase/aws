@@ -5,7 +5,7 @@ import { Bad } from './errors.ts';
 import { daily, saveRows } from './db.ts';
 import { zentraKey } from './zentra-settings.ts';
 import { pushArea } from './push.ts';
-import { fetchPage, toRows, type Page } from './zentra.ts';
+import { fetchPage, fetchRecent, toRows, type Page } from './zentra.ts';
 
 export interface Station { id: string; name: string; limits: string; auto_sync: number; sync_every: number; behind: number; auto_check: number; check_every: number; last_check_at: number | null; live: string | null; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
 interface Contact { station_id: string | null; channel: string; address: string; critical_only: number }
@@ -22,10 +22,11 @@ export async function send(env: Env, c: Pick<Contact, 'channel' | 'address'>, su
   if (!res.ok) throw new Error(`${c.channel} answered HTTP ${res.status}`);
 }
 
-const read = (env: PaEnv, s: Station, f: Parameters<typeof fetchPage>[3]) => {
+const at = (env: PaEnv, s: Station): [string, string, string] => {
   if (!env.ZENTRA_API_KEY) throw new Error('No ZENTRA API key is saved for this protected area');
-  return fetchPage(env.ZENTRA_BASE_URL || 'https://api.zentracloud.io/v5', env.ZENTRA_API_KEY, s.id, f);
+  return [env.ZENTRA_BASE_URL || 'https://api.zentracloud.io/v5', env.ZENTRA_API_KEY, s.id];
 };
+const read = async (env: PaEnv, s: Station, w: Parameters<typeof fetchPage>[3]) => fetchPage(...at(env, s), w);
 /** The sensor faults that ZENTRA itself reports. */
 const faultsOf = (page: Page): Finding[] => (page.sensor_errors ?? []).map((e) => ({
   rule: `zentra_${e.port_num ?? 'x'}_${e.error_code}`, severity: e.error_code === 100 ? 'critical' : 'warning',
@@ -46,12 +47,15 @@ export async function syncStation(env: PaEnv, s: Station, now: number): Promise<
   const last = (await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? now - DAY;
   const mark = s.next_reading_id?.startsWith('t') ? +s.next_reading_id.slice(1) : 0, put = (t: number | null) => env.DB.prepare('UPDATE stations SET next_reading_id=? WHERE id=?').bind(t === null ? null : `t${t}`, s.id).run();
   const gap = mark > last && mark < now, start = Math.min(gap ? mark : last + 1, now - 1), search = gap && mark === midnight(mark);
-  const end = Math.min(now, nextMonth(start) - 1, ...(search ? [] : [start + STEP]), ...(gap && !search ? [midnight(start + 2) - 1] : []));
+  // ZENTRA refuses a window that does not end after it starts.
+  const end = Math.max(start + 1, Math.min(now, nextMonth(start) - 1, ...(search ? [] : [start + STEP]), ...(gap && !search ? [midnight(start + 2) - 1] : [])));
   let page = await read(env, s, { start, end, daily: search }), { rows, unknown } = toRows(page), done = end >= now;
   if (gap && !search && rows.length) {
     // The logger may have sent the missing part while later days were searched: look there once more before going past it.
-    const from = nextMonth(last) - last <= 3600 ? nextMonth(last) : last + 1, late = await read(env, s, { start: from, end: Math.min(from + STEP, start - 1) }), r = toRows(late);
-    if (r.rows.length) { page = late; rows = r.rows; done = false; }
+    const from = nextMonth(last) - last <= 3600 ? nextMonth(last) : last + 1, to = Math.min(from + STEP, start - 1);
+    // Right after a new month the two meet, and nothing lies between them.
+    const late = to > from ? await read(env, s, { start: from, end: to }) : null, r = late && toRows(late);
+    if (late && r?.rows.length) { page = late; rows = r.rows; done = false; }
   }
   if (page.values?.length && !rows.length) throw new Error(`ZENTRA sent no known measurement (${unknown.slice(0, 3).join(', ')})`);
   // One second before midnight, so that the next run reads the day itself.
@@ -155,7 +159,7 @@ async function runStation(area: PaEnv, s: Station, now: number, job: Jobs) {
   if (faults) return checkStation(env, s, now, faults); // the sync has just read everything
   let fresh: Reading[] = [], err: string | null = null;
   try {
-    const page = await read(env, s, { start: now - 10800, end: now });
+    const page = await fetchRecent(...at(env, s), now, 10800);
     fresh = toRows(page).rows.map((r) => Object.fromEntries([['ts', r[0]], ...KEYS.map((k, i) => [k, r[i + 1]])]) as unknown as Reading);
     faults = faultsOf(page);
   } catch (e) { err = message(e); console.error('check', s.id, err); }
