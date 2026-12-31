@@ -3,13 +3,13 @@ import { longDay, session, today } from './api.ts';
 import { toCanvas, type Make } from './charts.tsx';
 
 /** One range box under the graph. `days` is left out when they are not counted. */
-interface Box { name: string; range: string; days?: string; none?: boolean; color: string; on?: boolean }
+interface Box { name: string; range?: string; days?: string; none?: boolean; color: string; on?: boolean }
 /** A graph that explains itself when it leaves the system: in a report, a chat or a slide. */
-export interface Picture { file: string; title: string; sub: string; /** the answer, at the top right */ say: [string, string]; graph: Make; boxes?: Box[]; mean?: { title: string; parts: [string, string][] }; basis?: string; note: string; source: string }
+export interface Picture { file: string; title: string; sub: string; /** the answer, at the top right */ say: [string, string]; graph: Make; /** words beside a graph that is not wide */ aside?: [string, string][]; boxes?: Box[]; mean?: { title: string; parts: [string, string][] }; basis?: string; note: string; source: string }
 
 /** The step of a range on the light to dark scale. */
 export const step = (m: Measure, i: number) => (m.classes.length < 5 ? i + 1 : i);
-const RAMP = ['#d3ecf8', '#8bd2ee', '#39a9e6', '#1079bd', '#015892', '#002a5c'], TINT = ['#f1f9fd', '#e2f2fb', '#cfe8f7', '#b9dbf0', '#a4cde7', '#93bedb'];
+export const RAMP = ['#d3ecf8', '#8bd2ee', '#39a9e6', '#1079bd', '#015892', '#002a5c'], TINT = ['#f1f9fd', '#e2f2fb', '#cfe8f7', '#b9dbf0', '#a4cde7', '#93bedb'];
 const INK = '#0f2233', SOFT = '#56687a', LINE = '#dfe6ee', QUIET = '#f2f7fb', FONT = "'Inter Variable', system-ui, sans-serif", W = 1200, PAD = 40, IN = W - 2 * PAD, HIGH = 400;
 const word = (size = 14, bold = false, color = SOFT) => ({ color, fontSize: size, fontWeight: bold ? 600 : 400, fontFamily: FONT });
 const clean = (v: number) => +v.toFixed(6);
@@ -64,10 +64,11 @@ export async function draw(p: Picture): Promise<HTMLCanvasElement> {
   if (logo) { const k = Math.min(52 / (logo.naturalWidth || 52), 52 / (logo.naturalHeight || 52)), w = (logo.naturalWidth || 52) * k, h = (logo.naturalHeight || 52) * k; todo.push(() => g.drawImage(logo, PAD + (52 - w) / 2, 34 + (52 - h) / 2, w, h)); }
   put(p.say[1], W - PAD, put(p.say[0], W - PAD, 32, 21, 700, INK, 600, 'right') + 1, 15, 400, SOFT, 600, 'right');
   let y = Math.max(86, put(p.sub, left, put(p.title, left, 30, 25, 700, INK, room) + 1, 15, 400, SOFT, room)) + 20;
-  const graph = toCanvas(p.graph, IN, HIGH, 2), top = y; todo.push(() => g.drawImage(graph, PAD, top, IN, HIGH));
+  const gw = p.aside ? HIGH + 100 : IN, graph = toCanvas(p.graph, gw, HIGH, 2), top = y; todo.push(() => g.drawImage(graph, PAD, top, gw, HIGH));
+  if (p.aside) { const x = PAD + gw + 50, max = IN - gw - 50; let z = top + 40; for (const [a, b] of p.aside) z = put(b, x, put(a, x, z, 17, 700, INK, max) + 2, 16, 400, INK, max) + 24; }
   y += HIGH + 16;
   if (p.boxes) {
-    const w = IN / p.boxes.length, from = y, ends = p.boxes.map((b, i) => { const x = PAD + i * w + 14, z = put(b.range, x, put(b.name, x, from + 15, 15, 600, INK, w - 24) + 1, 13, 400, SOFT, w - 24); return b.days ? put(b.days, x, z + 4, 15, b.none ? 400 : 600, b.none ? '#7b8a99' : INK, w - 24) : z; });
+    const w = IN / p.boxes.length, from = y, ends = p.boxes.map((b, i) => { const x = PAD + i * w + 14, h = put(b.name, x, from + 15, 15, 600, INK, w - 24), z = b.range ? put(b.range, x, h + 1, 13, 400, SOFT, w - 24) : h; return b.days ? put(b.days, x, z + 4, 15, b.none ? 400 : 600, b.none ? '#7b8a99' : INK, w - 24) : z; });
     const mid = Math.max(...ends) + 10; let end = mid;
     if (p.mean) { const h = put(p.mean.title, PAD + 18, mid + 13, 16, 700, INK, IN - 36) + 7, k = (IN - 36 + 26) / p.mean.parts.length; end = Math.max(...p.mean.parts.map(([a, b], i) => put(b, PAD + 18 + i * k, put(a, PAD + 18 + i * k, h, 15, 600, INK, k - 26) + 1, 15, 400, INK, k - 26))) + 15; }
     // Behind the words

@@ -7,7 +7,7 @@ import { addDays, longDay, session, useApi, type Row } from './api.ts';
 import { Chart, type Theme } from './charts.tsx';
 import { Count } from './motion.tsx';
 import { Icon } from './icons.tsx';
-import { axis, bands, boxes, graphOf, savePicture, step } from './picture.ts';
+import { axis, bands, boxes, graphOf, RAMP as PRINT, savePicture, step } from './picture.ts';
 import { Err } from './ui.tsx';
 
 /** One hue, light to dark: the darker, the higher the class. */
@@ -140,20 +140,26 @@ function Totals({ v, list, unit, title }: { v: (number | null)[]; list: string[]
 const SPEEDS = [5, 10, 20, Infinity], SPEED_NAMES = ['2 to 5', '5 to 10', '10 to 20', 'more than 20'], SPEED_TONES = [1, 2, 3, 5];
 const POINTS = Array.from({ length: 16 }, (_, i) => compass(i * 22.5)), NAMES: Record<string, string> = { N: 'north', E: 'east', S: 'south', W: 'west' };
 const spell = (p: string) => (p.length === 3 ? `${NAMES[p[0]]}-${NAMES[p[1]]}${NAMES[p[2]]}` : [...p].map((x) => NAMES[x]).join(''));
-function Rose({ v }: { v: Values }) {
+function Rose({ v, s, list }: { v: Values; s: Row; list: string[] }) {
   const r = useMemo(() => {
     const n = SPEEDS.map(() => POINTS.map(() => 0)); let all = 0, calm = 0;
     v.wspd.forEach((w, i) => { const a = v.wdir[i]; if (w == null || a == null) return; all++; if (w < 2) calm++; else n[SPEEDS.findIndex((x) => w < x)][POINTS.indexOf(compass(a))]++; });
     const sum = POINTS.map((_, i) => n.reduce((a, x) => a + x[i], 0)), main = sum.indexOf(Math.max(...sum));
-    return { all, calm, main, sum, share: n.map((x) => x.map((y) => (all ? Math.round((y / all) * 1000) / 10 : 0))) };
+    return { all, calm, main, sum, count: n.map((x) => x.reduce((a, y) => a + y, 0)), share: n.map((x) => x.map((y) => (all ? Math.round((y / all) * 1000) / 10 : 0))) };
   }, [v]);
   const make = useCallback((t: Theme) => ({ animation: false, aria: { enabled: true }, polar: { radius: ['8%', '78%'] },
     angleAxis: { type: 'category', data: POINTS, startAngle: 101.25, axisLine: { lineStyle: { color: t.edge } }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { ...words(t), interval: 0, formatter: (x: string) => (x.length < 3 ? x : '') } },
-    radiusAxis: { axisLabel: { ...words(t), formatter: '{value}%' }, axisLine: { show: false }, axisTick: { show: false }, splitNumber: 3, splitLine: { lineStyle: { color: t.grid } } },
+    radiusAxis: { z: 10, axisLabel: { ...words(t), formatter: '{value}%', showMinLabel: false, textBorderColor: t.surface, textBorderWidth: 3 }, axisLine: { show: false }, axisTick: { show: false }, splitNumber: 3, splitLine: { lineStyle: { color: t.grid } } },
     tooltip: { ...tip(t), trigger: 'item', formatter: (x: any) => `From the ${spell(x.name)}, ${x.seriesName} km/h: ${x.value}% of the time` },
     series: SPEED_NAMES.map((name, i) => ({ type: 'bar', coordinateSystem: 'polar', stack: 'a', name, color: t.ramp[SPEED_TONES[i]], data: r.share[i], itemStyle: { borderColor: t.surface, borderWidth: 1 } })) }), [r]);
   if (!r.all) return null;
-  return <div className="rose"><div><h2>Where the wind comes from</h2><p className="soft">{r.sum[r.main] ? `Mostly from the ${spell(POINTS[r.main])}, ${Math.round((r.sum[r.main] / r.all) * 100)}% of the time. ` : ''}Calm, below 2 km/h: {Math.round((r.calm / r.all) * 100)}%. Useful for fire spread, smoke and seed dispersal.</p><p className="rkey">{SPEED_NAMES.map((x, i) => <span key={x}><i style={{ background: `var(--r${SPEED_TONES[i]})` }} />{x} km/h</span>)}</p></div><Chart make={make} height={360} label="Wind rose: how often the wind comes from each direction" /></div>;
+  const pct = (n: number) => `${n && n / r.all < 0.005 ? 'less than 1' : Math.round((n / r.all) * 100)}%`, wind = r.sum[r.main] > 0, from = spell(POINTS[r.main]), to = spell(POINTS[(r.main + 8) % 16]);
+  const save = () => savePicture({ file: `Wind direction, ${s.protected_area || s.name}, ${list[0]}`, title: 'Where the wind comes from', sub: `${s.protected_area || s.name} · ${longDay(list[0])} to ${longDay(list.at(-1)!)}, every 15 minutes`,
+    say: wind ? [`Most often from the ${from}`, `${pct(r.sum[r.main])} of the time`] : ['Calm', 'the whole week'], graph: (t) => { const o = make(t); return { ...o, polar: { radius: ['7%', '84%'] } }; },
+    aside: [['How to read it', 'Each bar points to where the wind comes from. A longer bar means more often. A darker color means stronger wind.'], ...(wind ? [['Main direction', `From the ${from}, blowing toward the ${to}.`], ['What it means', `With this wind, smoke, fire and light seeds move toward the ${to}.`], ['Suggested action', `In a fire, check the wind on the spot first, because it can turn. With this wind, keep people away from the ${to} side.`]] as [string, string][] : [])],
+    boxes: [{ name: 'Calm, below 2 km/h', days: pct(r.calm), none: !r.calm, color: '#c9d2db' }, ...SPEED_NAMES.map((n, i) => { const k = r.count[i]; return { name: `${n[0].toUpperCase()}${n.slice(1)} km/h`, days: pct(k), none: !k, color: PRINT[SPEED_TONES[i]] }; })],
+    note: `Share of the time in each speed, from ${r.all.toLocaleString()} readings. These speed groups are for this graph only. They are not PAGASA wind signals.`, source: `ATMOS 41 G2 · ${session.site.name}` });
+  return <div className="rose"><div><Head t="Where the wind comes from" save={save} /><p className="soft">{r.sum[r.main] ? `Mostly from the ${spell(POINTS[r.main])}, ${Math.round((r.sum[r.main] / r.all) * 100)}% of the time. ` : ''}Calm, below 2 km/h: {Math.round((r.calm / r.all) * 100)}%. Useful for fire spread, smoke and seed dispersal.</p><p className="rkey">{SPEED_NAMES.map((x, i) => <span key={x}><i style={{ background: `var(--r${SPEED_TONES[i]})` }} />{x} km/h</span>)}</p></div><Chart make={make} height={360} label="Wind rose: how often the wind comes from each direction" /></div>;
 }
 function Week({ s, id, list, at, go, g, m, usual }: { m: Measure | null; usual: number | null; s: Row; id: Measure['id'] | 'health'; list: string[][]; at: number; go: (i: number) => void; g: Gauge }) {
   const w = list[at], { data, error } = useApi<(number | null)[][]>(`stations/${s.id}/week?from=${w[0]}`);
@@ -168,5 +174,5 @@ function Week({ s, id, list, at, go, g, m, usual }: { m: Measure | null; usual: 
       <div className="tools"><button disabled={!at} aria-label="Previous week" onClick={() => go(at - 1)}>Previous</button><select aria-label="Week" value={at} onChange={(e) => go(+e.target.value)}>{list.map((x, i) => <option key={i} value={i}>{short(x[0])} to {short(x.at(-1)!)}</option>)}</select><button disabled={at === list.length - 1} aria-label="Next week" onClick={() => go(at + 1)}>Next</button></div></div>
     <Err e={error} />{!v && !error && <p className="soft">Loading…</p>}{v && !show.length && <p className="soft">No readings in this week.</p>}
     {v && show.length > 0 && <><div className={show.length > 1 ? 'mgrid' : ''}>{show.map((x) => <WeekChart key={x.title} x={x} v={v} list={w} s={s} m={m} usual={usual} />)}</div>
-      {id === 'rain' && <Totals v={v[g]} list={w} unit="mm" title={`${gaugeName(g)} rain`} />}{id === 'sun' && v.et0.some((x) => x != null) && <Totals v={v.et0} list={w} unit="mm" title="Water lost to the air" />}{id === 'wind' && <Rose v={v} />}</>}</section>;
+      {id === 'rain' && <Totals v={v[g]} list={w} unit="mm" title={`${gaugeName(g)} rain`} />}{id === 'sun' && v.et0.some((x) => x != null) && <Totals v={v.et0} list={w} unit="mm" title="Water lost to the air" />}{id === 'wind' && <Rose v={v} s={s} list={w} />}</>}</section>;
 }
