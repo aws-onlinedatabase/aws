@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amount, compare, explain, reasonOf, VARS, varOf } from '../src/shared/compare.ts';
+import { amount, compare, explain, momentOf, reasonOf, VARS, varOf } from '../src/shared/compare.ts';
 import type { Daily } from '../src/shared/analysis.ts';
 const day = (i: number, o: Partial<Daily>) => ({ day: `2026-01-${String(i + 1).padStart(2, '0')}`, rain_atmos: 0, ...o }) as Daily;
 describe('compare', () => {
@@ -27,5 +27,16 @@ describe('compare', () => {
   it('writes small amounts with digits that mean something', () => {
     expect(amount(0.004, varOf('temp'))).toBe('0.004 °C'); expect(amount(-3.21, varOf('rh'))).toBe('3.2 points');
     expect(VARS.slice(1).every((v) => (v.up + v.down).split('~').length === 3 && v.wetUp.includes('#') && v.wetDown.includes('#'))).toBe(true);
+  });
+  it('says what a moment of the week means', () => {
+    const week = (f: (d: number, q: number) => number | null) => Array.from({ length: 672 }, (_, i) => f(Math.floor(i / 96), i % 96));
+    const sun = week((d, q) => (q < 24 || q > 72 ? 0 : d === 2 ? 300 : 700));
+    expect(momentOf('solar', sun, 2 * 96 + 48, null)).toEqual({ name: 'Low', say: 'Cloudy. 400 W/m² lower than the average of the other days at this time.' });
+    expect(momentOf('solar', week((d, q) => (q > 26 ? 250 + d : 0)), 96 + 30, null).say).toMatch(/^The sun is low/); expect(momentOf('solar', sun, 2 * 96 + 62, null).say).toMatch(/^Cloudy/); expect(momentOf('solar', sun, 5, null).name).toBe('Night');
+    expect(momentOf('solar', week((d, q) => (d ? 700 : q ? 0 : 0)), 48, null).say).toContain('Check the sensor');
+    const rain = week((d, q) => (d === 1 && q > 50 && q < 55 ? 2.5 : 0)); expect(momentOf('rain', rain, 96 + 54, null)).toMatchObject({ name: 'Heavy rain', say: expect.stringContaining('10.0 mm in the hour') }); expect(momentOf('rain', rain, 10, null).name).toBe('No rain');
+    expect(momentOf('press', week(() => 995), 40, 1000)).toEqual({ name: 'Slightly low', say: 'Rain is more likely. The same as the average of the other days at this time.' }); expect(momentOf('press', week(() => 995), 40, null).name).toBe('');
+    expect(momentOf('temp', week((d) => (d === 3 ? null : 29)), 3 * 96, null).name).toBe('No data');
+    for (const v of VARS) expect(JSON.stringify(momentOf(v.id, week((d, q) => 20 + d + q / 9), 300, 30))).not.toMatch(/NaN|undefined|Infinity/);
   });
 });

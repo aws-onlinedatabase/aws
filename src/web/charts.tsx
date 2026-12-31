@@ -10,7 +10,7 @@ import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
 echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent]);
 
 /** Ink for the main line, blue for rain and the second series, orange for the third. */
-const LIGHT = { surface: '#ffffff', ink: '#0f2233', soft: '#56687a', grid: '#e1e8ef', s: ['#002a5c', '#1e91d5', '#e06c00'], ramp: ['#d3ecf8', '#8bd2ee', '#39a9e6', '#1079bd', '#015892', '#002a5c'], rain: '#7dc8ec', band: '#e9ebee', idle: '#dfe3e8', edge: '#c9cdd2', mid: '#8b929b', rim: '#015892' };
+export const LIGHT = { surface: '#ffffff', ink: '#0f2233', soft: '#56687a', grid: '#e1e8ef', s: ['#002a5c', '#1e91d5', '#e06c00'], ramp: ['#d3ecf8', '#8bd2ee', '#39a9e6', '#1079bd', '#015892', '#002a5c'], rain: '#7dc8ec', band: '#e9ebee', idle: '#dfe3e8', edge: '#c9cdd2', mid: '#8b929b', rim: '#015892' };
 /** The same roles on a dark page: more is lighter there. The report always uses the light ones. */
 const DARK: typeof LIGHT = { surface: '#121b27', ink: '#e6edf4', soft: '#9bacc0', grid: '#263447', s: ['#a9dcf8', '#2f8fd0', '#e0802a'], ramp: ['#17395a', '#1b5a8a', '#2483bf', '#4fb4f0', '#93d3f5', '#dcf1fc'], rain: '#2b6f9c', band: '#1f2e40', idle: '#2f4056', edge: '#3a4a5f', mid: '#7b8a9c', rim: '#dcf1fc' };
 export type Theme = typeof LIGHT;

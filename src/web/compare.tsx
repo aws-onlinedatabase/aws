@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState } from 'react';
 import { gaugeName, type Daily, type Gauge } from '../shared/analysis.ts';
-import { compare, explain, LEVELS, RAINY, valueOf, VARS, varOf, type Pair, type Result, type Var, type VarId } from '../shared/compare.ts';
+import { compare, explain, LEVELS, momentOf, RAINY, valueOf, VARS, varOf, type Pair, type Result, type Var, type VarId } from '../shared/compare.ts';
+import { normalPressure } from '../shared/ranges.ts';
 import { ExplainMore } from './ai.tsx';
 import { addDays, longDay, session, type Row } from './api.ts';
-import { Chart, type Theme } from './charts.tsx';
+import { Chart, LIGHT, type Theme } from './charts.tsx';
 import { Icon } from './icons.tsx';
 import { clock, Head, short, tip, useWeek, words, type Values } from './measure.tsx';
 import { HIGH, RAMP, savePicture } from './picture.ts';
@@ -39,19 +40,19 @@ const together = (v: Values, list: string[], pair: [Var, Var], g: Gauge, one: bo
   const n = list.length * 96, cat = Array.from({ length: n }, (_, i) => i), col = (u: Var) => v[u.id === 'rain' ? g : u.col], label = { ...words(t), fontSize: size, hideOverlap: true, interval: (i: number) => i % 96 === 48 && (size > 12 || innerWidth > 480 || Math.floor(i / 96) % 2 === 0), formatter: (i: string) => short(list[Math.floor(+i / 96)]) };
   const x = (gridIndex: number, show: boolean) => ({ type: 'category', gridIndex, data: cat, axisLine: { onZero: false, lineStyle: { color: t.edge } }, axisTick: { show: false }, axisLabel: { ...label, show } });
   const side = (i: number) => axisOf(t, `${pair[i].name}, ${pair[i].unit}`, size, { gridIndex: one ? 0 : i, scale: pair[i].id !== 'rain' && pair[i].id !== 'solar', splitNumber: one ? 4 : 3, alignTicks: one, position: one && i ? 'right' : 'left', nameTextStyle: { ...words(t), fontSize: size, align: one && i ? 'right' : 'left' } });
-  return { animation: false, aria: { enabled: true }, axisPointer: one ? { lineStyle: { color: t.mid } } : undefined,
+  return { animation: false, aria: { enabled: true }, 
     legend: one ? { left: 0, top: 0, itemWidth: 12, itemHeight: 4, icon: 'roundRect', textStyle: { ...words(t), fontSize: size } } : undefined,
     grid: one ? { left: 4, right: 4, top: 58, bottom: 4, containLabel: true } : [{ top: size + 18 }, { bottom: 26 }].map((o) => ({ left: size * 3.7, right: 12, height: '32%', outerBoundsMode: 'none', ...o })),
-    tooltip: !one ? undefined : { ...tip(t), formatter: (q: any) => { const i = (Array.isArray(q) ? q[0] : q).dataIndex; return `<b>${short(list[Math.floor(i / 96)])}, ${clock(i)}</b>` + pair.map((u) => { const y = col(u)[i]; return `<br>${u.name}: ${y == null ? 'no data' : num(y, u)}`; }).join(''); } },
+    tooltip: !one ? undefined : { ...tip(t), axisPointer: { type: 'none' }, formatter: (q: any) => { const i = (Array.isArray(q) ? q[0] : q).dataIndex; return `<b>${short(list[Math.floor(i / 96)])}, ${clock(i)}</b>` + pair.map((u) => { const y = col(u)[i]; return `<br>${u.name}: ${y == null ? 'no data' : num(y, u)}`; }).join(''); } },
     xAxis: one ? x(0, true) : [x(0, false), x(1, true)], yAxis: [side(0), side(1)],
     series: pair.map((u, i) => ({ name: u.name, type: u.id === 'rain' ? 'bar' : 'line', xAxisIndex: one ? 0 : i, yAxisIndex: i, data: col(u), showSymbol: false, color: t.s[i], lineStyle: { width: 1.9 }, barMinWidth: 2 })) };
 };
 
 /** The same moment on both graphs: a line through both, with the value written on each. */
-const flags = (v: Values, pair: [Var, Var], g: Gauge, at: number, size = 12, end = LINE_END) => (t: Theme) => ({ series: pair.map((u, k) => {
-  const y = v[u.id === 'rain' ? g : u.col][at], label = { show: true, position: at > v.temp.length * 0.62 ? 'left' : 'right', distance: 9, formatter: y == null ? 'No data' : num(y, u), ...words(t), color: t.ink, fontWeight: 600, fontSize: size + 1, backgroundColor: t.surface, borderColor: t.edge, borderWidth: 1, borderRadius: 8, padding: [6, 9] };
-  return { markPoint: { animation: false, silent: true, symbol: 'circle', symbolSize: y == null ? 0 : 11, itemStyle: { color: t.s[k], borderColor: t.surface, borderWidth: 2 }, label, data: [y == null ? { xAxis: at, y: k ? '75%' : '25%' } : { coord: [at, y] }] },
-    ...(k ? {} : { markLine: { animation: false, silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: t.mid, type: 'dashed', width: 1.2 }, data: [[{ xAxis: at, y: size + 14 }, { xAxis: at, y: end }]] } }) };
+const flags = (v: Values, pair: [Var, Var], g: Gauge, at: number, one: boolean, size = 12, end = LINE_END) => (t: Theme) => ({ series: pair.map((u, k) => {
+  const y = v[u.id === 'rain' ? g : u.col][at], label = { show: !one, position: at > v.temp.length * 0.62 ? 'left' : 'right', distance: 9, formatter: y == null ? 'No data' : num(y, u), ...words(t), color: t.ink, fontWeight: 600, fontSize: size + 1, backgroundColor: t.surface, borderColor: t.edge, borderWidth: 1, borderRadius: 8, padding: [6, 9] };
+  return { markPoint: { animation: false, silent: true, symbol: 'circle', symbolSize: y == null ? 0 : 11, itemStyle: { color: t.s[k], borderColor: t.surface, borderWidth: 2 }, label, data: [y == null ? { xAxis: at, y: k ? '75%' : '25%', ...(one && { label: { show: false } }) } : { coord: [at, y] }] },
+    ...(k ? {} : { markLine: { animation: false, silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: t.mid, type: 'dashed', width: 1.2 }, data: one ? [{ xAxis: at }] : [[{ xAxis: at, y: size + 14 }, { xAxis: at, y: end }]] } }) };
 }) });
 
 /** The two stay chosen while moving between pages. */
@@ -88,13 +89,15 @@ function Together({ s, d, g, X, Y, names, source }: { s: Row; d: Daily[]; g: Gau
   const i = Math.min(at, weeks.length - 1), w = weeks[i], { v, error } = useWeek(s, w), has = v && [X, Y].every((u) => v[u.id === 'rain' ? g : u.col].some((q) => q != null));
   // The moment that is pointed at. It starts at the highest value of the week, so there is always something to read.
   const [on, setOn] = useState({ w: '', i: 0 }), top = useMemo(() => { const a = v?.[Y.id === 'rain' ? g : X.id === 'rain' ? g : X.col] ?? []; let k = 0; a.forEach((q, j) => { if (q != null && q > (a[k] ?? -Infinity)) k = j; }); return k; }, [v, X, Y, g]);
-  const now = Math.min(on.w === w[0] ? on.i : top, w.length * 96 - 1), marks = useMemo(() => (v ? flags(v, [X, Y], g, now) : null), [v, X, Y, g, now]);
+  const now = Math.min(on.w === w[0] ? on.i : top, w.length * 96 - 1), marks = useMemo(() => (v ? flags(v, [X, Y], g, now, one) : null), [v, X, Y, g, now, one]);
+  const usual = useMemo(() => normalPressure(d), [d]), mean = useMemo(() => (v ? [X, Y].map((u) => { const a = v[u.id === 'rain' ? g : u.col], y = a[now]; return { ...momentOf(u.id, a, now, usual), of: `${u.name}${y == null ? '' : ` ${num(y, u)}`}` }; }) : []), [v, X, Y, g, now, usual]);
   const move = (k: number) => { const q = Math.max(0, Math.min(k, w.length * 96 - 1)); if (q !== now) setOn({ w: w[0], i: q }); };
   const make = useMemo(() => (v ? together(v, w, [X, Y], g, one) : null), [v, w, X, Y, g, one]), site = s.protected_area || s.name;
-  const save = useCallback(() => savePicture({ file: `${names}, one week, ${site}, ${w[0]}`, title: `${names}, one week`, sub: `${site} · ${longDay(w[0])} to ${longDay(w.at(-1)!)}, every 15 minutes`, say: one ? ['When it happened', 'Same time on both'] : [`${short(w[Math.floor(now / 96)])}, ${clock(now)}`, 'The marked time'], graph: one ? together(v!, w, [X, Y], g, one, 14) : (t) => { const a: any = together(v!, w, [X, Y], g, one, 14)(t), f = flags(v!, [X, Y], g, now, 14, HIGH - 26)(t); return { ...a, series: a.series.map((q: object, k: number) => ({ ...q, ...f.series[k] })) }; }, note: one ? 'Each has its own scale, one on each side. Where the lines cross has no meaning. This graph is good for timing, not for how strong the relationship is.' : 'Each has its own scale, on the same time. This graph is good for timing, not for how strong the relationship is.', source }), [v, w, X, Y, g, one, now, names, site, source]);
+  const save = useCallback(() => savePicture({ file: `${names}, one week, ${site}, ${w[0]}`, title: `${names}, one week`, sub: `${site} · ${longDay(w[0])} to ${longDay(w.at(-1)!)}, every 15 minutes`, say: [`${short(w[Math.floor(now / 96)])}, ${clock(now)}`, 'The marked time'], boxes: mean.map((q, k) => ({ name: q.name ? `${q.of}: ${q.name}` : q.of, range: q.say, color: LIGHT.s[k] })), graph: (t) => { const a: any = together(v!, w, [X, Y], g, one, 14)(t), f = flags(v!, [X, Y], g, now, one, 14, HIGH - 26)(t); return { ...a, series: a.series.map((q: object, k: number) => ({ ...q, ...f.series[k] })) }; }, note: one ? 'Each has its own scale, one on each side. Where the lines cross has no meaning. This graph is good for timing, not for how strong the relationship is.' : 'Each has its own scale, on the same time. This graph is good for timing, not for how strong the relationship is.', source }), [v, w, X, Y, g, one, now, mean, names, site, source]);
   const pick = (o: boolean) => { keptOne = o; setOne(o); };
-  return <section className="msec">{has ? <Head t="When it happened" save={save} /> : <h2>When it happened</h2>}<p className="soft">{one ? 'Each has its own scale. Good for timing, not for how strong the relationship is.' : <>{has && <b className="cnow">{longDay(w[Math.floor(now / 96)]).replace(/, \d{4}$/, '')}, {clock(now)}.</b>} Touch a graph to see the same time on both.</>}</p>
-    <div className="seg cseg" role="group" aria-label="How to show it"><button aria-pressed={!one} onClick={() => pick(false)}>Two graphs</button><button aria-pressed={one} onClick={() => pick(true)}>One graph, like ZENTRA</button></div>
-    <Err e={error} />{!v && !error && <p className="soft load">Loading…</p>}{v && !has && <p className="soft">One of the two has no readings in this week.</p>}{has && <Chart make={make!} point={one ? undefined : { move, marks: marks! }} height={H} label={`${names} in one week, every 15 minutes`} />}
+  return <section className="msec">{has ? <Head t="When it happened" save={save} /> : <h2>When it happened</h2>}<p className="soft">{<>{has && <b className="cnow">{longDay(w[Math.floor(now / 96)]).replace(/, \d{4}$/, '')}, {clock(now)}.</b>} {one ? 'Touch the graph to change the time. Each has its own scale.' : 'Touch a graph to see the same time on both.'}</>}</p>
+    <div className="seg cseg" role="group" aria-label="How to show it"><button aria-pressed={!one} onClick={() => pick(false)}>Two graphs</button><button aria-pressed={one} onClick={() => pick(true)}>One graph</button></div>
+    <Err e={error} />{!v && !error && <p className="soft load">Loading…</p>}{v && !has && <p className="soft">One of the two has no readings in this week.</p>}{has && <Chart make={make!} point={{ move, marks: marks! }} height={H} label={`${names} in one week, every 15 minutes`} />}
+    {has && <div className="cmean"><h3>What it means</h3>{mean.map((q, k) => <p key={k}><b>{q.of}{q.name && `: ${q.name}`}</b><span>{q.say}</span></p>)}</div>}
     <div className="tools cweek"><button disabled={!i} aria-label="Previous week" onClick={() => go(i - 1)}>Previous</button><select aria-label="Week" value={i} onChange={(e) => go(+e.target.value)}>{weeks.map((q, k) => <option key={k} value={k}>{short(q[0])} to {short(q.at(-1)!)}</option>)}</select><button disabled={i === weeks.length - 1} aria-label="Next week" onClick={() => go(i + 1)}>Next</button></div></section>;
 }

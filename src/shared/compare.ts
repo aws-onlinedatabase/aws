@@ -1,5 +1,6 @@
 import { pearson, type Daily, type Gauge } from './analysis.ts';
 import type { Key } from './params.ts';
+import { classOf, MEASURES, type RangeId } from './ranges.ts';
 
 /** Compare two measurements, day by day, in words that need no statistics. */
 export type VarId = 'rain' | 'temp' | 'hi' | 'solar' | 'rh' | 'vpd' | 'wspd' | 'press' | 'vwc' | 'stemp' | 'sat_ec';
@@ -135,4 +136,23 @@ export function compareFacts(d: readonly Daily[], x: VarId, y: VarId, g: Gauge):
   // Other measurements of the same days, which may explain the difference.
   for (const [name, days] of groups) { const o = (['solar', 'rh', 'wspd', 'temp'] as VarId[]).filter((v) => !used.includes(v)).slice(0, 3).flatMap((v) => { const a = avg(days, varOf(v)); return a ? [`${varOf(v).name.toLowerCase()} ${a}`] : []; }); if (o.length) out.push(`${name} also had on average: ${o.join(', ')}`); }
   return `DATA\n${out.join('\n')}\n\nKNOWN REASONS\n${explain(x, y, r).map(([h, t]) => `${h}: ${t}`).join('\n')}`;
+}
+
+const RANGE: Record<VarId, RangeId> = { rain: 'rain', temp: 'temp', hi: 'hi', solar: 'sun', rh: 'rh', vpd: 'vpd', wspd: 'wind', press: 'press', vwc: 'soil', stemp: 'stemp', sat_ec: 'ec' };
+/** What one 15-minute value of a week means: its range, what people notice, and how it differs from the same hour of the other days. `usual` is the normal pressure of the station. */
+export function momentOf(id: VarId, a: readonly (number | null)[], i: number, usual: number | null): { name: string; say: string } {
+  const u = varOf(id), m = MEASURES.find((x) => x.id === RANGE[id])!, v = a[i] ?? null, slot = i % 96, unit = u.unit === '%' ? ' points' : ` ${u.unit}`;
+  if (v == null) return { name: 'No data', say: 'The station has no reading at this time.' };
+  if (id === 'rain') {
+    // The ranges of rain are for one hour, so look at the hour that ends here.
+    const h = a.slice(Math.max(0, i - 3), i + 1).reduce<number>((n, x) => n + (x ?? 0), 0), c = classOf(m, Math.round(h * 10) / 10);
+    return c < 0 ? { name: 'No rain', say: 'No rain in the hour up to this time.' } : { name: m.classes[c][1], say: `${h.toFixed(1)} mm in the hour up to this time. ${m.classes[c][3]}` };
+  }
+  const same = a.filter((x, k): x is number => k % 96 === slot && k !== i && x != null), mean = same.reduce((n, x) => n + x, 0) / same.length, by = +(v - mean).toFixed(u.dp);
+  const vs = same.length < 3 || (id === 'solar' && mean < 5 && v < 5) ? '' : by ? `${Math.abs(by).toLocaleString('en-US')}${unit} ${by > 0 ? 'higher' : 'lower'} than the average of the other days at this time.` : 'The same as the average of the other days at this time.', out = (name: string, t: string) => ({ name, say: [t, vs].filter(Boolean).join(' ') });
+  if (id === 'solar' && v < 5) return slot < 26 || slot >= 70 ? { name: 'Night', say: 'No sunlight at this time of the day.' } : out('No sunlight', 'This is not usual in the daytime. Check the sensor.');
+  const c = id === 'press' ? (usual == null ? -1 : classOf(m, Math.round((usual - v) * 10) / 10)) : classOf(m, +v.toFixed(u.dp));
+  if (c < 0) return out('', '');
+  // Early and late the sun is low, so weak sunlight only means clouds when the other days had much more.
+  return out(m.classes[c][1], id === 'solar' && c < 2 && (slot < 36 || slot >= 60) && !(same.length >= 3 && v < mean * 0.7) ? 'The sun is low at this time of the day.' : m.classes[c][3]);
 }
