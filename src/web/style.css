@@ -176,7 +176,7 @@ tbody tr:not(.paper *){animation:fade .4s backwards}tbody tr:nth-child(2):not(.p
 /* Role Manager on phones: the words get their own line, so all five types fit without sliding sideways. */
 .matrix thead th{text-transform:none;letter-spacing:0;font-size:13px}
 @media(max-width:640px){.matrix table,.matrix thead,.matrix tbody{display:block}.matrix tr{display:grid;grid-template-columns:repeat(5,1fr);border-bottom:1px solid var(--line)}.matrix thead tr{position:sticky;top:0}.matrix thead th:first-child{display:none}.matrix thead th,.set .matrix thead th,.matrix td,.set .matrix td{border:0;width:auto!important;padding:10px 2px;text-align:center}.set .matrix td:first-child,.matrix .grp th{grid-column:1/-1;text-align:left;padding:10px 14px 0}.matrix .grp th{border:0;padding-bottom:10px}.matrix tbody:last-child tr:last-child{border-bottom:0}}
-.brand .tag em{display:block;margin-top:3px;font-style:normal;font-weight:600;color:#015892;transition:color .8s}
+/* One line when both sentences fit, otherwise the second one moves down as a whole. */
+.brand .tag{display:flex;flex-wrap:wrap;gap:3px .35em}
+.brand .tag em{font-style:normal;font-weight:600;color:#015892;transition:color .8s}
 [data-theme=dark] .brand .tag em{color:#6cc6f5}
-@media(max-width:760px){.brand .tag{font-size:12.5px;width:max-content;max-width:62vw;text-wrap:balance}}
-@media(max-width:380px){.brand .tag{font-size:12px;max-width:66vw}}

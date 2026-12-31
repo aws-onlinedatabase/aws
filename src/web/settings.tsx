@@ -111,7 +111,7 @@ function About({ c }: { c: Ctx }) {
       {tab === 'landing' && <><p className="soft">The page people see the first time they open the system on a device. After that it opens on the sign-in page. <b>About AWS</b> on the sign-in page and <b>Landing page</b> in the account menu open it again.</p>
         {flip('show', 'Show the landing page on the first visit', 'Off: the system always opens on the sign-in page')}
         <Text label="Headline"><input maxLength={LAND_LIMIT.h1} placeholder={session.site.subtitle || session.site.name} value={v.land.h1} onChange={(e) => land({ h1: e.target.value })} /></Text>
-        <Text label="Tagline (a second sentence gets its own line, in blue)"><input maxLength={LAND_LIMIT.h2} placeholder={LAND_TEXT.h2} value={v.land.h2} onChange={(e) => land({ h2: e.target.value })} /></Text>
+        <Text label="Tagline (a second sentence is shown in blue)"><input maxLength={LAND_LIMIT.h2} placeholder={LAND_TEXT.h2} value={v.land.h2} onChange={(e) => land({ h2: e.target.value })} /></Text>
         <Text label="Introduction" hint="Leave a box empty to use the text shown in it."><textarea rows={3} maxLength={LAND_LIMIT.intro} placeholder={LAND_TEXT.intro} value={v.land.intro} onChange={(e) => land({ intro: e.target.value })} /></Text>
         {flip('areas', 'Show the protected areas', 'Their names, at the end of the page')}</>}
       {tab === 'apps' && <><p className="soft">Links in the <b>Get the app</b> menu, on the landing page and the sign-in page. Upload each installer to Google Drive, set sharing to <b>Anyone with the link</b>, then paste the link here. An empty box shows Coming soon.</p>

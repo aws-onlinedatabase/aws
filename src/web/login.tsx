@@ -42,7 +42,7 @@ export function Stage({ children, after, land, h1, h2 }: { children: ReactNode; 
   // The drop that lands on the station jumps on into the logo and becomes its sun.
   const scene = useRef<HTMLDivElement>(null), logo = useRef<HTMLImageElement>(null), [sun, setSun] = useState<Sun | null>();
   useLayoutEffect(() => (sun === undefined ? undefined : fly(scene.current!, logo.current!, sun)), [sun]);
-  // The first sentence, then the rest on a line of its own in a stronger color.
+  // The first sentence, then the rest in a stronger color.
   const tag = (h2 || LAND_TEXT.h2).split(/(?<=[.!?])\s+(.+)/s);
   const Tag = land ? 'header' : 'main', Title = land ? 'h1' : 'b';
   return <Tag className={`login${land ? ' land' : accent() ? ' own' : ''}${sun === undefined ? '' : sun ? ' sunny-logo' : ' plain-logo'}`}>
