@@ -30,7 +30,7 @@ export function Problems({ s, problems, reload }: { s: Row; problems: Problem[];
     {msg && <p role="status">{msg}</p>}<Err e={err} /></>;
 }
 
-const KIT: Record<string, IconName> = { ecrn: 'drop', teros: 'soil', zl6: 'signal', atmos: 'rain' };
+const KIT: Record<string, IconName> = { ecrn: 'drop', teros: 'soil', zl6: 'logger', atmos: 'rain' };
 interface Port { n: number; name: string; serial: string | null; fw: number | null; pos: number | null; cal: string | null }
 interface Device { firmware?: number | null; module?: string | null; every?: number | null; upload?: number | null; hours?: number | null; plan?: string | null; high?: boolean; ends?: number | null; lat?: number | null; lon?: number | null; elev?: number | null; since?: number | null; ports?: Port[] }
 const deviceOf = (s: Row): Device => (s.device ? JSON.parse(s.device) : {});
@@ -82,6 +82,8 @@ function useLight() {
 function Bit({ at, cls = '', tip, children }: { at: number; cls?: string; tip: [string, string][]; children: ReactNode }) {
   return <span className={`bit ${cls}`} tabIndex={0} style={{ '--i': at } as CSSProperties}>{children}<span className="tip" role="note">{tip.filter(([, v]) => v).map(([k, v]) => <span key={k}><span className="soft">{k}</span><b>{v}</b></span>)}</span></span>;
 }
+/** A value and its shorter form for a narrow line */
+const Brief = ({ v, s }: { v: string; s: string }) => <b>{v === s ? v : <><span className="full">{v}</span><span className="brief" aria-hidden="true">{s}</span></>}</b>;
 const RANK: Record<string, number> = { critical: 0, warning: 1 };
 /** The state of the station in one line: a plain answer first, then what it rests on. It follows ZENTRA Cloud, so its website is not needed. */
 function Status({ s, problems, inst }: { s: Row; problems: Problem[]; inst: Row[] }) {
@@ -91,17 +93,18 @@ function Status({ s, problems, inst }: { s: Row; problems: Problem[]; inst: Row[
   const checked = s.last_check_error ? 'Failed, tries again' : s.last_check_at ? ago(s.last_check_at) : 'Not yet', saved = s.ts ? longDay(dayOf(s.ts)) : '';
   const synced = !s.auto_sync ? 'Off' : s.last_sync_error ? 'Failed, tries again' : s.behind ? `Up to ${saved.replace(/, \d+$/, '')}` : s.last_sync_at ? ago(s.last_sync_at) : 'Not yet';
   const fit = new Map(fittings(s, inst)), kit = inst.map((x) => { const { kind, problem: p } = check(x.name, problems), idle = x.status && x.status !== 'Operational' ? String(x.status) : ''; return { x, name: /^(atmos \d+( g\d)?|ecrn-?\d+|teros \d+|zl6)/i.exec(x.name)?.[0] ?? String(x.name), icon: KIT[kind] ?? ('gauge' as IconName), bad: p ? (p.severity === 'critical' ? 'bad' : 'warn') : idle ? 'warn' : '', word: p?.title ?? (idle || (live ? 'No problem found' : off ? x.status || 'No status' : 'No new data')) }; });
-  const good = kit.filter((k) => !k.bad).length, when: [string, string][] = off ? [] : [['Status check', checked], ['Data sync', synced]];
+  const brief = (v: string) => v.replace(', tries again', '').replace(/ ago$/, '').replace(/^Up to (\w{3})\w*/, '$1'), when: [string, string][] = off ? [] : [['Status check', checked], ['Data sync', synced]];
   return <section className={`status ${tone}`} aria-label="Station status"><div className="sline" ref={line}>
     <Bit at={0} cls="pill" tip={[...problems.map((p) => [p.severity === 'critical' ? 'Critical' : 'Attention', p.title] as [string, string]), ['Logger', STATE[st]], ['Last data', now.ts ? ago(now.ts) : 'No data yet'], ...when, ['ZENTRA plan', plan?.name ?? ''], [plan?.over ? 'Plan ended' : 'Plan ends', plan ? shortDay(plan.ends) : '']]}><Icon n={icon} s={18} /><b className="long">{word}</b>{problems.length > 1 && <em className="long">+{problems.length - 1}</em>}<b className="short">{top ? `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}` : off ? 'Check is off' : word}</b></Bit>
     {!off && <><Bit at={1} cls={batt.tone} tip={[['Battery', now.batt == null ? 'No data' : `${num(now.batt, 'batt')}%, ${batt.word.toLowerCase()}${old}`]]}><i className="cellb" aria-hidden="true"><i style={{ width: `${now.batt ?? 0}%` }} /></i><span className="sr">Battery</span><b>{now.batt == null ? '–' : <Count>{`${num(now.batt, 'batt')}%`}</Count>}</b></Bit>
       <Bit at={2} cls={sig.tone} tip={[['Signal', now.signal == null ? 'No data' : `${num(now.signal, 'signal')}%, ${sig.word.toLowerCase()}${old}`]]}><i className="bars" aria-hidden="true">{[1, 25, 50, 75].map((x) => <i key={x} className={(now.signal ?? 0) >= x ? 'on' : ''} />)}</i><span className="sr">Signal</span><b>{now.signal == null ? '–' : <Count>{`${num(now.signal, 'signal')}%`}</Count>}</b></Bit>
-      <Bit at={3} cls={`when beat ${s.last_check_error ? 'warn' : ''}`} tip={[['Status check', checked], ['How often', every(CHECK_EVERY, s.check_every)]]}><Icon n="pulse" s={17} />Checked<b>{checked.replace(', tries again', '')}</b></Bit>
-      <Bit at={4} cls={`when ${s.auto_sync && s.last_sync_error ? 'warn' : ''}`} tip={[['Data sync', synced], ['How often', s.auto_sync ? every(SYNC_EVERY, s.sync_every) : 'New readings are not saved'], ['Saved up to', saved]]}><Icon n="cloud" s={17} />Synced<b>{synced.replace(', tries again', '')}</b></Bit>
-      {plan && <Bit at={5} cls={`when plan ${plan.tone}`} tip={[['ZENTRA plan', plan.name || (plan.over ? 'Ended' : 'Active')], [plan.over ? 'Ended' : 'Ends', longDay(plan.ends)]]}><Icon n="calendar" s={17} /><span>{plan.name && <span className="name">{plan.name}</span>}<span className={plan.name ? 'any' : ''}>Plan</span> {plan.over ? 'ended' : 'until'}</span><b>{shortDay(plan.ends)}</b></Bit>}</>}
+      <i className="brk" />
+      <Bit at={3} cls={`when beat ${s.last_check_error ? 'warn' : ''}`} tip={[['Status check', checked], ['How often', every(CHECK_EVERY, s.check_every)]]}><Icon n="pulse" s={17} /><span className="full">Checked</span><Brief v={checked.replace(', tries again', '')} s={brief(checked)} /></Bit>
+      <Bit at={4} cls={`when ${s.auto_sync && s.last_sync_error ? 'warn' : ''}`} tip={[['Data sync', synced], ['How often', s.auto_sync ? every(SYNC_EVERY, s.sync_every) : 'New readings are not saved'], ['Saved up to', saved]]}><Icon n="cloud" s={17} /><span className="full">Synced</span><Brief v={synced.replace(', tries again', '')} s={brief(synced)} /></Bit>
+      {plan && <Bit at={5} cls={`when plan ${plan.tone}`} tip={[['ZENTRA plan', plan.name || (plan.over ? 'Ended' : 'Active')], [plan.over ? 'Ended' : 'Ends', longDay(plan.ends)]]}><Icon n="calendar" s={17} /><span className="full">{plan.name && <span className="name">{plan.name}</span>}<span className={plan.name ? 'any' : ''}>Plan</span> {plan.over ? 'ended' : 'until'}</span><Brief v={shortDay(plan.ends)} s={shortDay(plan.ends).replace(/ \d+,/, '')} /></Bit>}</>}
     <span className="grow" />
-    {kit.length > 0 && <><ul className="kit" aria-label="Instruments">{kit.map((k, n) => <li key={k.x.id}><Bit at={n + 6} cls={k.bad} tip={[[k.x.name, k.word], ['Details', fit.get(k.x.name) ?? '']]}><Icon n={k.icon} s={17} /><span className="nm">{k.name}</span></Bit></li>)}</ul>
-      <Bit at={6} cls={`sum ${good < kit.length ? 'warn' : ''}`} tip={kit.map((k) => [k.name, k.word])}><span className="sr">Instruments without a problem</span><b>{good}/{kit.length}</b></Bit></>}
+    {off && kit.length > 0 && <i className="brk" />}
+    {kit.length > 0 && <ul className="kit" aria-label="Instruments">{kit.map((k, n) => <li key={k.x.id}><Bit at={n + 6} cls={k.bad} tip={[[k.x.name, k.word], ['Details', fit.get(k.x.name) ?? '']]}><Icon n={k.icon} s={17} /><span className="nm">{k.name}</span></Bit></li>)}</ul>}
     {off && set && <button onClick={() => openSettings('zentra')}>Set up ZENTRA</button>}</div></section>;
 }
 

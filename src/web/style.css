@@ -197,7 +197,7 @@ tbody tr:not(.paper *){animation:fade .4s backwards}tbody tr:nth-child(2):not(.p
 [data-theme=dark] .cellb{border-color:var(--blue)}[data-theme=dark] .cellb:after{background:var(--blue)}
 .bars{flex:none;display:flex;align-items:flex-end;gap:2px;height:12px}.bars i{width:3px;height:4px;border-radius:1px;background:var(--rail)}.bars i:nth-child(2){height:7px}.bars i:nth-child(3){height:9px}.bars i:nth-child(4){height:12px}.bars .on{background:var(--r3)}
 .status .bit.warn .cellb{border-color:var(--warn)}.status .bit.bad .cellb{border-color:var(--bad)}.status .bit.warn .cellb:after{background:var(--warn)}.status .bit.bad .cellb:after{background:var(--bad)}.bit.warn :is(.cellb i,.bars .on){background:var(--warn)}.bit.bad :is(.cellb i,.bars .on){background:var(--bad)}
-.kit{display:flex;gap:16px;margin:0;padding:0;list-style:none}.kit li{padding:0}.kit .bit{gap:6px}.sum,.short{display:none}.sline button{min-height:32px;padding:0 12px}
+.kit{display:flex;gap:16px;margin:0;padding:0;list-style:none}.kit li{padding:0}.kit .bit{gap:6px}.short,.brief,.brk{display:none}.sline button{min-height:32px;padding:0 12px}
 .bit>.tip{position:absolute;z-index:6;top:calc(100% + 10px);left:0;display:grid;gap:5px;width:max-content;min-width:190px;max-width:420px;padding:10px 13px;border:1px solid var(--line);border-radius:10px;background:var(--bg);box-shadow:0 10px 30px #0f22331f;font-size:12.5px;opacity:0;visibility:hidden;transform:translateY(-4px);transition:opacity .16s,transform .16s,visibility .16s;pointer-events:none}
 .kit .tip{left:auto;right:0}
 .tip>span{display:flex;justify-content:space-between;gap:22px}.tip .soft{color:var(--soft)!important;font-weight:400}.tip b,.bit.warn .tip b,.bit.bad .tip b{color:var(--ink);font-weight:600;text-align:right;white-space:normal}
@@ -205,10 +205,13 @@ tbody tr:not(.paper *){animation:fade .4s backwards}tbody tr:nth-child(2):not(.p
 .plan .any{display:none}
 @container(max-width:1420px){.status:is(.warn,.bad) .nm{display:none}.plan .name{display:none}.plan .any{display:inline}.sline{gap:18px}.kit{gap:14px}}
 @container(max-width:1250px){.nm{display:none}}
-@container(max-width:1020px){.plan{display:none}}
-@container(max-width:860px){.when{display:none}}
-@container(max-width:520px){.bars{height:14px}.bars i{width:3.5px;height:5px}.bars i:nth-child(2){height:8px}.bars i:nth-child(3){height:11px}.bars i:nth-child(4){height:14px}.cellb{width:24px;height:12px;padding:1.5px;border-width:1.5px;border-radius:3.5px;margin-right:2px}.cellb:after{right:-4px;top:2.5px;height:4px}.sline{gap:16px}.kit,.pill>.long{display:none}.pill>.short{display:block}.sum{display:flex;gap:6px}.bit{position:static}.bit>.tip{left:0;right:0;width:auto;max-width:none;top:calc(100% + 6px)}}
-@container(max-width:360px){.sline{gap:10px;padding-right:10px}.bit{gap:6px}.pill{padding:0 9px 0 7px}}
+@container(max-width:1060px){.when .full{display:none}.when .brief{display:inline}.sline{gap:15px}.kit{gap:12px}}
+/* Narrow: the answer, battery and signal on the first line, the rest on the second, so every icon stays in view. */
+@container(max-width:690px){.pill>.long,.status .grow{display:none}.pill>.short{display:block}.bit{position:static}.bit>.tip,.kit .tip{left:0;right:0;width:auto;max-width:none;top:calc(100% + 6px)}.bit>.tip span{white-space:normal}
+.sline{flex-wrap:wrap;justify-content:space-between;height:auto;gap:0 10px;padding:0 14px}.pill{order:0;margin:5px auto 5px -9px}.pill~.bit:nth-child(3){margin-left:8px}.sline>button{order:0;margin-left:auto}.brk{display:block;order:1;flex:0 0 calc(100% + 18px);height:1px;margin:0 -9px;background:var(--line)}.when,.kit{order:2;height:40px;align-items:center}.when{gap:6px}.kit{gap:13px;padding-left:11px;background:linear-gradient(var(--line),var(--line)) 0/1px 18px no-repeat}.brk+.kit{padding:0;background:none}.kit .bit{height:40px}}
+@container(max-width:520px){.bars{height:14px}.bars i{width:3.5px;height:5px}.bars i:nth-child(2){height:8px}.bars i:nth-child(3){height:11px}.bars i:nth-child(4){height:14px}.cellb{width:24px;height:12px;padding:1.5px;border-width:1.5px;border-radius:3.5px;margin-right:2px}.cellb:after{right:-4px;top:2.5px;height:4px}}
+@container(max-width:385px){.sline{gap:0 6px}.when{gap:5px}.kit{gap:9px;padding-left:9px}}
+@container(max-width:352px){.sline{padding:0 11px;gap:0 4px}.pill{margin-left:-6px}.when{gap:4px;font-size:12px}.kit{gap:6px;padding-left:0;background:none}}
 @media(prefers-reduced-motion:no-preference){
 .status .bit{animation:rise .4s calc(var(--i)*55ms) backwards cubic-bezier(.2,.7,.2,1)}
 .cellb i{animation:grow 1s .35s backwards cubic-bezier(.2,.7,.2,1)}
