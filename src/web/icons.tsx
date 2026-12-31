@@ -53,4 +53,5 @@ const PATHS = {
   eyeoff: 'M17.9 17.9A10 10 0 0 1 12 20C5 20 1 12 1 12a18 18 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 11 8 11 8a18 18 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2M1 1l22 22',
 };
 export type IconName = keyof typeof PATHS;
+export const iconPath = (n: IconName): string => PATHS[n];
 export const Icon = ({ n, s = 20, w = 1.6 }: { n: IconName; s?: number; w?: number }) => <svg className="ic" viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[n]} /></svg>;

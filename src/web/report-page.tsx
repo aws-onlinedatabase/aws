@@ -11,6 +11,7 @@ import { dueIn } from '../shared/care.ts';
 import { daysLeft } from './all-areas.tsx';
 import { loadReport, type Loaded } from './report-load.ts';
 import { AI_PARTS, reportFacts } from '../shared/report-facts.ts';
+import { Kinds } from './monthly.tsx';
 import { usePeriod } from './period.tsx';
 import { Err, Modal, RECORD_TITLES, RecordEditor, type RecordKind } from './ui.tsx';
 
@@ -76,7 +77,7 @@ export function ReportPage({ s, stations, start, all }: { s: Row; stations: Row[
   const flip = (id: string) => { const x = new Set(on); x.has(id) ? x.delete(id) : x.add(id); setOn(x); };
 
   const show = (id: string) => document.getElementById(`r-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  return <><div className="head"><div><h1>{f.own ? 'Report for chosen dates' : /Q/.test(period) ? 'Quarterly report' : 'Annual report'}</h1><p className="soft">{s.protected_area || s.name}. DENR Region 1 format.{ready ? (todo ? ` ${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : ' Ready to download.') : ''}</p></div>
+  return <><Kinds at="quarterly" /><div className="head"><div><h1>{f.own ? 'Report for chosen dates' : /Q/.test(period) ? 'Quarterly report' : 'Annual report'}</h1><p className="soft">{s.protected_area || s.name}. DENR Region 1 format.{ready ? (todo ? ` ${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : ' Ready to download.') : ''}</p></div>
       <div className="tools">{f.bar}
         <button className="primary" disabled={!ready || busy || !shown.length} onClick={word}><Icon n="down" s={18} />{busy ? 'Creating…' : 'Download Word'}</button></div></div>
     {f.dates}

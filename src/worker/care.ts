@@ -29,7 +29,7 @@ export async function gaugeCleaned(db: D1Database, st: string, by: string) {
 export async function careRoute(req: Request, env: PaEnv, id: string | undefined, sub: string | undefined, q: URLSearchParams, by: string, note: Note): Promise<unknown> {
   const db = env.DB, m = req.method;
   if (m === 'GET') {
-    const [t, v] = await db.batch<Record<string, unknown>>([db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=? ORDER BY next_on, id').bind(q.get('station')), db.prepare('SELECT id, date, done, note, by_name FROM care_visits WHERE station_id=? ORDER BY date DESC, id DESC LIMIT 50').bind(q.get('station'))]);
+    const [t, v] = await db.batch<Record<string, unknown>>([db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=? ORDER BY next_on, id').bind(q.get('station')), db.prepare('SELECT id, date, done, note, by_name FROM care_visits WHERE station_id=? AND date>=? AND date<=? ORDER BY date DESC, id DESC LIMIT 50').bind(q.get('station'), q.get('from') ?? '', q.get('to') ?? '9999')]);
     return { tasks: t.results, visits: v.results.map((x) => ({ ...x, done: JSON.parse(String(x.done)) })) };
   }
   if (m === 'DELETE') {

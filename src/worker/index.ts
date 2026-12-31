@@ -120,7 +120,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     return { ok: true };
   }
   if (a === 'report-texts') {
-    if (m === 'GET') return (await db.prepare('SELECT section, body FROM report_texts WHERE station_id=? AND period=?').bind(q.get('station'), q.get('period')).all()).results;
+    if (m === 'GET') return (await db.prepare(`SELECT section, body FROM report_texts WHERE station_id=? AND period=?${q.has('section') ? ' AND section=?' : ''}`).bind(q.get('station'), q.get('period'), ...(q.has('section') ? [q.get('section')] : [])).all()).results;
     const b = await req.json<Record<string, string>>();
     if (![b.station, b.period, b.section].every((x) => typeof x === 'string' && x) || (b.body && (typeof b.body !== 'string' || b.body.length > 1_500_000))) throw new Bad('The text or image is missing or too large.');
     const at = [b.station, b.period, b.section], ai = [b.station, b.period, `report ${b.section}`];
