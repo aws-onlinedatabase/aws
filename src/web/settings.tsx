@@ -19,7 +19,7 @@ import { ACCENTS, accent, mode, setLook, type Mode } from './look.ts';
 import { LAND_LIMIT, LAND_TEXT } from '../shared/landing.ts';
 const StationMap = lazy(() => import('./map.tsx')), Landing = lazy(() => import('./landing.tsx'));
 export interface Area { code: string; name: string; short: string | null; zentra: boolean }
-export interface Ctx { areas: Area[]; area?: Area; /** of the chosen area */ stations: Row[]; /** of every area this account may see */ all: Row[]; /** databases waiting for a new protected area */ spare: number; configured: Record<string, boolean>; reload: () => void; choose: (pa: string) => void; setSite: (s: Site) => void }
+export interface Ctx { /** About opens as a page to read, not to edit. */ read?: boolean; areas: Area[]; area?: Area; /** of the chosen area */ stations: Row[]; /** of every area this account may see */ all: Row[]; /** databases waiting for a new protected area */ spare: number; configured: Record<string, boolean>; reload: () => void; choose: (pa: string) => void; setSite: (s: Site) => void }
 export const initials = (n: string) => (n.trim().split(/[\s.]+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join('') || '?').toUpperCase();
 const admin = () => session.me?.role === 'admin', has = (...p: Perm[]) => !!session.me && allow(session.me, ...p);
 export const count = (n: number, one: string, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -98,7 +98,7 @@ function VideoSet() {
 }
 const ABOUT = [['about', 'About'], ['landing', 'Landing page'], ['apps', 'Downloads']] as const;
 function About({ c }: { c: Ctx }) {
-  const [tab, setTab] = useState<(typeof ABOUT)[number][0]>('about'), [v, set] = useState(session.site), [see, setSee] = useState(false), { err, msg, busy, run } = useRun(), [saved, setSaved] = useState('');
+  const [tab, setTab] = useState<(typeof ABOUT)[number][0]>('about'), [v, set] = useState(session.site), [see, setSee] = useState(!!c.read), { err, msg, busy, run } = useRun(), [saved, setSaved] = useState('');
   const show = <><Rich t={v.about} />{v.dpo && <p className="soft">Data Protection Officer: {v.dpo}</p>}<p className="soft">Developed by John Paul V. Ibo</p></>;
   if (!admin()) return show;
   const land = (x: Partial<Site['land']>) => set({ ...v, land: { ...v.land, ...x } });
@@ -118,7 +118,7 @@ function About({ c }: { c: Ctx }) {
         {flip('areas', 'Show the protected areas', 'Their names, at the end of the page')}</>}
       {tab === 'apps' && <><p className="soft">Links in the <b>Get the app</b> menu, on the landing page and the sign-in page. Upload each installer to Google Drive, set sharing to <b>Anyone with the link</b>, then paste the link here. An empty box shows Coming soon.</p>
         {([['android', 'Android (.apk)'], ['win', 'Windows (.exe or .zip)'], ['mac', 'Mac (.dmg or .zip)']] as const).map(([k, t]) => <Text key={k} label={t}><input type="url" inputMode="url" maxLength={1000} placeholder="https://drive.google.com/file/d/…/view" value={v.apps[k]} onChange={(e) => set({ ...v, apps: { ...v.apps, [k]: e.target.value } })} /></Text>)}</>}
-      <Err e={err} /><div className="end">{msg && saved === tab && <span role="status">{msg}</span>}{tab !== 'apps' && <button type="button" onClick={() => setSee(!see)}>{see && tab === 'about' ? 'Edit' : 'Preview'}</button>}<button className="primary" disabled={busy}>Save</button></div></form>
+      <Err e={err} /><div className="end">{msg && saved === tab && <span role="status">{msg}</span>}{tab !== 'apps' && <button type="button" onClick={() => setSee(!see)}>{see && tab === 'about' ? 'Edit' : 'Preview'}</button>}{!(c.read && see && tab === 'about') && <button className="primary" disabled={busy}>Save</button>}</div></form>
     {tab === 'landing' && <VideoSet />}{tab === 'landing' && see && createPortal(<Peek close={() => setSee(false)}><Landing land={v.land} areas={c.areas.map((a) => a.name)} videos={session.videos} still /></Peek>, document.body)}</>;
 }
 /** The landing page with texts that are not saved yet, over the whole screen. */
@@ -262,11 +262,11 @@ const GROUPS: Section[][] = [
 ];
 /** The Settings window: 920 × 720 on a computer, full screen with a list first on a phone. */
 export function Settings({ start, close, c }: { start: string; close: () => void; c: Ctx }) {
-  const el = useRef<HTMLDialogElement>(null), body = useRef<HTMLDivElement>(null), [sec, setSec] = useState(start), groups = GROUPS.map((g) => g.filter((s) => s.ok())).filter((g) => g.length);
+  const el = useRef<HTMLDialogElement>(null), body = useRef<HTMLDivElement>(null), [sec, setSec] = useState(start === 'about-read' ? 'about' : start), [read, setRead] = useState(start === 'about-read'), groups = GROUPS.map((g) => g.filter((s) => s.ok())).filter((g) => g.length);
   useEffect(() => { el.current!.showModal(); }, []);
-  const s = groups.flat().find((x) => x.id === sec) ?? groups[0][0], go = (id: string) => { setSec(id); body.current?.scrollTo(0, 0); };
+  const s = groups.flat().find((x) => x.id === sec) ?? groups[0][0], go = (id: string) => { setSec(id); setRead(false); body.current?.scrollTo(0, 0); };
   return <dialog ref={el} className={sec ? 'set' : 'set hub'} aria-label="Settings" onCancel={(e) => { if (e.target !== el.current) return; e.preventDefault(); close(); }}>
     <header><button className="iconb back" aria-label="Back to all settings" onClick={() => setSec('')}><Icon n="chev" /></button><div><h2>Settings</h2><p>Your account, the system and your stations.</p></div><h2 className="ph">{sec ? s.label : 'Settings'}</h2><button className="iconb" aria-label="Close settings" onClick={close}><Icon n="x" /></button></header>
     <div className="cols"><nav aria-label="Settings sections"><div className="ph-me"><Me /></div>{groups.map((g) => <div key={g[0].id}>{g.map((x) => <button key={x.id} aria-current={x.id === s.id ? 'page' : undefined} onClick={() => go(x.id)}><Icon n={x.icon} s={15} /><span>{x.label}</span><Icon n="chev" s={14} /></button>)}</div>)}</nav>
-      <div className={s.wide ? 'body wide-b' : 'body'} ref={body}><div><h2 className="sd-t">{s.label}</h2>{s.area && <AreaPick c={c} />}{s.area && !c.area ? null : <div key={s.id + (s.area ? c.area?.code : '')}>{s.el(c)}</div>}</div></div></div></dialog>;
+      <div className={s.wide ? 'body wide-b' : 'body'} ref={body}><div><h2 className="sd-t">{s.label}</h2>{s.area && <AreaPick c={c} />}{s.area && !c.area ? null : <div key={s.id + (s.area ? c.area?.code : '')}>{s.el({ ...c, read })}</div>}</div></div></div></dialog>;
 }
