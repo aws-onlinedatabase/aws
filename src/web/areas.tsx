@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ago, api, session, type Row } from './api.ts';
+import { ago, api, may, session, type Row } from './api.ts';
 import { Icon } from './icons.tsx';
 import type { Area } from './settings.tsx';
 import { latest, level, state } from './station.ts';
@@ -54,14 +54,14 @@ export function PickArea({ areas, area, stations, station, choose, all }: { area
   return <><i className="grab" aria-hidden="true" />
     {areas.length > 1 && <><h2>Protected area</h2><ul className="picks">{areas.map((p) => line(p.code, p.name, p.code === area.code, () => choose(p.code, p.code === area.code ? station?.id : '')))}</ul></>}
     {stations.length > 1 && <><h2>Station</h2><ul className="picks">{stations.map((x) => line(x.id, x.name, x.id === station?.id, () => choose(area.code, x.id)))}</ul></>}
-    {areas.length > 1 && <button className="seeall" onClick={all}>See the status of all areas<Icon n="chev" s={16} /></button>}</>;
+    {areas.length > 1 && <button className="seeall" onClick={all}>Status, comparison and reports of all areas<Icon n="chev" s={16} /></button>}</>;
 }
 
 const hello = () => { const h = new Date(Date.now() + 288e5).getUTCHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 /** The first page of an account that sees several protected areas. `to` is the page that opens after the choice. */
 export function Areas({ areas, stations, alerts, last, to, choose }: { areas: Area[]; stations: Row[]; alerts: Row[]; last: string; to: string; choose: (code: string) => void }) {
   const who = (session.me?.name ?? '').trim().split(/\s+/)[0] || session.me?.username;
-  return <section className="areas"><h1>{hello()}, {who}</h1><p className="soft">{to ? `Choose a protected area to open its ${to}.` : 'Choose a protected area to work on.'} You can change it any time <span className="wide">at the top</span><span className="slim">with the Area button below</span>.</p>
+  return <section className="areas"><h1>{hello()}, {who}</h1><p className="soft">{to ? `Choose a protected area to open its ${to}.` : 'Choose a protected area to work on.'} You can change it any time <span className="wide">at the top</span><span className="slim">with the Area button below</span>.</p><Tabs at="status" />
     <ul>{areas.map((p) => {
       const own = stations.filter((x) => x.pa === p.code), s = own.reduce<Row | undefined>((a, x) => (!a || (x.ts ?? 0) > (a.ts ?? 0) ? x : a), undefined), st = s && state(s), n = alerts.filter((x) => own.some((o) => o.auto_check && o.pa === x.pa && o.id === x.station_id)).length, now = s && latest(s), at = now?.ts;
       return <li key={p.code}><button className="acard" onClick={() => choose(p.code)}><Shape code={p.code} /><span className="abody">
@@ -70,4 +70,9 @@ export function Areas({ areas, stations, alerts, last, to, choose }: { areas: Ar
           {now?.batt != null && <span className={level(now, 'batt').tone}><i className="cellb" aria-hidden="true"><i style={{ width: `${now.batt}%` }} /></i><span className="sr">Battery</span>{Math.round(now.batt)}%</span>}{now?.signal != null && <span className={level(now, 'signal').tone}><i className="bars" aria-hidden="true">{[1, 25, 50, 75].map((x) => <i key={x} className={now.signal! >= x ? 'on' : ''} />)}</i><span className="sr">Signal</span>{Math.round(now.signal)}%</span>}</span> : <span className="anone">{s ? 'No readings yet' : 'No weather station yet'}</span>}
         <span className="afoot"><span>{n > 0 && <b className="bad">{n} {n === 1 ? 'problem' : 'problems'}</b>}{at ? `${n ? ' · ' : 'Last data '}${ago(at)}` : s ? 'Waiting for data' : 'Open to add one'}</span><span className="aopen">Open<Icon n="chev" s={15} /></span></span></span></button></li>;
     })}</ul></section>;
+}
+export type View = 'status' | 'compare' | 'reports';
+export function Tabs({ at }: { at: View }) {
+  const list: [View, string][] = [['status', 'Status'], ['compare', 'Compare'], ...(may('GET', 'report-texts') ? [['reports', 'Reports'] as [View, string]] : [])];
+  return <div className="seg full2 vtabs" role="group" aria-label="All protected areas">{list.map(([k, l]) => <button key={k} aria-pressed={at === k} onClick={() => { location.hash = k === 'status' ? '#/areas' : `#/areas/${k}`; }}>{l}</button>)}</div>;
 }

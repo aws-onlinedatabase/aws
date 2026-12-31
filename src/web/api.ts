@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Videos } from '../shared/video.ts';
 import { can, type Perms, type Role } from '../shared/roles.ts';
+import { DUE_DAYS } from '../shared/quarter.ts';
 import { LAND, NO_APPS, type Apps, type Land } from '../shared/landing.ts';
 export interface Me { id: number; username: string; name: string | null; role: Role; must_change: boolean; pa: string | null; all?: boolean; email: string | null; perm?: Perms }
 export type { Videos } from '../shared/video.ts';
-export interface Site { name: string; subtitle: string; logo: string; about: string; dpo: string; land: Land; apps: Apps }
+export interface Site { name: string; subtitle: string; logo: string; about: string; dpo: string; land: Land; apps: Apps; due: number }
 /** The signed-in account. Set before any page is drawn; the server checks every request again. */
-export const session: { me: Me | null; pa: string; area: string; site: Site; videos: Videos; canReset: boolean } = { me: null, pa: '', area: '', canReset: false, videos: {}, site: { name: 'Weather Station', subtitle: '', logo: '', about: '', dpo: '', land: LAND, apps: NO_APPS } };
+export const session: { me: Me | null; pa: string; area: string; site: Site; videos: Videos; canReset: boolean } = { me: null, pa: '', area: '', canReset: false, videos: {}, site: { name: 'Weather Station', subtitle: '', logo: '', about: '', dpo: '', land: LAND, apps: NO_APPS, due: DUE_DAYS } };
 export const may = (method: string, table: string, sub?: string) => !!session.me && can(session.me, method, table, sub);
 export const mayEdit = (table: string, sub?: string) => may('POST', table, sub);
 /** Opens the Settings window on one section, from anywhere. */
@@ -18,7 +19,7 @@ export type Row = Record<string, any>;
  */
 const kept = new Map<string, { at: number; got: Promise<any> }>(), KEEP = 30 * 60e3;
 let newest = '';
-export const keeps = (path: string) => /^stations\/[^/]+\/(daily|week|readings|table)\?/.test(path) && !/[?&]size=2000(&|$)/.test(path);
+export const keeps = (path: string) => /^stations\/[^/]+\/(daily|week|readings|table|hours)\?|^all-areas\?/.test(path) && !/[?&]size=2000(&|$)/.test(path);
 export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   if (method !== 'GET') { kept.clear(); return ask<T>(path, method, body).finally(() => kept.clear()); }
   if (path === 'overview') {
@@ -37,7 +38,7 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
 }
 async function ask<T>(path: string, method: string, body?: unknown): Promise<T> {
   // The server gives non-administrators their own protected area whatever is sent here.
-  if (session.pa && !/[?&]pa=/.test(path) && !/^(auth\/|users|overview|site|video|roles|storage|usage|activity|area-name|zentra-add|mail|ai-settings)/.test(path)) path += `${path.includes('?') ? '&' : '?'}pa=${session.pa}`;
+  if (session.pa && !/[?&]pa=/.test(path) && !/^(auth\/|users|overview|site|video|roles|storage|usage|activity|area-name|all-areas|zentra-add|mail|ai-settings)/.test(path)) path += `${path.includes('?') ? '&' : '?'}pa=${session.pa}`;
   const r = await fetch('/api/' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: `The server answered HTTP ${r.status}.` })) as any;
   if (r.status === 401 && !path.startsWith('auth/')) dispatchEvent(new Event('signed-out'));

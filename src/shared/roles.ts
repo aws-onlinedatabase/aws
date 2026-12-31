@@ -33,6 +33,9 @@ export function needs(method: string, resource: string, sub?: string): Perm[] | 
     case 'stations': if (get) return []; if (method === 'POST' && sub === 'readings') return ['import']; if (method === 'POST' && (sub === 'notify' || sub === 'gauge-cleaned')) return ['fix']; return method === 'PUT' && !sub ? ['st_station', 'st_map', 'st_alerts', 'st_zentra'] : null;
     case 'instruments': return get ? [] : ['st_station'];
     case 'events': case 'data_requests': return get ? ['records', 'reports'] : method === 'DELETE' ? ['delete'] : ['add'];
+    case 'all-areas': return [];
+    case 'care': return get ? [] : ['fix'];
+    case 'report-state': return get ? [] : ['genreport'];
     case 'report-texts': return get ? ['reports'] : ['genreport'];
     case 'ai': return get ? [] : ['genreport'];
     case 'contacts': case 'test-contact': return ['st_alerts'];

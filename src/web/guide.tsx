@@ -8,22 +8,25 @@ const admin = () => session.me?.role === 'admin';
 /** The steps name the buttons as they are written in the app. Change them together. */
 export const GUIDE: Part[] = [
   { id: 'start', name: 'Basics', ok: () => true, steps: [
-    ['Look at the station', <><b>Overview</b> shows if the station is online, its battery and signal, and the latest weather.</>],
+    ['Look at the station', <><b>Overview</b> shows if the station is online, its battery and signal, the latest weather and the best time for field work. The small lines show the last 24 hours.</>],
     ['Check what needs attention', <>Tap the <b>bell</b> at the top. It lists the open problems of the station, such as a weak signal or low battery.</>],
     ['Get alerts on your phone', <><b>Settings</b>, <b>Notifications</b>. Turn on alerts for this device and choose the kinds you want. Do this on each phone or computer.</>],
     ['Study the data', <><b>Analysis</b>. Choose the period, then a measurement. Each graph says what the values mean. The download icon saves it as a picture.</>],
+    ['See the month at a glance', <><b>Analysis</b>, <b>Weather calendar</b>. Tap a day to see its rain, temperature and wind, and the events recorded on it.</>],
     ['Compare two measurements', <><b>Analysis</b>, <b>Compare</b>. It shows how strongly the two move together, when it happened and what it means.</>],
     ['Install the app', <>Tap your initials at the top, then <b>Install app</b>. It opens from your home screen like other apps.</>],
   ] },
   { id: 'data', name: 'Data and report', ok: () => mayEdit('events') || mayEdit('report-texts'), steps: [
     ['Bring in the readings', <>Where the ZENTRA sync is on, the readings arrive by themselves. If not, open <b>Database</b>, <b>Zentra</b>, then the <b>Import CSV</b> icon and choose the file from ZENTRA Cloud. Importing the same file twice does not create duplicates.</>],
+    ['Care for the station', <>On the <b>Overview</b>, open <b>Station care</b>. It lists what to clean and check. Tap <b>Done</b>, or <b>Record a visit</b>, and the next date is set by itself.</>],
     ['Record the events', <><b>Database</b>. Add the disasters, the programs, activities and projects, and the data requests of the quarter. They go into the report.</>],
     ['Open the report', <><b>Report</b>. Choose the year and the quarter, or <b>Year</b>. The tables and graphs are filled in from the readings.</>],
     ['Complete what is missing', <><b>To fill in</b> lists the details that are left. Tap one to write it. If the AI Assistant is on, it can write a draft for some parts. Read and correct the draft before you approve it.</>],
-    ['Download the report', <>Untick the parts you do not need, then <b>Download Word</b>. Check the file before you submit it.</>],
+    ['Download the report', <>Untick the parts you do not need, then <b>Download Word</b>. Check the file before you submit it, then tap <b>Mark as submitted</b>.</>],
   ] },
   { id: 'admin', name: 'Admin', ok: admin, steps: [
     ['Choose the protected area', <>Choose it when the app opens. To change it, use the list at the top on a computer, or the <b>Area</b> button on a phone.</>],
+    ['Look at all areas', <>On the page with all protected areas, <b>Compare</b> puts their weather side by side, and <b>Reports</b> shows how far each quarterly report is. There you can set the due date and remind the teams.</>],
     ['Connect the logger', <><b>Settings</b>, <b>ZENTRA</b>. Type the logger serial and the ZENTRA Cloud API key, then <b>Connect</b>. The status check and the data sync have their own schedule.</>],
     ['Set the alerts', <><b>Settings</b>, <b>Alerts</b>. Choose when a battery, signal or tilt becomes a problem, and who receives the message.</>],
     ['Add the boundary', <><b>Settings</b>, <b>Map</b>. Upload the GeoJSON or KML file of the protected area.</>],

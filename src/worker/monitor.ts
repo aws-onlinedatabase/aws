@@ -93,6 +93,17 @@ export async function applyFindings(env: PaEnv, s: Station, found: Finding[], no
   await Promise.all(contacts.flatMap((c) => messages.filter((m) => m.critical || !c.critical_only).map((m) => send(env, c, m.subject, m.text).catch((e) => console.error('notify failed', c.channel, String(e))))));
 }
 
+/** A reminder, not a problem: to the devices that want this kind, and to the contacts who do not ask for serious alerts only. */
+export async function tellTeam(env: PaEnv, s: { id: string; name: string }, m: { rule: string; title: string; body: string; page: string }): Promise<{ sent: number; failed: number }> {
+  const url = `/?pa=${encodeURIComponent(env.pa)}&station=${encodeURIComponent(s.id)}#/${m.page}`;
+  const dev = await pushArea(env, (wants) => (wants(m.rule, false) ? { title: m.title, body: m.body.slice(0, 900), tag: `${s.id}-${m.rule}`, url, critical: false } : null)).catch((e) => { console.error('push', s.id, String(e)); return { sent: 0, failed: ['push'] }; });
+  const to = (await env.DB.prepare('SELECT station_id, channel, address, critical_only FROM contacts WHERE critical_only=0 AND (station_id IS NULL OR station_id=?)').bind(s.id).all<Contact>()).results;
+  const res = await Promise.allSettled(to.map((c) => send(env, c, m.title, m.body)));
+  for (const r of res) if (r.status === 'rejected') console.error('notify failed', String(r.reason));
+  const bad = res.filter((r) => r.status === 'rejected').length;
+  return { sent: dev.sent + to.length - bad, failed: dev.failed.length + bad };
+}
+
 const localDay = (t: number) => new Date((t + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
 
 /** Someone pressed "Notify the team": send the current problems of one station to its contacts. */

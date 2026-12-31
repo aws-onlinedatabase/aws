@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { addDays, longDay, useApi, type Row } from './api.ts';
 import { Count } from './motion.tsx';
 import { Chart, trendOption, trendSpecs, weatherOption, type Slot, type Spec } from './charts.tsx';
+import { WeatherCalendar } from './calendar.tsx';
 import { Compare } from './compare.tsx';
 import { Icon } from './icons.tsx';
 import { MeasurePage } from './measure.tsx';
@@ -28,7 +29,7 @@ const TABS = [MEASURES[0], LIGHTNING, ...MEASURES.slice(1)];
 /** The measurement stays chosen while moving between pages. */
 let kept = 'rain';
 export function Analysis({ s }: { s: Row }) {
-  const { from, to, ok, own, last, label, bar, dates } = usePeriod(s);
+  const { from, to, ok, own, last, label, bar, dates, setOwn } = usePeriod(s);
   // Ninety days more than the period, to know the normal pressure of the station.
   const { data: past, error } = useApi<Daily[]>(ok ? `stations/${s.id}/daily?from=${addDays(from, -90)}&to=${to}` : null), data = useMemo(() => past?.filter((r) => r.day >= from) ?? null, [past, from]);
   const [tab, setTab] = useState<string>(kept);
@@ -43,12 +44,16 @@ export function Analysis({ s }: { s: Row }) {
   const make = useCallback((t: any) => weatherOption(slots, t, (i) => (slots.length > 45 ? slots[i].day.endsWith('-15') : i % Math.ceil(slots.length / 8) === 0)), [slots]);
   const span = `${own ? '' : `${label}, `}${longDay(from)} to ${longDay(to)}`;
   const sunNote = sunBad.length > 0 && <p className="note"><Icon n="sun" />The solar radiation sensor recorded no midday sunlight on {sunBad.length} {sunBad.length === 1 ? 'day' : 'days'} (last: {longDay(sunBad.at(-1)!)}). Those days are left out of the solar graphs.</p>;
+  const cal = tab === 'calendar', nav = <><button className="calb" onClick={() => { kept = 'calendar'; setTab('calendar'); scrollTo(0, 0); }}><Icon n="calendar" s={19} />Weather calendar<Icon n="chev" s={16} /></button><div className="mnav" role="group" aria-label="Measurement">{[...TABS, { id: 'health', name: 'Station health', icon: 'batt' as const }, { id: 'compare', name: 'Compare', icon: 'compare' as const }, { id: 'all', name: 'All graphs', icon: 'chart' as const }].map((x) => <button key={x.id} aria-pressed={tab === x.id} onClick={() => { kept = x.id; setTab(x.id); }}><Icon n={x.icon} s={20} />{x.name}</button>)}</div></>;
+  // The week around a day, so its 15-minute readings are shown next to the days before and after.
+  const see = (day: string, id: string) => { const a = addDays(day, -3), z = addDays(day, 3), to = z > last ? last : z; setOwn({ from: z > last ? addDays(last, -6) : a, to }); kept = id; setTab(id); scrollTo(0, 0); };
+  if (cal) return <><div className="head"><div><h1>Weather calendar</h1><p className="soft">{s.protected_area || s.name}</p></div><div className="tools"><button onClick={() => { kept = 'rain'; setTab('rain'); }}><Icon n="chart" s={17} />Measurements</button></div></div><WeatherCalendar s={s} start={to < last ? to : last} see={see} /></>;
   return <><div className="head"><div><h1>{own ? 'Chosen dates' : label}</h1><p className="soft">{s.protected_area || s.name}. {ok ? `${longDay(from)} to ${longDay(to)}` : 'Choose both dates'}{n ? `, ${n.toLocaleString()} readings` : ''}</p></div>
       <div className="tools">{bar}</div></div>
     {dates}
     <Err e={error} />{!data && !error && ok && <p className="soft">Loading…</p>}
     {data && !d.length && <section className="empty"><Icon n="chart" s={44} w={1.2} /><h2>No data for this period</h2><p className="soft">Choose another period{s.ts ? `. The last reading is from ${longDay(last)}.` : ' or import data first.'}</p></section>}
-    {d.length > 0 && <div className="mnav" role="group" aria-label="Measurement">{[...TABS, { id: 'health', name: 'Station health', icon: 'batt' as const }, { id: 'compare', name: 'Compare', icon: 'compare' as const }, { id: 'all', name: 'All graphs', icon: 'chart' as const }].map((x) => <button key={x.id} aria-pressed={tab === x.id} onClick={() => { kept = x.id; setTab(x.id); }}><Icon n={x.icon} s={20} />{x.name}</button>)}</div>}
+    {d.length > 0 && nav}
     {tab === 'sun' || tab === 'all' || tab === 'compare' ? sunNote : null}
     {d.length > 0 && tab !== 'all' && tab !== 'compare' && <MeasurePage key={`${tab} ${from} ${to}`} s={s} m={TABS.find((x) => x.id === tab) ?? null} d={d} past={past!} g={g} period={span} />}
     {d.length > 0 && tab === 'compare' && <Compare key={`${from} ${to}`} s={s} d={d} g={g} period={span} />}

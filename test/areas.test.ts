@@ -9,6 +9,9 @@ import { zentraKey } from '../src/worker/zentra-settings.ts';
 import { DAY_SQL } from '../src/worker/db.ts';
 import { applyFindings, jobs, runAll, runNow } from '../src/worker/monitor.ts';
 import { KINDS } from '../src/shared/notices.ts';
+import { addMonths, USUAL } from '../src/shared/care.ts';
+import { finished } from '../src/shared/quarter.ts';
+import { remind } from '../src/worker/care.ts';
 import { KEYS } from '../src/shared/params.ts';
 
 let env: Env, close: () => Promise<void>;
@@ -630,5 +633,51 @@ describe('protected areas', () => {
       expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.lbpl.body.endpoint })).status).toBe(200);
       status = 410; expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.lbpl.body.endpoint })).status).toBe(400); expect((await call('lbpl', 'push/state', 'POST', { endpoint: dev.lbpl.body.endpoint })).body.on).toBe(false);
     } finally { globalThis.fetch = real; await env.DB.prepare('DELETE FROM push_subs').run(); }
+  });
+});
+
+describe('station care, report tracker and all areas', () => {
+  const st = 'z6-111', day = (n: number) => new Date(Date.now() + 288e5 + n * 864e5).toISOString().slice(0, 10);
+  it('keeps the care list, records visits and sets the next dates', async () => {
+    expect((await call('look', 'care/usual', 'POST', { station: st, next_on: day(-1) })).status).toBe(403);
+    for (let i = 0; i < 2; i++) expect((await call('lbpl', 'care/usual', 'POST', { station: st, next_on: day(-1) })).status).toBe(200);
+    let c = (await call('look', `care?station=${st}`)).body; expect(c.tasks.length).toBe(USUAL.length);
+    const g = c.tasks.find((t: any) => t.name === 'Clean the rain gauge');
+    expect((await call('lbpl', 'care/visit', 'POST', { station: st, date: day(1), tasks: [g.id] })).status).toBe(400);
+    expect((await call('lbpl', 'care/visit', 'POST', { station: st, date: day(0), tasks: [] })).status).toBe(400);
+    expect((await call('lbpl', 'care/visit', 'POST', { station: st, date: day(0), tasks: [g.id], other: 'Changed the batteries', note: 'Leaves' })).status).toBe(200);
+    c = (await call('lbpl', `care?station=${st}`)).body;
+    expect(c.tasks.find((t: any) => t.id === g.id).next_on).toBe(addMonths(day(0), 3));
+    expect(c.visits[0]).toMatchObject({ date: day(0), done: ['Clean the rain gauge', 'Changed the batteries'], note: 'Leaves' });
+    expect((await inPa(env, 'LBPL')!.DB.prepare('SELECT gauge_cleaned_on g FROM stations WHERE id=?').bind(st).first<any>()).g).toBe(day(0));
+    // A visit written down later does not move the next date back.
+    await call('lbpl', 'care/visit', 'POST', { station: st, date: day(-200), tasks: [g.id] });
+    c = (await call('lbpl', `care?station=${st}`)).body; expect(c.tasks.find((t: any) => t.id === g.id).next_on).toBe(addMonths(day(0), 3));
+    expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean it', months: 5, next_on: day(3) })).status).toBe(400);
+    expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean the rain gauge', months: 6, next_on: day(3) })).status).toBe(200);
+    expect((await call('bessang', `care?station=${st}`)).body).toEqual({ tasks: [], visits: [] });
+    expect((await call('bessang', 'care/visit', 'POST', { station: st, date: day(0), other: 'x' })).status).toBe(400);
+    expect((await call('lbpl', `care/${c.visits.at(-1).id}/visit`, 'DELETE')).status).toBe(200);
+    expect((await call('lbpl', `care?station=${st}`)).body.visits.length).toBe(c.visits.length - 1);
+  });
+  it('reminds once for each due date', async () => {
+    const db = inPa(env, 'LBPL')!.DB, open = async () => (await db.prepare('SELECT COUNT(*) n FROM care_tasks WHERE told=next_on').first<any>()).n;
+    expect(await open()).toBe(0); await remind(env, day(0)); const n = await open(); expect(n).toBe(USUAL.length - 1);
+    await remind(env, day(0)); expect(await open()).toBe(n);
+  });
+  it('follows a report until it is submitted', async () => {
+    const q = `station=${st}&period=2025-Q4`, put = (who: string, b: object) => call(who, 'report-state', 'PUT', { station: st, period: '2025-Q4', ...b });
+    expect((await call('lbpl', `report-state?${q}`)).body).toEqual({}); expect((await put('look', { submitted: true })).status).toBe(403);
+    expect(finished((await put('lbpl', { downloaded: true, left: 2 })).body)).toBe(false); expect(finished((await put('lbpl', { downloaded: true, left: 0 })).body)).toBe(true);
+    await put('lbpl', { downloaded: true, left: 2 }); expect(finished((await put('lbpl', { submitted: true })).body)).toBe(true); expect((await put('lbpl', { submitted: false })).body.submitted).toBeUndefined();
+    expect((await call('lbpl', 'report-state', 'PUT', { station: st, period: '2025', submitted: true })).status).toBe(400);
+    expect((await call('lbpl', 'report-state/remind', 'POST', { station: st, period: '2025-Q4', left: 1 })).status).toBe(400); // nobody is set to receive it
+    expect((await call('admin', 'site', 'PUT', { due: 0 })).status).toBe(400); expect((await call('admin', 'site', 'PUT', { due: 20 })).body.due).toBe(20); expect((await call('lbpl', 'site', 'PUT', { due: 5 })).status).toBe(403);
+    await call('admin', 'site', 'PUT', { due: 15 });
+  });
+  it('compares the areas for those who see all of them, and gives the usual heat of each hour', async () => {
+    expect((await call('lbpl', 'all-areas?from=2025-11-01&to=2025-11-30')).status).toBe(403); expect((await call('admin', 'all-areas?from=2025-01-01&to=2025-12-31')).status).toBe(400);
+    const a = (await call('admin', 'all-areas?from=2025-11-01&to=2025-11-30')).body; expect(a.find((x: any) => x.pa === 'LBPL').days.some((d: any) => d.station_id === st)).toBe(true);
+    expect((await call('lbpl', `stations/${st}/hours?at=${T}`)).body).toEqual([{ h: ((T + 28800) / 3600) % 24 | 0, hi: 25, n: 1 }]);
   });
 });

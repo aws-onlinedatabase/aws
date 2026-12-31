@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { dropBadSolar, periodRange, type Daily } from '../shared/analysis.ts';
-import { api, mayEdit, openSettings, type Row } from './api.ts';
+import { dropBadSolar, periodRange } from '../shared/analysis.ts';
+import { api, longDay, manila, mayEdit, openSettings, session, today, useApi, type Row } from './api.ts';
 import { toDataUrl } from './charts.tsx';
 import { Icon } from './icons.tsx';
-import { build, type Input } from './content.ts';
+import { build } from './content.ts';
 import { cover, FILL, parts, PERMANENT, type Block, type Item } from './report.ts';
 import { DraftBox } from './ai.tsx';
-import type { Draft } from '../shared/ai.ts';
+import { dueDay, finished, isQuarter, quarterOf, type ReportState } from '../shared/quarter.ts';
+import { dueIn } from '../shared/care.ts';
+import { daysLeft } from './all-areas.tsx';
+import { loadReport, type Loaded } from './report-load.ts';
 import { AI_PARTS, reportFacts } from '../shared/report-facts.ts';
 import { usePeriod } from './period.tsx';
 import { Err, Modal, RECORD_TITLES, RecordEditor, type RecordKind } from './ui.tsx';
@@ -48,16 +51,12 @@ function MapEdit({ has, save }: { has: boolean; save: (v: string) => Promise<voi
 }
 
 const ALL = ['I', 'II', 'III', 'IV', 'V'];
-export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
-  const f = usePeriod(s), period = f.key, r = f.ok ? periodRange(period) : null;
-  const [data, setData] = useState<{ period: string; input: Input; saved: Record<string, string>; ai: { ready: boolean; drafts: Draft[] } } | null>(null), [n, bump] = useState(0), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+export function ReportPage({ s, stations, start, all }: { s: Row; stations: Row[]; /** the quarter to open */ start: string; /** the way to the reports of all areas */ all: boolean }) {
+  const f = usePeriod(s, start), period = f.key, r = f.ok ? periodRange(period) : null;
+  const [data, setData] = useState<Loaded | null>(null), [n, bump] = useState(0), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const [on, setOn] = useState(new Set(ALL)), [open, setOpen] = useState(''), [edit, setEdit] = useState<Item | null>(null);
   useEffect(() => { let live = true; setErr(null); if (!r) return;
-    (async () => {
-      const st = `station=${s.id}`, rest = stations.filter((x) => x.id !== s.id && x.ts);
-      const [ai, all, instruments, ev, rq, own, perm, ...oth] = await Promise.all([api<{ ready: boolean; drafts: Draft[] }>(`ai/report?${st}&period=${period}`), api<Daily[]>(`stations/${s.id}/daily?from=2020-01-01&to=${r.to}`), api<Row[]>(`instruments?${st}`), api<Row[]>(`events?${st}`), api<Row[]>(`data_requests?${st}`), api<Row[]>(`report-texts?${st}&period=${period}`), api<Row[]>(`report-texts?${st}&period=all`), ...rest.map((x) => api<Daily[]>(`stations/${x.id}/daily?from=${r.from}&to=${r.to}`))]);
-      if (live) setData({ period, ai, saved: Object.fromEntries([...own, ...perm].map((t) => [t.section, t.body])), input: { station: s, period, all, daily: all.filter((d) => d.day >= r.from), instruments, events: ev.filter((e) => e.date_from <= r.to && (e.date_to || e.date_from) >= r.from), requests: rq.filter((x) => x.date >= r.from && x.date <= r.to), others: rest.map((x, i) => ({ name: x.name, daily: oth[i] })) } });
-    })().catch((e) => live && setErr(e.message)); return () => { live = false; }; }, [JSON.stringify(s), period, n]); // not on every refresh of the overview
+    loadReport(s, stations, period).then((x) => live && setData(x), (e) => live && setErr(e.message)); return () => { live = false; }; }, [JSON.stringify(s), period, n]); // not on every refresh of the overview
   const ready = data?.period === period && data.input.daily.length > 0 ? data : null;
   const c = useMemo(() => (ready ? build(ready.input) : null), [ready]);
   const ps = useMemo(() => (ready && c ? parts(ready.input, c, ready.saved, on, ready.ai.drafts) : []), [ready, c, on]), shown = ps.filter((p) => on.has(p.id));
@@ -65,18 +64,23 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
   /** The numbers of this report for the AI, without any names. */
   const facts = (id: string) => { const i = ready!.input; return reportFacts(id, { label: c!.label, covered: c!.covered, from: i.daily[0].day, to: i.daily.at(-1)!.day, texts: c!.texts, monthly: c!.monthlyTable, ranges: c!.ranges, events: i.events as any, daily: dropBadSolar(i.daily), gauge: c!.gauge, hide: { station: [s.name, s.id], area: [s.protected_area], other: [s.office, s.location] } }); };
   const todo = shown.reduce((a, p) => a + p.items.filter((x) => !x.ok).length, 0);
+  const qr = isQuarter(period), editable = mayEdit('report-texts'), st = useApi<ReportState>(qr ? `report-state?station=${s.id}&period=${period}` : null), all5 = ps.reduce((a, p) => a + p.items.filter((x) => !x.ok).length, 0);
+  const submit = (yes: boolean) => (yes || confirm('Mark this report as not submitted?')) && api('report-state', 'PUT', { station: s.id, period, submitted: yes }).then(st.reload, (e) => setErr(e.message));
+  const due = qr ? dueDay(period, session.site.due) : '', left = due ? dueIn({ next_on: due }, today()) : 0, at = (t: number) => manila(t, { month: 'long', day: 'numeric' });
   const word = async () => { setBusy(true); setErr(null); try {
     const { makeDocx } = await import('./docx.ts');
     const b = await makeDocx([...cover(ready!.input, c!), ...shown.flatMap((p): Block[] => [{ k: 'h1', t: p.title.toUpperCase() }, ...p.items.flatMap((x) => x.blocks)])], `${s.protected_area || s.name}, AWS Report, ${c!.label}`);
     const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${s.name}_AWS-Report_${period}.docx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+    if (qr && editable) await api('report-state', 'PUT', { station: s.id, period, downloaded: true, left: all5 }).then(st.reload, () => {});
   } catch (e: any) { setErr(`The Word file could not be created: ${e.message}`); } setBusy(false); };
   const flip = (id: string) => { const x = new Set(on); x.has(id) ? x.delete(id) : x.add(id); setOn(x); };
 
-  const editable = mayEdit('report-texts'), show = (id: string) => document.getElementById(`r-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const show = (id: string) => document.getElementById(`r-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   return <><div className="head"><div><h1>{f.own ? 'Report for chosen dates' : /Q/.test(period) ? 'Quarterly report' : 'Annual report'}</h1><p className="soft">{s.protected_area || s.name}. DENR Region 1 format.{ready ? (todo ? ` ${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : ' Ready to download.') : ''}</p></div>
       <div className="tools">{f.bar}
         <button className="primary" disabled={!ready || busy || !shown.length} onClick={word}><Icon n="down" s={18} />{busy ? 'Creating…' : 'Download Word'}</button></div></div>
     {f.dates}
+    {qr && (st.data || all) && <p className="dueline">{st.data && <><Icon n={finished(st.data) ? 'check' : 'calendar'} s={17} /><span>{st.data.submitted ? `Submitted on ${at(st.data.submitted.at)} by ${st.data.submitted.by}` : <>Due {longDay(due)}{period < quarterOf(today()) && !finished(st.data) && <>, <b className={left < 0 ? 'late' : ''}>{daysLeft(left).toLowerCase()}</b></>}{st.data.downloaded && `. Downloaded on ${at(st.data.downloaded.at)}`}</>}</span>{editable && ready && <button className="tlink" onClick={() => submit(!st.data!.submitted)}>{st.data.submitted ? 'Undo' : 'Mark as submitted'}</button>}</>}{all && <a className="tlink" href="#/areas/reports">Reports of all areas</a>}</p>}
     <Err e={err} />{!r && <p className="soft">Choose both dates.</p>}{r && data?.period !== period && !err && <p className="soft">Loading…</p>}
     {r && data?.period === period && !ready && <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/database/zentra">import data</a></> : ''}.</p></section>}
     {ready && c && <div className="report"><aside>

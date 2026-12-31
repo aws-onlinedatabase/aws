@@ -1,4 +1,4 @@
-import { inPa, paCodes, paDb, type Env } from './env.ts';
+import { inPa, paCodes, paDb, usedCodes, type Env } from './env.ts';
 import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
 import { Bad } from './errors.ts';
 import { adminRoute, backupRoute, binRoute, emptyBins, nameOf, toBin } from './admin.ts';
@@ -8,10 +8,11 @@ import { mailRoute } from './mail.ts';
 import { pushRoute } from './push.ts';
 import { aiRoute, aiSettings } from './ai.ts';
 import { videoEdit, videoFile } from './video.ts';
+import { careRoute, gaugeCleaned, remind, reportState } from './care.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS, seesAll } from '../shared/roles.ts';
-import { addInstruments, daily, dayStart, readingPage, saveRows, week } from './db.ts';
-import { CHECK_EVERY, KEYS, SYNC_AT, SYNC_EVERY, TZ_SECONDS } from '../shared/params.ts';
+import { addInstruments, daily, dayStart, readingPage, saveRows, week, hours } from './db.ts';
+import { CHECK_EVERY, KEYS, SYNC_AT, SYNC_EVERY } from '../shared/params.ts';
 import { notifyTeam, runAll, caughtUp, runNow, send, type Station } from './monitor.ts';
 
 const TABLES: Record<string, string[]> = {
@@ -48,6 +49,13 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     return { spare: me.role === 'admin' ? paCodes(env).filter((c) => !all.some((p) => p.code === c)).length : 0, usage: me.role === 'admin' ? await usageWarn(env) : [], areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
   }
   // Everything below works inside the database of one protected area.
+  if (a === 'all-areas' && m === 'GET') {
+    // The daily summaries of every area, for comparing them. Two months at most.
+    const from = String(q.get('from')), to = String(q.get('to')), len = (Date.parse(to) - Date.parse(from)) / 864e5;
+    if (!seesAll(me)) throw new Bad('Your account sees one protected area.', 403);
+    if (!(len >= 0 && len < 62)) throw new Bad('Choose a month.');
+    return Promise.all((await usedCodes(env)).map(async (c) => ({ pa: c, days: (await paDb(env, c)!.prepare('SELECT station_id, day, n, temp, tmax, rain_atmos, rain_ecrn, hi, gust FROM days WHERE day>=? AND day<=? AND station_id IN (SELECT id FROM stations) ORDER BY station_id, day').bind(from, to).all()).results })));
+  }
   const asked = q.get('pa'), all = seesAll(me), code = all ? asked : me.pa;
   if (!code) throw new Bad(all ? 'Choose a protected area first.' : 'Your account has no protected area yet. Ask an administrator.', all ? 400 : 403);
   if (asked && asked !== code) throw new Bad('Your account cannot open another protected area.', 403);
@@ -56,6 +64,8 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
   const db = area.DB, by = me.name || me.username;
   note.pa = code;
   if (a === 'ai') return aiRoute(req, area, env, id, q, by, note);
+  if (a === 'care') return careRoute(req, area, id, sub, q, by, note);
+  if (a === 'report-state') return reportState(req, area, id, q, by, note);
   if (a === 'bin') return binRoute(req, area, id, note);
   if (a === 'backup') return backupRoute(req, area, q, by, note);
   if (a === 'zentra') {
@@ -77,6 +87,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     if (!isDay(from) || !isDay(to)) throw new Bad('from and to must be dates.');
     return daily(db, id, from, to);
   }
+  if (a === 'stations' && sub === 'hours' && m === 'GET') return hours(db, id!, Math.floor(Number(q.get('at'))) || 0);
   if (a === 'stations' && sub === 'week' && m === 'GET') {
     const from = q.get('from');
     if (!isDay(from)) throw new Bad('from must be a date.');
@@ -105,8 +116,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     if (!s) throw new Bad('Unknown station.');
     note.action = sub === 'notify' ? 'notify' : 'gauge'; note.record = id; note.detail = s.name;
     if (sub === 'notify') return notifyTeam(area, s);
-    const now = Math.floor(Date.now() / 1000), day = new Date((now + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
-    await db.batch([db.prepare('UPDATE stations SET gauge_cleaned_on=? WHERE id=?').bind(day, id), db.prepare("UPDATE alerts SET resolved_at=? WHERE station_id=? AND rule='rain_gauge' AND resolved_at IS NULL").bind(now, id)]);
+    await gaugeCleaned(db, s.id, by);
     return { ok: true };
   }
   if (a === 'report-texts') {
@@ -135,9 +145,9 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     if (m === 'DELETE') {
       if (a === 'stations') {
         // Only a station added by mistake can go: one that holds nothing yet.
-        const n = await db.prepare('SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM readings WHERE station_id=?1 LIMIT 1)) + (SELECT COUNT(*) FROM events WHERE station_id=?1) + (SELECT COUNT(*) FROM data_requests WHERE station_id=?1) + (SELECT COUNT(*) FROM report_texts WHERE station_id=?1) n').bind(id).first<{ n: number }>();
+        const n = await db.prepare('SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM readings WHERE station_id=?1 LIMIT 1)) + (SELECT COUNT(*) FROM events WHERE station_id=?1) + (SELECT COUNT(*) FROM data_requests WHERE station_id=?1) + (SELECT COUNT(*) FROM report_texts WHERE station_id=?1) + (SELECT COUNT(*) FROM care_visits WHERE station_id=?1) n').bind(id).first<{ n: number }>();
         if (n!.n) throw new Bad('This station already holds readings, records or report texts, so it cannot be removed.');
-        await db.batch(['instruments', 'alerts', 'contacts', 'ai_texts'].map((t) => db.prepare(`DELETE FROM ${t} WHERE station_id=?`).bind(id)).concat(db.prepare('DELETE FROM stations WHERE id=?').bind(id)));
+        await db.batch(['instruments', 'alerts', 'contacts', 'ai_texts', 'care_tasks'].map((t) => db.prepare(`DELETE FROM ${t} WHERE station_id=?`).bind(id)).concat(db.prepare('DELETE FROM stations WHERE id=?').bind(id)));
         note.action = 'station_delete'; note.record = id;
         return { ok: true };
       }
@@ -192,8 +202,8 @@ export default {
   },
   async scheduled(c, env, ctx) {
     const at = new Date(c.scheduledTime), min = at.getUTCMinutes();
-    // Cleaning reads whole tables, so it is done once a day, at 1:05 AM Philippine time. The usage is checked once an hour.
-    ctx.waitUntil(at.getUTCHours() === 17 && min === 5 ? Promise.all([cleanUp(env), emptyBins(env), pruneLogs(env)]) : min === 35 ? usageTick(env).catch((e) => console.error('usage', String(e))) : runAll(env));
+    // Cleaning reads whole tables, so it is done once a day, at 1:05 AM Philippine time. The usage is checked once an hour, and reminders go out at 7:05 AM.
+    ctx.waitUntil(at.getUTCHours() === 17 && min === 5 ? Promise.all([cleanUp(env), emptyBins(env), pruneLogs(env)]) : at.getUTCHours() === 23 && min === 5 ? remind(env) : min === 35 ? usageTick(env).catch((e) => console.error('usage', String(e))) : runAll(env));
   },
 } satisfies ExportedHandler<Env>;
 export type { Station };

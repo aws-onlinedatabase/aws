@@ -46,6 +46,10 @@ export async function daily(db: D1Database, station: string, from: string, to: s
   return (await db.prepare(`SELECT day, ${DAY_COLS.join(', ')} FROM days WHERE station_id=? AND day>=? AND day<=? ORDER BY day`).bind(station, from, to).all<Daily & Record<string, unknown>>()).results;
 }
 
+/** The usual heat index of each hour of the day, over the seven days up to a reading. */
+export async function hours(db: D1Database, station: string, last: number) {
+  return (await db.prepare(`SELECT ((ts+${TZ_SECONDS})/3600)%24 h, AVG(CASE WHEN temp>=27 AND rh>=40 THEN ${HI} ELSE temp END) hi, COUNT(temp) n FROM readings WHERE station_id=? AND ts>? AND ts<=? GROUP BY h ORDER BY h`).bind(station, last - 7 * 86400, last).all<{ h: number; hi: number | null; n: number }>()).results;
+}
 /** Every 15-minute reading of up to seven days, as rows of [ts, ...KEYS]. */
 export async function week(db: D1Database, station: string, from: string) {
   return (await db.prepare(`SELECT ts, ${KEYS.join(', ')} FROM readings WHERE station_id=? AND ts>=? AND ts<? ORDER BY ts`).bind(station, dayStart(from), dayStart(from) + 7 * 86400).raw<(number | null)[]>());

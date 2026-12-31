@@ -1,0 +1,65 @@
+import { useState } from 'react';
+import { addDays, api, longDay, mayEdit, today, useApi, type Row } from './api.ts';
+import { Icon, type IconName } from './icons.tsx';
+import { Err, Modal } from './ui.tsx';
+import { dueIn, dueText, EVERY, SOON, USUAL, type Task, type Visit } from '../shared/care.ts';
+
+export interface Care { tasks: Task[]; visits: Visit[] }
+const iconOf = (n: string): IconName => (/gauge|rain|funnel/i.test(n) ? 'drop' : /solar|sun/i.test(n) ? 'sun' : /level|tilt/i.test(n) ? 'gauge' : /cable|logger|box|mast/i.test(n) ? 'logger' : /plant|grass|soil/i.test(n) ? 'soil' : /batter/i.test(n) ? 'batt' : 'check');
+const every = (m: number) => (EVERY.find(([n]) => n === m)?.[1] ?? `Every ${m} months`).toLowerCase();
+const noYear = (d: string) => (d.slice(0, 4) === today().slice(0, 4) ? longDay(d).replace(/, \d+$/, '') : longDay(d));
+const and = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
+/** The state of the care list in one line */
+export function careLine(tasks: Task[]): { text: string; late: boolean } {
+  if (!tasks.length) return { text: 'Set what to clean and check, and how often', late: false };
+  const t = tasks[0], n = dueIn(t, today()), soon = tasks.filter((x) => dueIn(x, today()) <= SOON).length;
+  return { text: soon > 1 ? `${soon} things are due` : `${t.name}, ${n < -1 || n > 60 ? `due ${noYear(t.next_on)}` : dueText(n).toLowerCase()}`, late: n < 0 };
+}
+/** The way from the Overview to Station care */
+export function CareLink({ s }: { s: Row }) {
+  const { data } = useApi<Care>(`care?station=${s.id}`), l = data && careLine(data.tasks);
+  if (!l || (!data.tasks.length && !mayEdit('care'))) return null;
+  return <a className="carel" href="#/care"><Icon n="shield" s={20} /><span><b>Station care</b><small className={l.late ? 'late' : ''}>{l.text}</small></span><Icon n="chev" s={16} /></a>;
+}
+
+function TaskForm({ s, t, done }: { s: Row; t: Task | null; done: () => void }) {
+  const [v, set] = useState({ name: t?.name ?? '', months: t?.months ?? 3, next_on: t?.next_on ?? addDays(today(), 7) }), [err, setErr] = useState<string | null>(null);
+  const run = (f: Promise<unknown>) => f.then(done, (e) => setErr(e.message));
+  return <Modal title={t ? 'Change the task' : 'Add a task'} close={done}><form className="cform" onSubmit={(e) => { e.preventDefault(); run(api(t ? `care/${t.id}` : 'care', t ? 'PUT' : 'POST', { ...v, station: s.id })); }}>
+    <label>What to do<input required maxLength={120} value={v.name} onChange={(e) => set({ ...v, name: e.target.value })} /></label>
+    <label>How often<select value={v.months} onChange={(e) => set({ ...v, months: +e.target.value })}>{EVERY.map(([n, l]) => <option key={n} value={n}>{l}</option>)}</select></label>
+    <label>Next date<input type="date" required value={v.next_on} onChange={(e) => set({ ...v, next_on: e.target.value })} /></label><Err e={err} />
+    <div className="row">{t ? <button type="button" onClick={() => confirm(`Remove "${t.name}" from the list? The visits already recorded stay.`) && run(api(`care/${t.id}`, 'DELETE'))}>Remove</button> : <span />}<button className="primary">Save</button></div></form></Modal>;
+}
+function VisitForm({ s, tasks, done }: { s: Row; tasks: Task[]; done: () => void }) {
+  const [date, setDate] = useState(today()), [on, setOn] = useState(new Set(tasks.filter((t) => dueIn(t, today()) <= SOON).map((t) => t.id))), [other, setOther] = useState(''), [note, setNote] = useState(''), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const flip = (id: number) => { const x = new Set(on); if (!x.delete(id)) x.add(id); setOn(x); };
+  return <Modal title="Record a visit" close={done}><form className="cform" onSubmit={(e) => { e.preventDefault(); setBusy(true); api('care/visit', 'POST', { station: s.id, date, tasks: [...on], other, note }).then(done, (x) => { setErr(x.message); setBusy(false); }); }}>
+    <label>Date of the visit<input type="date" required max={today()} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+    {tasks.length > 0 && <fieldset><legend>What was done</legend>{tasks.map((t) => <label className="tick" key={t.id}><input type="checkbox" checked={on.has(t.id)} onChange={() => flip(t.id)} />{t.name}</label>)}</fieldset>}
+    <label>{tasks.length ? 'Something else' : 'What was done'}<input maxLength={120} value={other} placeholder="For example, changed the batteries" onChange={(e) => setOther(e.target.value)} /></label>
+    <label>Note<textarea rows={3} maxLength={1000} value={note} placeholder="For example, leaves inside the funnel" onChange={(e) => setNote(e.target.value)} /></label><Err e={err} />
+    <div className="row"><span /><button className="primary" disabled={busy}>Save the visit</button></div></form></Modal>;
+}
+function Start({ s, reload }: { s: Row; reload: () => void }) {
+  const [day, setDay] = useState(addDays(today(), 7)), [err, setErr] = useState<string | null>(null);
+  return <section className="startc"><h2 className="sh2">Usual care of a weather station</h2><ul className="tasks">{USUAL.map((t) => <li key={t.name}><Icon n={iconOf(t.name)} s={20} /><span><b>{t.name}</b><small>{EVERY.find(([n]) => n === t.months)![1]}</small></span></li>)}</ul>
+    <form className="tools" onSubmit={(e) => { e.preventDefault(); api('care/usual', 'POST', { station: s.id, next_on: day }).then(reload, (x) => setErr(x.message)); }}><label>First visit <input type="date" required value={day} onChange={(e) => setDay(e.target.value)} /></label><button className="primary">Use this list</button></form><p className="soft">You can change each task and how often it is done.</p><Err e={err} /></section>;
+}
+export function CarePage({ s, reload: all }: { s: Row; reload: () => void }) {
+  const { data, error, reload } = useApi<Care>(`care?station=${s.id}`), edit = mayEdit('care'), [open, setOpen] = useState<Task | 'new' | 'visit' | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(0);
+  const again = () => { reload(); all(); }, now = today(), tasks = data?.tasks ?? [], due = tasks.filter((t) => dueIn(t, now) <= SOON), bring = [...new Set(due.map((t) => USUAL.find((u) => u.name === t.name)?.bring).filter((x): x is string => !!x))];
+  const done = (t: Task) => { if (!confirm(`${t.name}: done today? The next date is set by itself.`)) return; setBusy(t.id); setErr(null); api('care/visit', 'POST', { station: s.id, date: now, tasks: [t.id] }).then(again, (e) => setErr(e.message)).finally(() => setBusy(0)); };
+  const ends = s.subscription_ends as string | null, left = ends ? dueIn({ next_on: ends }, now) : 0;
+  return <><div className="head"><div><h1>Station care</h1><p className="soft">{s.protected_area || s.name}</p></div>{edit && data && <div className="tools hidephone"><button className="primary" onClick={() => setOpen('visit')}><Icon n="plus" s={17} />Record a visit</button></div>}</div>
+    <Err e={error ?? err} />{!data && !error && <p className="soft">Loading…</p>}
+    {data && !tasks.length && (edit ? <Start s={s} reload={again} /> : <section className="empty"><Icon n="shield" s={44} w={1.2} /><h2>No care list yet</h2><p className="soft">The team of this protected area has not set one.</p></section>)}
+    {data && <div className="carecols"><div>{tasks.length > 0 && <><section className="tcard"><h2><Icon n="clock" s={17} />Next visit</h2><p>{due.length ? <><b>{due.length === 1 ? '1 thing is' : `${due.length} things are`} due{due.some((t) => dueIn(t, now) < 0) ? '' : ' within 7 days'}.</b>{bring.length > 0 && ` Bring ${and(bring)}.`}</> : <><b>Nothing is due this week.</b> The next is on {longDay(tasks[0].next_on)}.</>}</p></section>
+      <div className="legend sl"><h2 className="sh2">To do</h2>{edit && <button className="tlink" onClick={() => setOpen('new')}>Add a task</button>}</div>
+      <ul className="tasks">{tasks.map((t) => { const n = dueIn(t, now), hot = n <= SOON, inner = <><Icon n={iconOf(t.name)} s={20} /><span><b>{t.name}</b><small className={hot ? 'late' : ''}>{n < 0 ? dueText(n) : hot && n < 2 ? dueText(n) : `Due ${noYear(t.next_on)}`}, {every(t.months)}</small></span></>;
+        return <li key={t.id}>{edit ? <button className="tk" title="Change" onClick={() => setOpen(t)}>{inner}</button> : inner}{edit && hot && <button className="ok" disabled={busy === t.id} onClick={() => done(t)}>Done</button>}</li>; })}
+        {ends && <li><Icon n="calendar" s={20} /><span><b>Renew the ZENTRA plan</b><small className={left <= 60 ? 'late' : ''}>{left < 0 ? 'Ended ' : 'Before '}{longDay(ends)}</small></span></li>}</ul></>}</div>
+      <div>{(tasks.length > 0 || data.visits.length > 0) && <><h2 className="sh2">History</h2>{data.visits.length ? <ul className="tasks hist">{data.visits.map((v) => <li key={v.id}><Icon n="check" s={20} /><span><b>{v.done.join(', ')}</b><small>{longDay(v.date)}{v.by_name ? `, by ${v.by_name}` : ''}{v.note ? `. ${v.note}` : ''}</small></span>{edit && <button className="iconb" aria-label={`Delete the visit of ${longDay(v.date)}`} title="Delete" onClick={() => confirm(`Delete the visit of ${longDay(v.date)}? The next dates of the tasks do not change.`) && api(`care/${v.id}/visit`, 'DELETE').then(again, (e) => setErr(e.message))}><Icon n="trash" s={16} /></button>}</li>)}</ul> : <p className="soft">No visit recorded yet.</p>}</>}</div></div>}
+    {edit && tasks.length > 0 && <button className="primary bigb onlyphone" onClick={() => setOpen('visit')}><Icon n="plus" s={17} />Record a visit</button>}
+    {open === 'visit' ? <VisitForm s={s} tasks={tasks} done={() => { setOpen(null); again(); }} /> : open && <TaskForm s={s} t={open === 'new' ? null : open} done={() => { setOpen(null); again(); }} />}</>;
+}
