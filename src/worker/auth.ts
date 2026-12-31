@@ -92,19 +92,21 @@ export async function authRoute(req: Request, env: Env, action: string, ctx?: Pi
   }
   if (action === 'forgot') {
     if (!(await mailReady(env))) throw new Bad('Reset by email is not set up yet. Ask your administrator to reset your password.');
-    const email = checkEmail(b.email);
-    if (!email) throw new Bad('Enter your email.');
-    // Counted the same for every address, so the answer never tells which ones have an account.
-    const ip = await sha(req.headers.get('CF-Connecting-IP') ?? 'local'), keys: [string, number][] = [[`forgot|${await sha(email)}`, 3], [`forgot|${ip}`, 10]];
+    // A username never holds an @, so one box takes both.
+    const typed = str(b.who ?? b.email).trim().toLowerCase(), byMail = typed.includes('@');
+    if (!typed) throw new Bad('Enter your email or username.');
+    if (byMail) checkEmail(typed); else checkUsername(typed);
+    // Counted and answered the same for everyone, so nobody learns which accounts exist or have an email.
+    const ip = await sha(req.headers.get('CF-Connecting-IP') ?? 'local'), keys: [string, number][] = [[`forgot|${await sha(typed)}`, 3], [`forgot|${ip}`, 10]];
     const n = await env.DB.batch<{ n: number }>(keys.map(([k]) => env.DB.prepare('SELECT COUNT(*) n FROM login_failures WHERE key=? AND at>?').bind(k, now() - WINDOW)));
     if (n.some((r, i) => r.results[0].n >= keys[i][1])) throw new Bad('Too many requests. Wait 15 minutes, then try again.', 429);
     await env.DB.batch(keys.map(([k]) => env.DB.prepare('INSERT INTO login_failures VALUES (?,?)').bind(k, now())));
     const work = (async () => {
-      const u = await env.DB.prepare('SELECT id, username, name, pa FROM users WHERE email=? COLLATE NOCASE AND disabled=0').bind(email).first<User>();
-      if (!u) return;
+      const u = await env.DB.prepare(`SELECT id, username, name, pa, email FROM users WHERE ${byMail ? 'email' : 'username'}=? COLLATE NOCASE AND disabled=0`).bind(typed).first<User>();
+      if (!u?.email) return;
       const t = rand(32), origin = new URL(req.url).origin;
       await env.DB.prepare('INSERT INTO password_resets (user_id,id,expires_at) VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET id=excluded.id, expires_at=excluded.expires_at').bind(u.id, await sha(t), now() + LINK).run();
-      await sendMail(env, letter({ to: email, origin, subject: 'Reset your password', intro: `Hello ${u.name || u.username}. Choose a new password to get back into your account.`, fact: ['Username', u.username], button: { label: 'Choose a new password', url: `${origin}/#/reset=${t}` }, notes: ['The link works once, for 30 minutes.', 'If you did not ask for this, ignore this email. Your password stays the same.'] }));
+      await sendMail(env, letter({ to: u.email, origin, subject: 'Reset your password', intro: `Hello ${u.name || u.username}. Choose a new password to get back into your account.`, fact: ['Username', u.username], button: { label: 'Choose a new password', url: `${origin}/#/reset=${t}` }, notes: ['The link works once, for 30 minutes.', 'If you did not ask for this, ignore this email. Your password stays the same.'] }));
       await log(env, { action: 'password_ask', who: u.name || u.username, pa: u.pa });
     })().catch((e) => logError(env, 'POST', '/api/auth/forgot', e));
     // The answer does not wait: its timing would tell which addresses have an account.

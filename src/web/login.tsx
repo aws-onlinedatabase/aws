@@ -82,15 +82,15 @@ export const Privacy = ({ close }: { close: () => void }) => <Modal title="Priva
 function Forgot({ back }: { back: () => void }) {
   const [sent, setSent] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const send = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault(); const email = String(new FormData(e.currentTarget).get('email')).trim();
-    if (!/^\S+@\S+\.\S+$/.test(email)) return setErr('Enter your full email address.');
+    e.preventDefault(); const who = String(new FormData(e.currentTarget).get('who')).trim();
+    if (!who) return setErr('Enter your email or username.');
     setErr(''); setBusy(true);
-    try { await api('auth/forgot', 'POST', { email }); setSent(email); } catch (x: any) { setErr(x.message); }
+    try { await api('auth/forgot', 'POST', { who }); setSent(who); } catch (x: any) { setErr(x.message); }
     setBusy(false);
   };
   return <form className="lform mid" onSubmit={send} noValidate><h1>{sent ? 'Check your email' : 'Forgot password?'}</h1>
-    {sent ? <><p className="sub" role="status">If <b>{sent}</b> belongs to an account, a link to choose a new password is on its way. It works once, for 30 minutes.</p><p className="sub">Nothing after a few minutes? Look in Spam, or ask your administrator which email your account has.</p></>
-      : session.canReset ? <><p className="sub">Enter the email of your account. We send you a link to choose a new password.</p><Input icon="mail" label="Enter your email" name="email" type="email" auto="email" />{err && <p className="err" role="alert">{err}</p>}<button className="primary big" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button></>
+    {sent ? <><p className="sub" role="status">If <b>{sent}</b> belongs to an account with an email, a link to choose a new password is on its way to that email. It works once, for 30 minutes.</p><p className="sub">Nothing after a few minutes? Look in Spam, or ask your administrator to check the email of your account.</p></>
+      : session.canReset ? <><p className="sub">Enter your email or username. We send a link to the email of your account.</p><Input icon="user" label="Email or username" name="who" auto="username" value={localStorage.getItem('username') ?? ''} />{err && <p className="err" role="alert">{err}</p>}<button className="primary big" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button></>
         : <p className="sub" role="status">Reset by email is not set up yet. Ask your administrator to reset your password.</p>}
     <button type="button" className="tlink" onClick={back}>Back to sign in</button></form>;
 }

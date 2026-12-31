@@ -287,11 +287,18 @@ describe('protected areas', () => {
     expect((await call('forget', 'overview')).status).toBe(200); expect((await call('oldphone', 'overview')).status).toBe(401);
     expect((await post('reset', { token: t2, password: NEW + 1 })).status).toBe(400);
     expect((await post('login', { username: 'forgetful', password: PW })).status).toBe(401);
+    // the username works too; one without an email, or unknown, gets the same answer and no email
+    const n0 = got.length;
+    for (const who of ['look', 'no.such.user']) expect((await post('forgot', { who })).body).toEqual({ ok: true });
+    expect(got.length).toBe(n0);
+    expect((await post('forgot', { who: 'not a name' })).status).toBe(400);
+    expect((await post('forgot', { who: ' Forgetful ' })).body).toEqual({ ok: true });
+    expect(got.length).toBe(n0 + 1); expect(got[n0]).toContain('To: <forget@example.com>');
     // expired, too many, disabled
     expect((await post('forgot', { email: 'forget@example.com' })).status).toBe(200);
     expect((await post('forgot', { email: 'forget@example.com' })).status).toBe(429);
     await env.DB.prepare('UPDATE password_resets SET expires_at=1').run();
-    expect((await post('reset', { token: link(got[3]), password: NEW })).status).toBe(400);
+    expect((await post('reset', { token: link(got.at(-1)!), password: NEW })).status).toBe(400);
     // the own email needs the password
     expect((await post('email', { email: 'new@example.com', current: 'wrong' }, 'forget')).status).toBe(401);
     expect((await post('email', { email: 'new@example.com', current: NEW }, 'forget')).body.user.email).toBe('new@example.com');
