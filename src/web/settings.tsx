@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'rea
 import { createPortal } from 'react-dom';
 import { Accounts } from './accounts.tsx';
 import { ago, api, longDay, manila, may, session, today, useApi, type Me as User, type Row, type Site } from './api.ts';
+import { forgetShapes } from './areas.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Activity, Backup, Storage, Usage } from './system.tsx';
 import { Err, Form, List, RecordEditor, type Field } from './ui.tsx';
@@ -222,7 +223,7 @@ function MapSet({ c }: { c: Ctx }) {
   const [at, setAt] = useState<{ lat: number | null; lon: number | null }>({ lat: s?.lat ?? null, lon: s?.lon ?? null }), [base, setBase] = useState<string>(), [edge, setEdge] = useState<string>(), r = useRun();
   if (!s) return <NoStation />;
   const n = (v: string) => (v === '' ? null : Number(v)), line = edge ?? saved.data?.boundary ?? '';
-  const save = () => r.run(async () => { if ((at.lat == null) !== (at.lon == null) || Math.abs(at.lat ?? 0) > 90 || Math.abs(at.lon ?? 0) > 180) throw new Error('Enter both latitude and longitude.'); await api(`stations/${s.id}`, 'PUT', at); if (base !== undefined || edge !== undefined) { await api('area', 'PUT', { ...(base && { base }), ...(edge !== undefined && { boundary: edge }) }); saved.reload(); } c.reload(); });
+  const save = () => r.run(async () => { if ((at.lat == null) !== (at.lon == null) || Math.abs(at.lat ?? 0) > 90 || Math.abs(at.lon ?? 0) > 180) throw new Error('Enter both latitude and longitude.'); await api(`stations/${s.id}`, 'PUT', at); if (base !== undefined || edge !== undefined) { await api('area', 'PUT', { ...(base && { base }), ...(edge !== undefined && { boundary: edge }) }); forgetShapes(); saved.reload(); } c.reload(); });
   return <form onSubmit={(e) => { e.preventDefault(); save(); }}>{c.stations.length > 1 && <Text label="Station"><select value={s.id} onChange={(e) => { const x = c.stations.find((y) => y.id === e.target.value)!; setSid(x.id); setAt({ lat: x.lat, lon: x.lon }); }}>{c.stations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Text>}
     <p className="soft">Click the map or drag the marker to place the station.</p><Suspense fallback={<div className="map" />}><StationMap key={s.id} lat={at.lat} lon={at.lon} base={base ?? saved.data?.base ?? 'satellite'} boundary={line} onMove={(lat, lon) => setAt({ lat, lon })} /></Suspense>
     <div className="form three"><Text label="Latitude"><input type="number" step="any" value={at.lat ?? ''} onChange={(e) => setAt({ ...at, lat: n(e.target.value) })} /></Text><Text label="Longitude"><input type="number" step="any" value={at.lon ?? ''} onChange={(e) => setAt({ ...at, lon: n(e.target.value) })} /></Text><Text label="Background"><select value={base ?? saved.data?.base ?? 'satellite'} onChange={(e) => setBase(e.target.value)}><option value="satellite">Satellite</option><option value="street">Street</option></select></Text></div>

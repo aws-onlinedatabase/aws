@@ -8,6 +8,7 @@ import { Database, dbPages } from './database.tsx';
 import { initials, Settings, type Area } from './settings.tsx';
 import { ForcedPassword, Login, ModeButton, NewPassword } from './login.tsx';
 const Landing = lazy(() => import('./landing.tsx'));
+import { Areas, Title } from './areas.tsx';
 import { Analysis } from './analysis.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Overview, Problems } from './overview.tsx';
@@ -36,11 +37,11 @@ const Logo = ({ s = 26 }: { s?: number }) => <img src={session.site.logo || '/lo
 const NONE: Row[] = [];
 // A notification opens the station it is about.
 const from = new URLSearchParams(location.search);
-if (from.has('station')) { localStorage.setItem('pa', from.get('pa') ?? ''); localStorage.setItem('station', from.get('station')!); history.replaceState(null, '', location.pathname + location.hash); }
+if (from.has('station')) { localStorage.setItem('pa', from.get('pa') ?? ''); localStorage.setItem('station', from.get('station')!); sessionStorage.setItem('area-chosen', '1'); history.replaceState(null, '', location.pathname + location.hash); }
 function App({ me, out }: { me: Me; out: () => void }) {
   const [hash, setHash] = useState(location.hash), { data: ov, error, reload } = useApi<Ov>('overview'), [sid, setSid] = useState(localStorage.getItem('station') ?? ''), [area, setArea] = useState(localStorage.getItem('pa') ?? '');
   useEffect(() => { claimDevice().catch(() => {}); }, []);
-  const [set, setSet] = useState<string | null>(null), [mini, setMini] = useState(localStorage.getItem('menu') === 'mini'), [sheet, setSheet] = useState<'database' | 'more' | null>(null), [, redraw] = useState(0);
+  const [set, setSet] = useState<string | null>(null), [mini, setMini] = useState(localStorage.getItem('menu') === 'mini'), [sheet, setSheet] = useState<'database' | 'more' | null>(null), [, redraw] = useState(0), [chosen, setChosen] = useState(!!sessionStorage.getItem('area-chosen'));
   useEffect(() => {
     const f = () => { setHash(location.hash); setSheet(null); scrollTo(0, 0); }, o = (e: Event) => { setSheet(null); setSet((e as CustomEvent<string>).detail); };
     addEventListener('hashchange', f); addEventListener('open-settings', o); const live = () => document.hidden || reload(), t = setInterval(live, 6e4); document.addEventListener('visibilitychange', live);
@@ -52,9 +53,11 @@ function App({ me, out }: { me: Me; out: () => void }) {
   // An account of one protected area gets only that area from the server. Administrators choose one here.
   const pa = ov?.areas.find((p) => p.code === area) ?? ov?.areas.find((p) => ov.stations.some((x) => x.pa === p.code)) ?? ov?.areas[0];
   session.pa = pa?.code ?? ''; session.area = pa?.name ?? '';
+  // Whoever sees several areas chooses one first, each time the app opens. A refresh keeps the choice.
+  const many = (ov?.areas.length ?? 0) > 1, asking = many && (p0 === 'areas' || !chosen);
   const here: Ov | null = !ov || !pa ? null : { ...ov, areas: [pa], stations: ov.stations.filter((x) => x.pa === pa.code), alerts: ov.alerts.filter((x) => x.pa === pa.code) };
   const s = here?.stations.find((x) => x.id === sid) ?? here?.stations.find((x) => x.ts) ?? here?.stations[0], k = `${pa?.code} ${s?.id}`;
-  const { problems, gauge } = useProblems(s, here?.alerts ?? NONE), notices = problems.length + (ov?.usage.length ?? 0);
+  const { problems, gauge } = useProblems(asking ? undefined : s, here?.alerts ?? NONE), notices = asking ? 0 : problems.length + (ov?.usage.length ?? 0);
   // Tell the person at the screen about alerts that opened after the page did.
   const known = useRef<Set<string> | null>(null), [news, setNews] = useState<Row[]>(NONE);
   useEffect(() => {
@@ -64,9 +67,9 @@ function App({ me, out }: { me: Me; out: () => void }) {
     setNews((n) => { const m = [...fresh, ...n.filter((x) => ov.alerts.some((y) => key(y) === key(x)))]; return m.length || n.length ? m : n; });
   }, [ov]);
   useEffect(() => { document.title = document.title.replace(/^\(\d+\) /, '').replace(/^/, notices ? `(${notices}) ` : ''); }, [notices]);
-  const choose = (code: string, id = '') => { localStorage.setItem('pa', code); localStorage.setItem('station', id); setArea(code); setSid(id); };
+  const choose = (code: string, id = '') => { localStorage.setItem('pa', code); localStorage.setItem('station', id); setArea(code); setSid(id); sessionStorage.setItem('area-chosen', '1'); setChosen(true); if (location.hash === '#/areas') location.hash = '#/'; else scrollTo(0, 0); };
   const toggle = () => { localStorage.setItem('menu', mini ? '' : 'mini'); setMini(!mini); };
-  const tab = (p: string, l: string, i: IconName) => <a key={p} href={`#/${p}`} aria-current={!sheet && page === p ? 'page' : undefined} onClick={() => setSheet(null)}><Icon n={i} />{l}</a>, more = (k: 'database' | 'more', l: string, i: IconName, on: boolean) => <button key={k} aria-expanded={sheet === k} className={sheet === k || (!sheet && on) ? 'on' : ''} onClick={() => setSheet(sheet === k ? null : k)}><Icon n={i} />{l}</button>;
+  const tab = (p: string, l: string, i: IconName) => <a key={p} href={`#/${p}`} aria-current={!sheet && !(p0 === 'areas') && page === p ? 'page' : undefined} onClick={() => setSheet(null)}><Icon n={i} />{l}</a>, more = (k: 'database' | 'more', l: string, i: IconName, on: boolean) => <button key={k} aria-expanded={sheet === k} className={sheet === k || (!sheet && on) ? 'on' : ''} onClick={() => setSheet(sheet === k ? null : k)}><Icon n={i} />{l}</button>;
   const item = ([p, l, i]: Go) => <a key={p} href={`#/${p}`} title={l} aria-current={page === p ? 'page' : undefined}><Icon n={i} s={16} /><span>{l}</span></a>;
   return <div className={`app${mini ? ' mini' : ''}`}>
     <aside className="sidebar" id="menu"><a className="logo" href="#/"><Logo /><span><b>{session.site.name}</b><small>Developed by John Paul V. Ibo</small></span></a>
@@ -74,12 +77,13 @@ function App({ me, out }: { me: Me; out: () => void }) {
         <button title="Database" aria-expanded={dbOpen} className={inDb ? 'on' : ''} onClick={() => { if (mini) { setMini(false); localStorage.setItem('menu', ''); setDbOpen(true); } else setDbOpen(!dbOpen); }}><Icon n="db" s={16} /><span>Database</span><Icon n="chev" s={14} /></button>
         <div className={dbOpen ? 'fold2 open' : 'fold2'} inert={!dbOpen}><div><div className="subnav">{pages.map(([p, l]) => <a key={p} href={`#/database/${p}`} title={l} aria-current={inDb && sub === p ? 'page' : undefined}><span>{l}</span></a>)}</div></div></div></nav>
       <button title="Settings" onClick={() => openSettings()}><Icon n="cog" s={16} /><span>Settings</span></button></aside>
-    <div className="col"><header className="top"><a className="mlogo" href="#/" aria-label="Overview"><Logo s={24} /></a><button className="iconb burger" aria-label="Menu" aria-controls="menu" onClick={toggle}><Icon n="menu" s={18} /></button>
-        <div className="where">{ov && pa && (ov.areas.length > 1 ? <select className="pa" aria-label="Protected area" value={pa.code} onChange={(e) => choose(e.target.value)}>{ov.areas.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select> : <b>{pa.name}</b>)}{here && s && here.stations.length > 1 && <select aria-label="Station" value={s.id} onChange={(e) => choose(pa!.code, e.target.value)}>{here.stations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</div>
-        <ModeButton cls="iconb" /><a className="iconb" href="#/alerts" aria-label={`Alerts: ${notices} open`} aria-current={page === 'alerts' ? 'page' : undefined}><Icon n="bell" s={18} />{notices > 0 && <b className="count">{notices}</b>}</a>
+    <div className="col"><header className="top"><a className="mlogo" href={many ? '#/areas' : '#/'} aria-label={many ? 'All protected areas' : 'Overview'}><Logo s={24} /></a><button className="iconb burger" aria-label="Menu" aria-controls="menu" onClick={toggle}><Icon n="menu" s={18} /></button>
+        <div className="where"><Title />{ov && pa && !asking && <span className="at">{many ? <select className="pa" aria-label="Protected area" value={pa.code} onChange={(e) => (e.target.value ? choose(e.target.value) : (location.hash = '#/areas'))}>{ov.areas.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}<option value="">All protected areas</option></select> : <span className="one">{pa.name}</span>}{here && s && here.stations.length > 1 && <select aria-label="Station" value={s.id} onChange={(e) => choose(pa!.code, e.target.value)}>{here.stations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</span>}</div>
+        <ModeButton cls="iconb" />{!asking && <a className="iconb" href="#/alerts" aria-label={`Alerts: ${notices} open`} aria-current={page === 'alerts' ? 'page' : undefined}><Icon n="bell" s={18} />{notices > 0 && <b className="count">{notices}</b>}</a>}
         <details className="me" key={hash + set}><summary aria-label={`Account: ${me.name || me.username}`}>{initials(me.name || me.username)}</summary><div><p><b>{me.name || me.username}</b><br /><span className="soft">{me.username}, {ROLE_NAME[me.role]}</span></p><button onClick={() => openSettings('account')}>Account</button><button onClick={() => { location.hash = '#/welcome'; }}>Landing page</button><button onClick={out}>Sign out</button></div></details></header>
       <main className={page === 'database' ? 'dbm' : undefined}><Err e={error} />{ov && !pa && <p className="note">Your account has no protected area yet. Ask an administrator to choose one.</p>}
-        {ov && here && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <><AskPush /><Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={ov.stations} choose={choose} /></> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'report' ? <ReportPage key={k} s={s} stations={here.stations} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div>
+        {ov && asking && <Areas areas={ov.areas} stations={ov.stations} alerts={ov.alerts} last={pa?.code === area ? area : ''} to={p0 === 'areas' || !page ? '' : page === 'database' ? 'Database' : page === 'alerts' ? 'Alerts' : nav.find(([p]) => p === page)?.[1] ?? ''} choose={(c) => choose(c, c === area ? sid : '')} />}
+        {ov && here && !asking && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <><AskPush /><Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={here.stations} choose={choose} /></> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'report' ? <ReportPage key={k} s={s} stations={here.stations} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div>
     {news.length > 0 && <div className="toast" role="alert"><Icon n="bell" /><div><b>{news[0].title}</b><p className="soft">{ov?.stations.find((x) => x.pa === news[0].pa && x.id === news[0].station_id)?.name}{news.length > 1 ? `, and ${news.length - 1} more` : ''}</p><p>{news[0].detail}</p><div className="acts"><a className="btn" href="#/alerts" onClick={() => { choose(news[0].pa, news[0].station_id); setNews(NONE); }}>Open alerts</a><button onClick={() => setNews(NONE)}>Close</button></div></div></div>}
     {sheet && <button className="shade" aria-label="Close" onClick={() => setSheet(null)} />}
     {sheet && <div className="sheet" role="dialog" aria-label={sheet === 'more' ? 'More' : 'Database'}><h2>{sheet === 'more' ? 'More' : 'Database'}</h2>{sheet === 'database' ? pages.map(([p, l]) => <a key={p} href={`#/database/${p}`} aria-current={inDb && sub === p ? 'page' : undefined} onClick={() => setSheet(null)}><span>{l}</span><Icon n="chev" s={16} /></a>) : <><button onClick={() => openSettings()}><Icon n="cog" /><span>Settings</span></button><button onClick={out}><Icon n="exit" /><span>Sign out</span></button></>}</div>}
