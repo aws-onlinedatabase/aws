@@ -1,7 +1,7 @@
 /** What an administrator can set for the landing page. An empty text means the built-in one. */
 export interface Land { show: boolean; areas: boolean; h1: string; h2: string; intro: string }
 export const LAND: Land = { show: true, areas: true, h1: '', h2: '', intro: '' };
-export const LAND_TEXT = { h2: 'Weather monitoring for Protected Areas. From station to report.', intro: 'Every 15 minutes, day and night, from a hill inside the protected area.' };
+export const LAND_TEXT = { h2: 'Every reading counts. For Protected Areas.', intro: 'Every 15 minutes, day and night, from a hill inside the protected area.' };
 export type Slot = 'android' | 'win' | 'mac';
 export type Apps = Record<Slot, string>;
 export const NO_APPS: Apps = { android: '', win: '', mac: '' };
