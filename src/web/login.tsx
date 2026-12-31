@@ -42,6 +42,8 @@ export function Stage({ children, after, land, h1, h2 }: { children: ReactNode; 
   // The drop that lands on the station jumps on into the logo and becomes its sun.
   const scene = useRef<HTMLDivElement>(null), logo = useRef<HTMLImageElement>(null), [sun, setSun] = useState<Sun | null>();
   useLayoutEffect(() => (sun === undefined ? undefined : fly(scene.current!, logo.current!, sun)), [sun]);
+  // The first sentence, then the rest on a line of its own in a stronger color.
+  const tag = (h2 || LAND_TEXT.h2).split(/(?<=[.!?])\s+(.+)/s);
   const Tag = land ? 'header' : 'main', Title = land ? 'h1' : 'b';
   return <Tag className={`login${land ? ' land' : accent() ? ' own' : ''}${sun === undefined ? '' : sun ? ' sunny-logo' : ' plain-logo'}`}>
     <div className="scene" aria-hidden="true" ref={scene}><div className="night" /><div className="stars">{STARS.map((s, i) => <i key={i} style={s} />)}</div><div className="sunup" /><div className="cloud" /><div className="cloud" />
@@ -51,7 +53,7 @@ export function Stage({ children, after, land, h1, h2 }: { children: ReactNode; 
         <g className="mast"><path d="M0 74V372M0 150H92V122M0 322L-66 386M0 322L66 386" /><rect x="-25" y="26" width="50" height="52" rx="9" /><path className="solid" d="M-21 22H21L12 8H-12Z" /><rect x="74" y="88" width="36" height="36" rx="5" /><rect x="-32" y="200" width="64" height="84" rx="9" /><rect className="lcd" x="-20" y="212" width="40" height="24" rx="4" /><circle className="led" cy="262" r="5" /></g></svg>
       <div className="halo" /><div className="hit" /><div className="fly"><div className="fly-y"><div className="orb" /></div></div>
       <div className="near">{GRASS.map((d, i) => <svg key={i} className="grass" viewBox="0 0 5200 240"><path d={d} /></svg>)}<svg viewBox="0 0 5200 240"><path d={NEAR} /></svg></div></div>
-    <div className="brand"><img ref={logo} src={session.site.logo || '/logo.png'} alt="" onLoad={(e) => setSun(readSun(e.currentTarget))} onError={() => setSun(null)} style={sun ? { '--sx': `${sun.x * 100}%`, '--sy': `${sun.y * 100}%`, '--sr': `${sun.r * 118}%` } as CSSProperties : undefined} /><Title>{h1 || session.site.subtitle || session.site.name}</Title><span>{h2 || LAND_TEXT.h2}</span>{land ?? <GetApp />}</div>
+    <div className="brand"><img ref={logo} src={session.site.logo || '/logo.png'} alt="" onLoad={(e) => setSun(readSun(e.currentTarget))} onError={() => setSun(null)} style={sun ? { '--sx': `${sun.x * 100}%`, '--sy': `${sun.y * 100}%`, '--sr': `${sun.r * 118}%` } as CSSProperties : undefined} /><Title>{h1 || session.site.subtitle || session.site.name}</Title><span className="tag">{tag[0]}{tag[1] && <em>{tag[1]}</em>}</span>{land ?? <GetApp />}</div>
     {land ? children : <><div className="gate"><ModeButton />{children}</div><p className="dev">{DEV}</p></>}{after}
   </Tag>;
 }
