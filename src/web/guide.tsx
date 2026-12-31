@@ -23,7 +23,7 @@ export const GUIDE: Part[] = [
     ['Download the report', <>Untick the parts you do not need, then <b>Download Word</b>. Check the file before you submit it.</>],
   ] },
   { id: 'admin', name: 'Admin', ok: admin, steps: [
-    ['Choose the protected area', <>Choose it when the app opens. To change it, use the list at the top on a computer, or <b>More</b> on a phone.</>],
+    ['Choose the protected area', <>Choose it when the app opens. To change it, use the list at the top on a computer, or the <b>Area</b> button on a phone.</>],
     ['Connect the logger', <><b>Settings</b>, <b>ZENTRA</b>. Type the logger serial and the ZENTRA Cloud API key, then <b>Connect</b>. The status check and the data sync have their own schedule.</>],
     ['Set the alerts', <><b>Settings</b>, <b>Alerts</b>. Choose when a battery, signal or tilt becomes a problem, and who receives the message.</>],
     ['Add the boundary', <><b>Settings</b>, <b>Map</b>. Upload the GeoJSON or KML file of the protected area.</>],

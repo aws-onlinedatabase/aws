@@ -48,23 +48,20 @@ function Shape({ code }: { code: string }) {
   return <span className="ashape" aria-hidden="true">{d ? <svg viewBox="0 0 120 120"><path d={d} fillRule="evenodd" /></svg> : <Icon n="pin" s={34} w={1.4} />}</span>;
 }
 
-/** The More menu of a phone: the protected area and the station, then Settings and Sign out. */
-export function More({ areas, area, stations, station, choose, all, settings, out }: { areas: Area[]; area?: Area; stations: Row[]; station?: Row; choose: (code: string, id?: string) => void; all: () => void; settings: () => void; out: () => void }) {
-  const [open, setOpen] = useState<'area' | 'station' | ''>(''), admin = session.me?.role === 'admin';
-  const card = (k: 'area' | 'station', label: string, now: string, icon: 'pin' | 'rain', list: [key: string, name: string, on: boolean, go: () => void][]) => <div className={`mopt${open === k ? ' open' : ''}`}><button aria-expanded={open === k} onClick={() => setOpen(open === k ? '' : k)}><Icon n={icon} s={21} /><span><small>{label}</small><b>{now}</b></span><Icon n="chev" s={17} /></button>
-    {open === k && <ul>{list.map(([id, name, on, go]) => <li key={id}><button aria-current={on || undefined} onClick={go}><span>{name}</span>{on && <Icon n="check" s={17} />}</button></li>)}</ul>}</div>;
+/** The Area button of a phone: another protected area or station, without leaving the page. */
+export function PickArea({ areas, area, stations, station, choose, all }: { areas: Area[]; area: Area; stations: Row[]; station?: Row; choose: (code: string, id?: string) => void; all: () => void }) {
+  const line = (key: string, name: string, on: boolean, go: () => void) => <li key={key}><button aria-current={on || undefined} onClick={go}><span>{name}</span>{on && <Icon n="check" s={18} />}</button></li>;
   return <><i className="grab" aria-hidden="true" />
-    {area && areas.length > 1 && card('area', 'Protected area', area.name, 'pin', [...areas.map((p): [string, string, boolean, () => void] => [p.code, p.name, p.code === area.code, () => choose(p.code)]), ['', 'See all protected areas', false, all]])}
-    {area && station && stations.length > 1 && card('station', 'Station', station.name, 'rain', stations.map((x) => [x.id, x.name, x.id === station.id, () => choose(area.code, x.id)]))}
-    <div className="mopt"><button onClick={settings}><Icon n="cog" s={21} /><span><b>Settings</b><small>{admin ? 'Account, ZENTRA, map, users, backup' : 'Account, appearance, notifications'}</small></span><Icon n="chev" s={17} /></button></div>
-    <div className="mopt"><button onClick={out}><Icon n="exit" s={21} /><span><b>Sign out</b></span></button></div></>;
+    {areas.length > 1 && <><h2>Protected area</h2><ul className="picks">{areas.map((p) => line(p.code, p.name, p.code === area.code, () => choose(p.code, p.code === area.code ? station?.id : '')))}</ul></>}
+    {stations.length > 1 && <><h2>Station</h2><ul className="picks">{stations.map((x) => line(x.id, x.name, x.id === station?.id, () => choose(area.code, x.id)))}</ul></>}
+    {areas.length > 1 && <button className="seeall" onClick={all}>See the status of all areas<Icon n="chev" s={16} /></button>}</>;
 }
 
 const hello = () => { const h = new Date(Date.now() + 288e5).getUTCHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 /** The first page of an account that sees several protected areas. `to` is the page that opens after the choice. */
 export function Areas({ areas, stations, alerts, last, to, choose }: { areas: Area[]; stations: Row[]; alerts: Row[]; last: string; to: string; choose: (code: string) => void }) {
   const who = (session.me?.name ?? '').trim().split(/\s+/)[0] || session.me?.username;
-  return <section className="areas"><h1>{hello()}, {who}</h1><p className="soft">{to ? `Choose a protected area to open its ${to}.` : 'Choose a protected area to work on.'} You can change it any time <span className="wide">at the top</span><span className="slim">in More</span>.</p>
+  return <section className="areas"><h1>{hello()}, {who}</h1><p className="soft">{to ? `Choose a protected area to open its ${to}.` : 'Choose a protected area to work on.'} You can change it any time <span className="wide">at the top</span><span className="slim">with the Area button below</span>.</p>
     <ul>{areas.map((p) => {
       const own = stations.filter((x) => x.pa === p.code), s = own.reduce<Row | undefined>((a, x) => (!a || (x.ts ?? 0) > (a.ts ?? 0) ? x : a), undefined), st = s && state(s), n = alerts.filter((x) => own.some((o) => o.auto_check && o.pa === x.pa && o.id === x.station_id)).length, now = s && latest(s), at = now?.ts;
       return <li key={p.code}><button className="acard" onClick={() => choose(p.code)}><Shape code={p.code} /><span className="abody">
