@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
-import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, TooltipComponent, AriaComponent } from 'echarts/components';
+import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, MarkAreaComponent, MarkPointComponent, TooltipComponent, AriaComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { accent, graph, isDark } from './look.ts';
 import { moving } from './motion.tsx';
 import type { IconName } from './icons.tsx';
 import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
-echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent]);
+echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent, MarkAreaComponent, MarkPointComponent]);
 
 /** Ink for the main line, blue for rain and the second series, orange for the third. */
 const LIGHT = { surface: '#ffffff', ink: '#0f2233', soft: '#56687a', grid: '#e1e8ef', s: ['#002a5c', '#1e91d5', '#e06c00'], ramp: ['#d3ecf8', '#8bd2ee', '#39a9e6', '#1079bd', '#015892', '#002a5c'], rain: '#7dc8ec', band: '#e9ebee', idle: '#dfe3e8', edge: '#c9cdd2', mid: '#8b929b', rim: '#015892' };
@@ -114,10 +114,13 @@ export function Chart({ make, height = 230, label, pick }: { make: (t: Theme) =>
 /** Render a chart off screen for the report, always in the standard light colours, so every copy looks the same. */
 export type Make = (t: Theme) => echarts.EChartsCoreOption;
 export function toDataUrl(make: Make, w = 900, h = 360): string {
-  const el = document.createElement('div');
-  const c = echarts.init(el, undefined, { renderer: 'canvas', width: w, height: h });
-  c.setOption(make(LIGHT));
-  const url = c.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' });
+  const c = still(make, w, h), url = c.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' });
   c.dispose();
   return url;
+}
+function still(make: Make, width: number, height: number) { const c = echarts.init(document.createElement('div'), undefined, { renderer: 'canvas', width, height }); c.setOption(make(LIGHT)); return c; }
+export function toCanvas(make: Make, w: number, h: number, pixelRatio: number): HTMLCanvasElement {
+  const c = still(make, w, h), out = c.renderToCanvas({ pixelRatio, backgroundColor: '#ffffff' });
+  c.dispose();
+  return out;
 }
