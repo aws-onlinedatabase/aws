@@ -1,18 +1,23 @@
-export type Role = 'admin' | 'user' | 'viewer';
-export const ROLE_NAME: Record<Role, string> = { admin: 'Admin', user: 'Encoder', viewer: 'Viewer' };
+export type Role = 'admin' | 'chief' | 'pasu' | 'user' | 'viewer';
+export const ROLE_NAME: Record<Role, string> = { admin: 'Admin', chief: 'Chief', pasu: 'PASu', user: 'Encoder', viewer: 'Viewer' };
 export const MIN_PASSWORD = 12;
 
-/** What Role Manager can switch on or off for encoders and viewers, always inside their own protected area. */
+/** What Role Manager can switch on or off for every type except Admin, always inside their own protected areas. */
 export const PERMS = ['records', 'reports', 'add', 'import', 'delete', 'genreport', 'fix', 'st_zentra', 'st_station', 'st_alerts', 'st_map'] as const;
 export type Perm = (typeof PERMS)[number];
 export type Perms = Record<Perm, boolean>;
-export type Roles = Record<'viewer' | 'user', Perms>;
+/** The types that Role Manager can change, from least to most. Administrators always may do everything. */
+export const SET_ROLES = ['viewer', 'user', 'pasu', 'chief'] as const;
+export type SetRole = (typeof SET_ROLES)[number];
+export type Roles = Record<SetRole, Perms>;
 const set = (on: Perm[]) => Object.fromEntries(PERMS.map((p) => [p, on.includes(p)])) as Perms;
-export const ROLE_DEFAULTS: Roles = { viewer: set(['records', 'reports']), user: set(['records', 'reports', 'add', 'import', 'delete', 'genreport', 'fix', 'st_station']) };
+const ENCODER: Perm[] = ['records', 'reports', 'add', 'import', 'delete', 'genreport', 'fix', 'st_station'], PASU: Perm[] = [...ENCODER, 'st_alerts', 'st_map'];
+export const ROLE_DEFAULTS: Roles = { viewer: set(['records', 'reports']), user: set(ENCODER), pasu: set(PASU), chief: set(PASU) };
 export function cleanRoles(v: unknown): Roles {
-  const one = (r: 'viewer' | 'user') => Object.fromEntries(PERMS.map((p) => { const x = (v as Partial<Roles> | null)?.[r]?.[p]; return [p, typeof x === 'boolean' ? x : ROLE_DEFAULTS[r][p]]; })) as Perms;
-  return { viewer: one('viewer'), user: one('user') };
+  return Object.fromEntries(SET_ROLES.map((r) => [r, Object.fromEntries(PERMS.map((p) => { const x = (v as Partial<Roles> | null)?.[r]?.[p]; return [p, typeof x === 'boolean' ? x : ROLE_DEFAULTS[r][p]]; }))])) as Roles;
 }
+/** Administrators, and the Chiefs who were given all of them, see every protected area. Everyone else belongs to exactly one. */
+export const seesAll = (u: { role: Role; all_pa?: number | boolean | null }) => u.role === 'admin' || (u.role === 'chief' && !!u.all_pa);
 
 /** Station fields that each Settings tab may change. */
 export const STATION_FIELDS: Record<string, Perm[]> = {

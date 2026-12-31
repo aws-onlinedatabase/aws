@@ -8,7 +8,7 @@ import { mailRoute } from './mail.ts';
 import { pushRoute } from './push.ts';
 import { videoEdit, videoFile } from './video.ts';
 import { zentraRoute } from './zentra-settings.ts';
-import { allow, can, STATION_FIELDS } from '../shared/roles.ts';
+import { allow, can, STATION_FIELDS, seesAll } from '../shared/roles.ts';
 import { addInstruments, daily, dayStart, readingPage, saveRows, week } from './db.ts';
 import { CHECK_EVERY, KEYS, SYNC_EVERY, TZ_SECONDS } from '../shared/params.ts';
 import { notifyTeam, runAll, caughtUp, runNow, send, type Station } from './monitor.ts';
@@ -35,9 +35,9 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
   if (a === 'activity') return logRoute(req, env, q, note);
 
   if (a === 'overview') {
-    // Administrators see every protected area. Everyone else sees only their own.
+    // Administrators, and Chiefs of all areas, see every protected area. Everyone else sees only their own.
     const all = (await env.DB.prepare('SELECT code, name, short FROM protected_areas ORDER BY name').all<{ code: string; name: string; short: string | null }>()).results;
-    const areas = all.filter((p) => (me.role === 'admin' || p.code === me.pa) && paDb(env, p.code));
+    const areas = all.filter((p) => (seesAll(me) || p.code === me.pa) && paDb(env, p.code));
     const got = await Promise.all(areas.map(async (p) => { const db = paDb(env, p.code)!; const [st, al, k] = await db.batch<Record<string, unknown>>([
       db.prepare('SELECT s.*, r.* , s.id id FROM stations s LEFT JOIN readings r ON r.station_id=s.id AND r.ts=(SELECT MAX(ts) FROM readings WHERE station_id=s.id) ORDER BY s.name'),
       db.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY severity, opened_at DESC'),
@@ -46,8 +46,8 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     return { spare: me.role === 'admin' ? paCodes(env).filter((c) => !all.some((p) => p.code === c)).length : 0, usage: me.role === 'admin' ? await usageWarn(env) : [], areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
   }
   // Everything below works inside the database of one protected area.
-  const asked = q.get('pa'), code = me.role === 'admin' ? asked : me.pa;
-  if (!code) throw new Bad(me.role === 'admin' ? 'Choose a protected area first.' : 'Your account has no protected area yet. Ask an administrator.', me.role === 'admin' ? 400 : 403);
+  const asked = q.get('pa'), all = seesAll(me), code = all ? asked : me.pa;
+  if (!code) throw new Bad(all ? 'Choose a protected area first.' : 'Your account has no protected area yet. Ask an administrator.', all ? 400 : 403);
   if (asked && asked !== code) throw new Bad('Your account cannot open another protected area.', 403);
   const area = inPa(env, code), pa = area && (await env.DB.prepare('SELECT name FROM protected_areas WHERE code=?').bind(code).first<{ name: string }>());
   if (!area || !pa) throw new Bad('Unknown protected area.', 404);

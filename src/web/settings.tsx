@@ -6,7 +6,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { Activity, Backup, Storage, Usage } from './system.tsx';
 import { Err, Form, List, RecordEditor, type Field } from './ui.tsx';
 import { MODELS } from '../shared/instruments.ts';
-import { allow, MIN_PASSWORD, ROLE_NAME, type Perm, type Roles } from '../shared/roles.ts';
+import { allow, MIN_PASSWORD, ROLE_NAME, SET_ROLES, type Perm, type Roles } from '../shared/roles.ts';
 import { DEFAULT_LIMITS } from '../shared/rules.ts';
 
 import { InstallApp, Notifications } from './push.tsx';
@@ -34,7 +34,7 @@ export function Secret({ label, value, set, auto, hint }: { label: string; value
   return <div className="f"><label htmlFor={`s-${label}`}>{label}</label><span className="pw"><input id={`s-${label}`} type={show ? 'text' : 'password'} autoComplete={auto} value={value} onChange={(e) => set(e.target.value)} /><button type="button" className="eye" aria-label={show ? 'Hide' : 'Show'} onClick={() => setShow(!show)}><Icon n={show ? 'eye' : 'eyeoff'} s={16} /></button></span>{hint && <small>{hint}</small>}</div>;
 }
 const Sub = ({ i, t }: { i: IconName; t: string }) => <h3 className="seth"><Icon n={i} s={16} />{t}</h3>;
-const Me = () => { const m = session.me!; return <div className="mecard"><span className="av">{initials(m.name || m.username)}</span><span><b>{m.name || m.username}</b><small>{m.username} · {m.role === 'admin' ? 'All protected areas' : session.area || 'No protected area'}</small></span><span className="badge">{ROLE_NAME[m.role]}</span></div>; };
+const Me = () => { const m = session.me!; return <div className="mecard"><span className="av">{initials(m.name || m.username)}</span><span><b>{m.name || m.username}</b><small>{m.username} · {m.all ? 'All protected areas' : session.area || 'No protected area'}</small></span><span className="badge">{ROLE_NAME[m.role]}</span></div>; };
 
 /** The address that receives password reset links. */
 function MyEmail() {
@@ -235,10 +235,10 @@ const MATRIX: [group: string, icon: IconName, rows: [Perm, string][]][] = [
   ['Station', 'rain', [['fix', 'Mark a gauge as cleaned and notify the team'], ['st_station', 'Settings: station and instruments'], ['st_zentra', 'Settings: ZENTRA'], ['st_alerts', 'Settings: alerts'], ['st_map', 'Settings: map']]],
 ];
 function RoleManager() {
-  const { data, error } = useApi<Roles>('roles'), [mine, setMine] = useState<Roles | null>(null), v = mine ?? data, { err, msg, busy, run } = useRun(), R = ['viewer', 'user'] as const;
+  const { data, error } = useApi<Roles>('roles'), [mine, setMine] = useState<Roles | null>(null), v = mine ?? data, { err, msg, busy, run } = useRun();
   if (!v) return <Err e={error} />;
-  return <><p className="soft">Choose what encoders and viewers can do in their own protected area. Accounts and system settings always stay with administrators.</p>
-    <div className="matrix"><table><thead><tr><th>Actions</th><th>Viewer</th><th>Encoder</th><th>Admin</th></tr></thead>{MATRIX.map(([g, i, rows]) => <tbody key={g}><tr className="grp"><th colSpan={4} scope="rowgroup"><span><Icon n={i} s={15} />{g}</span></th></tr>{rows.map(([p, l]) => <tr key={p}><td>{l}</td>{R.map((r) => <td key={r}><input type="checkbox" aria-label={`${l}: ${ROLE_NAME[r]}`} checked={v[r][p]} onChange={(e) => setMine({ ...v, [r]: { ...v[r], [p]: e.target.checked } })} /></td>)}<td><input type="checkbox" checked disabled aria-label={`${l}: Admin, always on`} /></td></tr>)}</tbody>)}</table></div>
+  return <><p className="soft">Choose what each account type can do in its own protected areas, then save. Accounts and system settings always stay with administrators.</p>
+    <div className="matrix"><table><thead><tr><th>Actions</th>{SET_ROLES.map((r) => <th key={r}>{ROLE_NAME[r]}</th>)}<th>Admin</th></tr></thead>{MATRIX.map(([g, i, rows]) => <tbody key={g}><tr className="grp"><th colSpan={SET_ROLES.length + 2} scope="rowgroup"><span><Icon n={i} s={15} />{g}</span></th></tr>{rows.map(([p, l]) => <tr key={p}><td>{l}</td>{SET_ROLES.map((r) => <td key={r}><input type="checkbox" aria-label={`${l}: ${ROLE_NAME[r]}`} checked={v[r][p]} onChange={(e) => setMine({ ...v, [r]: { ...v[r], [p]: e.target.checked } })} /></td>)}<td><input type="checkbox" checked disabled aria-label={`${l}: Admin, always on`} /></td></tr>)}</tbody>)}</table></div>
     <Err e={err} /><div className="end"><button className="tbtn" disabled={busy} onClick={() => confirm('Put every role back to the default permissions?') && run(async () => setMine(await api('roles', 'PUT', { reset: true })))}>Reset to defaults</button><span className="grow" />{msg && <span role="status">{msg}</span>}<button className="primary" disabled={busy || !mine} onClick={() => run(async () => setMine(await api('roles', 'PUT', { roles: v })))}>Save roles</button></div></>;
 }
 

@@ -51,7 +51,7 @@ async function deliver(env: Env, subs: (Sub & { m: Message })[]): Promise<{ sent
 }
 /** To everyone who may see this protected area: its own accounts and the administrators. One run can call 50 outside addresses. */
 export async function pushArea(env: PaEnv, m: Message | ((wants: (rule: string, critical: boolean) => boolean) => Message | null)) {
-  const subs = (await env.central.prepare("SELECT endpoint, p256dh, auth, critical_only, muted FROM push_subs p JOIN users u ON u.id=p.user_id WHERE u.disabled=0 AND (u.role='admin' OR u.pa=?) ORDER BY p.created_at DESC LIMIT 40").bind(env.pa).all<Sub & { critical_only: number; muted: string }>()).results;
+  const subs = (await env.central.prepare("SELECT endpoint, p256dh, auth, critical_only, muted FROM push_subs p JOIN users u ON u.id=p.user_id WHERE u.disabled=0 AND (u.role='admin' OR (u.role='chief' AND u.all_pa=1) OR u.pa=?) ORDER BY p.created_at DESC LIMIT 40").bind(env.pa).all<Sub & { critical_only: number; muted: string }>()).results;
   return deliver({ ...env, DB: env.central }, subs.flatMap((s) => {
     if (typeof m !== 'function') return m.critical || !s.critical_only ? [{ ...s, m }] : [];
     // Each person chooses the kinds of alerts for each device. A rule without a kind is always sent.

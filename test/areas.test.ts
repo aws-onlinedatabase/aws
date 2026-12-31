@@ -87,6 +87,25 @@ describe('protected areas', () => {
     expect((await call('admin', `users/${id}`, 'PUT', { role: 'user', pa: 'LBPL' })).status).toBe(200);
     expect((await call('bessang', 'overview')).body.stations.map((s: any) => s.id)).toEqual(['z6-111']);
   });
+  it('gives a Chief one area or all of them, and nobody else more than one', async () => {
+    const add = (username: string, role: string, pa?: string) => call('admin', 'users', 'POST', { username, role, pa, password: PW }), codes = async (w: string) => (await call(w, 'overview')).body.areas.map((a: any) => a.code).sort();
+    for (const r of ['pasu', 'user', 'viewer', 'admin']) expect((await add('toomuch', r, '*')).status, r).toBe(400);
+    for (const r of ['pasu', 'chief']) expect((await add('noarea', r)).status, r).toBe(400);
+    expect((await add('nope', 'boss', 'LBPL')).status).toBe(400);
+    for (const [n, r, pa] of [['chiefall', 'chief', '*'], ['chiefone', 'chief', 'LBPL'], ['pasu1', 'pasu', 'LBPL']]) { expect((await add(n, r, pa)).status).toBe(200); await call(n, 'auth/login', 'POST', { username: n, password: PW }); await call(n, 'auth/password', 'POST', { current: PW, password: PW + n }); }
+    expect(await codes('chiefall')).toEqual(['BPNML', 'LBPL', 'SPL', 'TPPL']); expect(await codes('chiefone')).toEqual(['LBPL']); expect(await codes('pasu1')).toEqual(['LBPL']);
+    expect((await call('chiefall', 'stations')).status).toBe(400); expect((await call('chiefall', 'stations?pa=BPNML')).body.length).toBe(1);
+    for (const w of ['chiefone', 'pasu1']) expect((await call(w, 'stations?pa=BPNML')).status, w).toBe(403);
+    // alerts yes; ZENTRA key, accounts and system settings no
+    expect((await call('pasu1', 'contacts')).status).toBe(200); expect((await call('chiefall', 'contacts?pa=BPNML')).status).toBe(200);
+    for (const w of ['chiefall', 'pasu1']) for (const r of ['users', 'roles', 'storage', 'activity', 'mail', 'zentra?pa=LBPL', 'backup?pa=LBPL']) expect((await call(w, r)).status, `${w} ${r}`).toBe(403);
+    // taken back at once, also when the type changes
+    const id = (await call('admin', 'users')).body.find((u: any) => u.username === 'chiefall').id;
+    expect((await call('admin', `users/${id}`, 'PUT', { role: 'pasu' })).status).toBe(400);
+    expect((await call('admin', `users/${id}`, 'PUT', { role: 'pasu', pa: 'LBPL' })).status).toBe(200);
+    expect(await codes('chiefall')).toEqual(['LBPL']); expect((await call('chiefall', 'stations?pa=BPNML')).status).toBe(403);
+    for (const u of (await call('admin', 'users')).body) if (['chiefall', 'chiefone', 'pasu1'].includes(u.username)) await call('admin', `users/${u.id}`, 'DELETE');
+  });
   it('asks administrators to choose an area, and refuses unknown ones', async () => {
     expect((await call('admin', 'stations')).status).toBe(400);
     for (const c of ['NOPE', 'DB', '__proto__', 'LBPL%00']) expect((await call('admin', `stations?pa=${c}`)).status, c).toBe(404);

@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, manila, session, useApi, type Row } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { Err, Modal } from './ui.tsx';
-import { ROLE_NAME, type Role } from '../shared/roles.ts';
+import { ROLE_NAME, seesAll, type Role } from '../shared/roles.ts';
 
-/** Role Manager can change what the last two may do. */
-const HELP: Record<Role, string> = { admin: 'manages everything, with accounts and settings', user: 'imports data, keeps records and edits reports', viewer: 'looks and downloads reports' };
+/** What each type does with the default permissions. Role Manager can change them for all but Admin. */
+const HELP: Record<Role, string> = { admin: 'manages everything, with accounts and settings', chief: 'oversees one protected area or all of them, with the same work as a PASu', pasu: 'Protected Area Superintendent. Does the work of an Encoder, and sets the alerts and the map', user: 'imports data, keeps records and edits reports', viewer: 'looks and downloads reports, and changes nothing' };
 /** 16 random characters without look-alikes such as 0 and O, in groups that are easy to read out. */
 const generate = () => { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789', out: string[] = []; while (out.length < 16) for (const b of crypto.getRandomValues(new Uint8Array(16))) if (b < 216 && out.length < 16) out.push(c[b % 54]); return out.join('').replace(/.{4}(?=.)/g, '$&-'); };
 type Act = [icon: IconName, label: string, run: () => void, bad?: boolean];
@@ -29,7 +29,7 @@ function UserForm({ u, areas, close, saved }: { u?: Row; areas: Row[]; close: ()
     {!u && <label>Username<input name="username" autoComplete="off" autoCapitalize="none" required /></label>}<label>Full name<input name="name" autoComplete="off" defaultValue={u?.name ?? ''} /></label>
     <label>Email<input name="email" type="email" autoComplete="off" defaultValue={u?.email ?? ''} required={!u} /></label>
     <label>Account type<select name="role" value={role} disabled={own} onChange={(e) => setRole(e.target.value as Role)}>{Object.entries(ROLE_NAME).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-    {role !== 'admin' && <label>Protected area<select name="pa" defaultValue={u?.pa ?? ''} required><option value="">Choose…</option>{areas.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select></label>}</div>
+    {role !== 'admin' && <label>Protected area<select name="pa" key={role === 'chief' ? 'c' : 'o'} defaultValue={role === 'chief' && u?.all_pa ? '*' : u?.pa ?? ''} required><option value="">Choose…</option>{role === 'chief' && <option value="*">All protected areas</option>}{areas.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select></label>}</div>
     <p className="soft">{ROLE_NAME[role]}: {HELP[role]}. The email receives the link when the password is forgotten.</p><Err e={err} /><div className="end"><button type="button" onClick={close}>Cancel</button><button className="primary" disabled={busy}>{u ? 'Save' : 'Create account'}</button></div></form></Modal>;
 }
 function ResetForm({ u, close, saved }: { u: Row; close: () => void; saved: (made: { username: string; password: string }) => void }) {
@@ -48,11 +48,11 @@ export function Accounts({ areas }: { areas: Row[] }) {
   const acts = (u: Row): Act[] => [['edit', 'Edit user', () => setOpen({ kind: 'edit', u })], ['lock', 'Reset password', () => setOpen({ kind: 'reset', u })], ...(u.id === session.me?.id ? [] : [
     [u.disabled ? 'check' : 'ban', u.disabled ? 'Enable account' : 'Disable account', () => run(() => api(`users/${u.id}`, 'PUT', { disabled: !u.disabled }))],
     ['trash', 'Delete account', () => { if (confirm(`Delete the account ${u.username}? The station records stay.`)) run(() => api(`users/${u.id}`, 'DELETE')); }, true]] as Act[])];
-  return <><p className="soft">Create an account, choose its type ({Object.values(ROLE_NAME).join(', ')}) and its protected area. Only administrators see every protected area.</p>
+  return <><p className="soft">Create an account, choose its type ({Object.values(ROLE_NAME).join(', ')}) and its protected area. Administrators see every protected area. A Chief can be given one or all of them.</p>
     <div className="ubar"><b>Users</b>{data && <span className="badge">{data.length}</span>}<span className="grow" /><button className="tbtn" onClick={reload}><Icon n="again" s={16} />Refresh</button><button className="primary" onClick={() => setOpen({ kind: 'add' })}><Icon n="plus" s={16} />Add new user</button></div><Err e={error ?? err} />
     {data && <table className="ulist"><thead><tr>{['Name', 'Type', 'Area', 'Status', 'Last sign-in'].map((h) => <th key={h}>{h}</th>)}<th aria-label="Actions" /></tr></thead><tbody>{data.map((u) => { const area = areas.find((p) => p.code === u.pa); return <tr key={u.id}>
       <td data-l="Name"><span><b>{u.name || u.username}</b><small>{u.username}{u.id === session.me?.id && ' · you'}</small><small>{u.email || 'No email yet'}</small></span></td><td data-l="Account type"><span className="badge">{ROLE_NAME[u.role as Role]}</span></td>
-      <td data-l="Protected area"><span title={area?.name}>{u.role === 'admin' ? 'All' : area ? <><i className="full">{area.name}</i><i className="abbr">{area.short ?? area.code}</i></> : u.pa ?? 'Not chosen'}</span></td><td data-l="Status"><span className={`st ${u.disabled ? 'bad' : u.must_change ? 'off' : ''}`}>{u.disabled ? 'Disabled' : u.must_change ? 'New password due' : 'Active'}</span></td>
+      <td data-l="Protected area"><span title={area?.name}>{seesAll(u as never) ? 'All' : area ? <><i className="full">{area.name}</i><i className="abbr">{area.short ?? area.code}</i></> : u.pa ?? 'Not chosen'}</span></td><td data-l="Status"><span className={`st ${u.disabled ? 'bad' : u.must_change ? 'off' : ''}`}>{u.disabled ? 'Disabled' : u.must_change ? 'New password due' : 'Active'}</span></td>
       <td data-l="Last sign-in"><span>{u.last_login ? manila(u.last_login) : 'Never'}</span></td><td><RowMenu name={u.username} acts={acts(u)} /></td></tr>; })}</tbody></table>}
     {open?.kind === 'reset' ? <ResetForm u={open.u!} close={() => setOpen(null)} saved={saved} /> : open && <UserForm u={open.u} areas={areas} close={() => setOpen(null)} saved={saved} />}
     {made && <Modal title="Login details" sub={made.own ? 'Copy these first. Closing this window signs you out.' : 'Send these privately. The password is shown only now.'} close={done}><pre className="creds">{text}</pre><div className="end"><span role="status">{copied}</span><button onClick={() => navigator.clipboard.writeText(text!).then(() => setCopied('Copied'), () => setCopied('Copying is blocked here. Select the text and copy it.'))}>Copy</button><button className="primary" onClick={done}>{made.own ? 'Sign out' : 'Done'}</button></div></Modal>}</>;
