@@ -153,7 +153,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Once a day, or an hour after it failed: serial numbers, network, location and subscription. A problem here never stops the check itself. */
 async function refreshDevice(env: PaEnv, s: Station, now: number) {
   const old = s.device ? (JSON.parse(s.device) as Device) : null;
-  if (old && old.at > now - DAY) return;
+  // Details saved before High Data was kept are asked for again right away.
+  if (old && old.at > now - DAY && !(old.plan && old.high === undefined)) return;
   let d: Device | null = null;
   try { d = await fetchDevice(...at(env, s), now); } catch (e) { console.error('device', s.id, message(e)); }
   const ends = d?.ends ? localDay(d.ends) : null, spot = d?.lat != null && d.lon != null;

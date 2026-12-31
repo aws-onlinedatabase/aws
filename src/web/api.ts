@@ -57,6 +57,7 @@ export function useApi<T = any>(path: string | null) {
   return { data: got && got.path === path ? got.data : null, error, reload: useCallback(() => bump((x) => x + 1), []) };
 }
 export const manila = (ts: number, o: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', ...o }).format(ts * 1000);
+export const shortDay = (d: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' }).format(Date.parse(d));
 export const longDay = (d: string) => new Intl.DateTimeFormat('en-PH', { timeZone: 'UTC', dateStyle: 'long' }).format(Date.parse(d));
 export const today = () => new Date(Date.now() + 288e5).toISOString().slice(0, 10);
 export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
