@@ -71,7 +71,7 @@ export function MeasurePage({ s, m, d, past, g, period }: { s: Row; m: Measure |
 }
 function Head({ t, save }: { t: string; save: () => Promise<void> }) {
   const [busy, set] = useState(false), [err, setErr] = useState<string | null>(null);
-  return <><div className="gh"><h2>{t}</h2><button disabled={busy} title="Save this graph with its ranges and their meaning, as a picture" onClick={() => { set(true); setErr(null); save().catch((e) => setErr(`Not saved: ${e.message}`)).finally(() => set(false)); }}><Icon n="down" s={17} />Download</button></div><Err e={err} /></>;
+  return <><div className="gh"><h2>{t}</h2><button disabled={busy} aria-label="Download" title="Download this graph with its ranges and their meaning" onClick={() => { set(true); setErr(null); save().catch((e) => setErr(`Not saved: ${e.message}`)).finally(() => set(false)); }}><Icon n="down" s={17} /></button></div><Err e={err} /></>;
 }
 
 type Col = Key | 'hi';
@@ -97,8 +97,8 @@ const STEP = 900, start = (day: string) => Date.parse(day) / 1000 - 28800;
 const clock = (i: number) => { const x = i % 96, h = x >> 2; return `${h % 12 || 12}:${String((x % 4) * 15).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 type Values = Record<Col, (number | null)[]>;
 
-/** Magnifier, turn back, picture with an arrow: drawn in the style of the other icons. */
-const TOOL = { zoom: 'path://M10.5 3.5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20.5 20.5l-5-5M10.5 7.5v6M7.500 10.500h6', undo: 'path://M4 4v5.500h5.500M4.500 9.500A8.500 8.500 0 1 1 3.500 14', save: 'path://M12 3v11M7.500 10l4.500 4.500 4.500-4.500M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3' };
+/** Magnifier, turn back, arrow down: as large as the icons of the status line. The two empty points make the area to tap larger than the icon. */
+const AREA = 'path://M-8 -8h0M32 32h0', TOOL = { zoom: AREA + 'M10.5 3.5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20.5 20.5l-5-5M10.5 7.5v6M7.500 10.500h6', undo: AREA + 'M4 4v5.500h5.500M4.500 9.500A8.500 8.500 0 1 1 3.500 14', save: AREA + 'M12 4v11M7 11l5 5 5-5M5 20h14' };
 /** For these the lowest value is the one to know. */
 const LOW: Partial<Record<Col, string>> = { press: 'Lowest', ltg_km: 'Nearest', batt_mv: 'Lowest', batt: 'Lowest', signal: 'Lowest' };
 const adder = (x: Graph) => (a: (number | null)[]) => { if (x.kind !== 'sum' || a.every((y) => y == null)) return a; let z = 0; return a.map((y) => Math.round((z += y ?? 0) * 100) / 100); };
@@ -121,7 +121,7 @@ function WeekChart({ x, v, list, s, m, usual }: { x: Graph; v: Values; list: str
     const run = adder(x);
     return { animation: false, aria: { enabled: true }, grid: { left: 4, right: 14, top: 40, bottom: 4, containLabel: true },
       legend: x.lines.length > 1 ? { left: 0, top: 2, itemWidth: 12, itemHeight: 4, icon: 'roundRect', textStyle: words(t) } : undefined,
-      toolbox: { right: 2, top: 0, itemSize: 16, itemGap: 14, iconStyle: { borderColor: t.soft, borderWidth: 1.6 }, emphasis: { iconStyle: { borderColor: t.s[1] } }, feature: { dataZoom: { yAxisIndex: 'none', icon: { zoom: TOOL.zoom, back: TOOL.undo }, title: { zoom: 'Zoom', back: 'Undo zoom' } }, mySave: { show: true, icon: TOOL.save, title: 'Download', onclick: (model: any) => {
+      toolbox: { right: 0, top: 4, padding: 0, itemSize: 28, itemGap: 2, iconStyle: { borderColor: t.soft, borderWidth: 1.2 }, emphasis: { iconStyle: { borderColor: t.s[1] } }, feature: { dataZoom: { yAxisIndex: 'none', icon: { zoom: TOOL.zoom, back: TOOL.undo }, title: { zoom: 'Zoom', back: 'Undo zoom' } }, mySave: { show: true, icon: TOOL.save, title: 'Download', onclick: (model: any) => {
         // The part on the screen, when it was enlarged
         const end = list.length * 96 - 1, on: number[] = model.getComponent('xAxis').axis.scale.getExtent(), a = Math.max(0, Math.round(on[0])), b = Math.min(end, Math.round(on[1]));
         setErr(null); saveWeek(x, v, list, { s, m, usual }, a, b > a ? b : end).catch((e) => setErr(`Not saved: ${e.message}`));
@@ -153,7 +153,7 @@ function Rose({ v }: { v: Values }) {
     tooltip: { ...tip(t), trigger: 'item', formatter: (x: any) => `From the ${spell(x.name)}, ${x.seriesName} km/h: ${x.value}% of the time` },
     series: SPEED_NAMES.map((name, i) => ({ type: 'bar', coordinateSystem: 'polar', stack: 'a', name, color: t.ramp[SPEED_TONES[i]], data: r.share[i], itemStyle: { borderColor: t.surface, borderWidth: 1 } })) }), [r]);
   if (!r.all) return null;
-  return <div className="mtop rose"><div><h2>Where the wind comes from</h2><p className="soft">{r.sum[r.main] ? `Mostly from the ${spell(POINTS[r.main])}, ${Math.round((r.sum[r.main] / r.all) * 100)}% of the time. ` : ''}Calm, below 2 km/h: {Math.round((r.calm / r.all) * 100)}%. Useful for fire spread, smoke and seed dispersal.</p><p className="rkey">{SPEED_NAMES.map((x, i) => <span key={x}><i style={{ background: SPEED_TONES[i] }} />{x} km/h</span>)}</p></div><Chart make={make} height={360} label="Wind rose: how often the wind comes from each direction" /></div>;
+  return <div className="rose"><div><h2>Where the wind comes from</h2><p className="soft">{r.sum[r.main] ? `Mostly from the ${spell(POINTS[r.main])}, ${Math.round((r.sum[r.main] / r.all) * 100)}% of the time. ` : ''}Calm, below 2 km/h: {Math.round((r.calm / r.all) * 100)}%. Useful for fire spread, smoke and seed dispersal.</p><p className="rkey">{SPEED_NAMES.map((x, i) => <span key={x}><i style={{ background: `var(--r${SPEED_TONES[i]})` }} />{x} km/h</span>)}</p></div><Chart make={make} height={360} label="Wind rose: how often the wind comes from each direction" /></div>;
 }
 function Week({ s, id, list, at, go, g, m, usual }: { m: Measure | null; usual: number | null; s: Row; id: Measure['id'] | 'health'; list: string[][]; at: number; go: (i: number) => void; g: Gauge }) {
   const w = list[at], { data, error } = useApi<(number | null)[][]>(`stations/${s.id}/week?from=${w[0]}`);
