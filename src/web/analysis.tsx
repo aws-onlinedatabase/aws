@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useState } from 'react';
 import { addDays, longDay, useApi, type Row } from './api.ts';
 import { Count } from './motion.tsx';
-import { Chart, corr, pairs, scatterOption, trendOption, trendSpecs, weatherOption, type Slot, type Spec } from './charts.tsx';
+import { Chart, trendOption, trendSpecs, weatherOption, type Slot, type Spec } from './charts.tsx';
+import { Compare } from './compare.tsx';
 import { Icon } from './icons.tsx';
 import { MeasurePage } from './measure.tsx';
 import { LIGHTNING, MEASURES } from '../shared/ranges.ts';
 import { usePeriod } from './period.tsx';
 import { Err, Tbl } from './ui.tsx';
-import { describeR, dropBadSolar, gaugeName, pickGauge, solarFaults, stat, total, type Daily, type Stat } from '../shared/analysis.ts';
+import { dropBadSolar, gaugeName, pickGauge, solarFaults, stat, total, type Daily, type Stat } from '../shared/analysis.ts';
 
 const shortDay = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'long', day: 'numeric' });
 /** The one number worth reading before the graph. */
@@ -20,10 +21,6 @@ const headline: Record<string, (d: Daily[]) => [string, number | undefined, stri
 function Trend({ spec, d }: { spec: Spec; d: Daily[] }) {
   const make = useCallback((t: any) => trendOption(spec, d, t), [spec, d]), [what, v, day] = headline[spec.series[0].key](d);
   return <figure><figcaption className="soft lab"><Icon n={spec.icon} s={19} />{spec.title}</figcaption><strong className="fig-n">{v == null ? 'No data' : <><Count>{v.toFixed(spec.unit === 'mS/cm' ? 2 : 1)}</Count><small> {spec.unit}</small></>}</strong><p className="soft">{v == null ? '\u00a0' : what + (day ? `, ${shortDay(day)}` : '')}</p><Chart make={make} height={220} label={`${spec.title} by day in ${spec.unit}`} /></figure>;
-}
-function Scatter({ p, d }: { p: ReturnType<typeof pairs>[number]; d: Daily[] }) {
-  const make = useCallback((t: any) => scatterOption(p, d, t), [p.x, p.y, d]), c = corr(p, d);
-  return <figure><figcaption><b>{p.title}</b></figcaption><p className="soft">{c ? `${describeR(c.r).replace(/^./, (x) => x.toUpperCase())}, r = ${c.r.toFixed(2)}, ${c.n} days` : 'Not enough data'}</p><Chart make={make} height={240} label={p.title} /></figure>;
 }
 const Big = ({ l, s, v, u }: { l: string; s?: Stat | null; v?: number | null; u: string }) => { const x = v !== undefined ? v : s?.avg; return <div><span className="soft">{l}</span><strong><Count>{x == null ? '–' : x.toFixed(1)}</Count><small> {u}</small></strong></div>; };
 
@@ -44,18 +41,19 @@ export function Analysis({ s }: { s: Row }) {
     return out;
   }, [d, g]);
   const make = useCallback((t: any) => weatherOption(slots, t, (i) => (slots.length > 45 ? slots[i].day.endsWith('-15') : i % Math.ceil(slots.length / 8) === 0)), [slots]);
+  const span = `${own ? '' : `${label}, `}${longDay(from)} to ${longDay(to)}`;
   const sunNote = sunBad.length > 0 && <p className="note"><Icon n="sun" />The solar radiation sensor recorded no midday sunlight on {sunBad.length} {sunBad.length === 1 ? 'day' : 'days'} (last: {longDay(sunBad.at(-1)!)}). Those days are left out of the solar graphs.</p>;
   return <><div className="head"><div><h1>{own ? 'Chosen dates' : label}</h1><p className="soft">{s.protected_area || s.name}. {ok ? `${longDay(from)} to ${longDay(to)}` : 'Choose both dates'}{n ? `, ${n.toLocaleString()} readings` : ''}</p></div>
       <div className="tools">{bar}</div></div>
     {dates}
     <Err e={error} />{!data && !error && ok && <p className="soft">Loading…</p>}
     {data && !d.length && <section className="empty"><Icon n="chart" s={44} w={1.2} /><h2>No data for this period</h2><p className="soft">Choose another period{s.ts ? `. The last reading is from ${longDay(last)}.` : ' or import data first.'}</p></section>}
-    {d.length > 0 && <div className="mnav" role="group" aria-label="Measurement">{[...TABS, { id: 'health', name: 'Station health', icon: 'batt' as const }, { id: 'all', name: 'All graphs', icon: 'chart' as const }].map((x) => <button key={x.id} aria-pressed={tab === x.id} onClick={() => { kept = x.id; setTab(x.id); }}><Icon n={x.icon} s={20} />{x.name}</button>)}</div>}
-    {tab === 'sun' || tab === 'all' ? sunNote : null}
-    {d.length > 0 && tab !== 'all' && <MeasurePage key={`${tab} ${from} ${to}`} s={s} m={TABS.find((x) => x.id === tab) ?? null} d={d} past={past!} g={g} period={`${own ? '' : `${label}, `}${longDay(from)} to ${longDay(to)}`} />}
+    {d.length > 0 && <div className="mnav" role="group" aria-label="Measurement">{[...TABS, { id: 'health', name: 'Station health', icon: 'batt' as const }, { id: 'compare', name: 'Compare', icon: 'compare' as const }, { id: 'all', name: 'All graphs', icon: 'chart' as const }].map((x) => <button key={x.id} aria-pressed={tab === x.id} onClick={() => { kept = x.id; setTab(x.id); }}><Icon n={x.icon} s={20} />{x.name}</button>)}</div>}
+    {tab === 'sun' || tab === 'all' || tab === 'compare' ? sunNote : null}
+    {d.length > 0 && tab !== 'all' && tab !== 'compare' && <MeasurePage key={`${tab} ${from} ${to}`} s={s} m={TABS.find((x) => x.id === tab) ?? null} d={d} past={past!} g={g} period={span} />}
+    {d.length > 0 && tab === 'compare' && <Compare key={`${from} ${to}`} s={s} d={d} g={g} period={span} />}
     {d.length > 0 && tab === 'all' && <><section className="bigs"><Big l={`Total rain, ${gaugeName(g)}`} v={total(d, g)} u="mm" /><Big l="Mean temperature" s={stat(d, 'temp')} u="°C" /><Big l="Highest heat index" v={stat(d, 'hi')?.max ?? null} u="°C" /><Big l="Mean humidity" s={stat(d, 'rh')} u="%" /><Big l="Strongest gust" v={stat(d, 'gust')?.max ?? null} u="km/h" /></section>
       <section><div className="legend"><h2>Temperature and rain</h2><span className="soft"><span><i className="k-line" />Daily mean</span><span><i className="k-band" />High to low</span><span><i className="k-bar" />Rain</span></span></div><Chart make={make} height={330} label="Daily temperature range, mean temperature and rain" /></section>
       <section className="figs">{trendSpecs.slice(1).map((x) => <Trend key={x.title} spec={x} d={d} />)}</section>
-      <h2 className="gap">How the measurements relate</h2><section className="figs">{pairs(g).map((x) => <Scatter key={x.title} p={x} d={d} />)}</section>
       <details className="fold"><summary>Show the daily values as a table</summary><Tbl head={['Date', 'Mean °C', 'Max °C', 'Min °C', 'ATMOS mm', 'ECRN mm', 'RH %', 'hPa', 'Gust km/h', 'Readings']} rows={d.map((r) => [r.day, ...[r.temp, r.tmax, r.tmin, r.rain_atmos, r.rain_ecrn, r.rh, r.press, r.gust].map((v) => (v == null ? '–' : v.toFixed(1))), String(r.n)])} /></details></>}</>;
 }

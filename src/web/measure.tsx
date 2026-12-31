@@ -12,10 +12,10 @@ import { Err } from './ui.tsx';
 
 /** One hue, light to dark: the darker, the higher the class. */
 const tone = (m: Measure, i: number) => `var(--r${step(m, i)})`;
-const short = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'short', day: 'numeric' }), monthDay = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'long', day: 'numeric' });
+export const short = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'short', day: 'numeric' }), monthDay = (d: string) => new Date(d).toLocaleDateString('en-PH', { timeZone: 'UTC', month: 'long', day: 'numeric' });
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`, n1 = (v: number, dp = 1) => v.toLocaleString('en-PH', { minimumFractionDigits: dp, maximumFractionDigits: dp });
-const words = (t: Theme) => ({ color: t.soft, fontSize: 12, fontFamily: "'Inter Variable', system-ui, sans-serif" });
-const tip = (t: Theme) => ({ trigger: 'axis', confine: true, backgroundColor: t.surface, borderColor: t.grid, textStyle: { color: t.ink, fontSize: 12 } });
+export const words = (t: Theme) => ({ color: t.soft, fontSize: 12, fontFamily: "'Inter Variable', system-ui, sans-serif" });
+export const tip = (t: Theme) => ({ trigger: 'axis', confine: true, backgroundColor: t.surface, borderColor: t.grid, textStyle: { color: t.ink, fontSize: 12 } });
 const xAxis = (t: Theme, data: unknown[], label: object = {}) => ({ type: 'category', data, axisLine: { lineStyle: { color: t.edge } }, axisTick: { show: false }, axisLabel: { ...words(t), hideOverlap: true, ...label } });
 const yAxis = (t: Theme, o: object) => ({ type: 'value', axisLabel: words(t), splitLine: { lineStyle: { color: t.grid } }, ...o });
 
@@ -69,7 +69,7 @@ export function MeasurePage({ s, m, d, past, g, period }: { s: Row; m: Measure |
     {m && !m.classes.length && measured > 0 && <section className="msec"><Head t={m.graph} save={save} /><p className="soft">{m.basis} {top < 0 ? 'None in this period.' : `${cal.reduce((a, x) => a + (judge(x.r) ?? 0), 0).toLocaleString()} in this period, most on ${monthDay(cal[top].day)}. Select a day to open its week.`}</p><Chart make={make} height={270} label={m.graph} pick={(i) => i >= 0 && i < cal.length && setWk(weekOf(i))} /></section>}
     {weeks[0].length > 0 && <Week key={s.id} s={s} id={m?.id ?? 'health'} list={weeks} at={Math.min(wk, weeks.length - 1)} go={setWk} g={g} m={m} usual={usual} />}</>;
 }
-function Head({ t, save }: { t: string; save: () => Promise<void> }) {
+export function Head({ t, save }: { t: string; save: () => Promise<void> }) {
   const [busy, set] = useState(false), [err, setErr] = useState<string | null>(null);
   return <><div className="gh"><h2>{t}</h2><button disabled={busy} aria-label="Download" title="Download this graph with its ranges and their meaning" onClick={() => { set(true); setErr(null); save().catch((e) => setErr(`Not saved: ${e.message}`)).finally(() => set(false)); }}><Icon n="down" s={17} /></button></div><Err e={err} /></>;
 }
@@ -94,8 +94,8 @@ const GRAPHS: Record<Measure['id'] | 'health', Graph[]> = {
   health: [line('Battery voltage', 'mV', 'batt_mv'), line('Signal strength', '%', 'signal'), line('Tilt of the station', '°', 'tilt'), line('Battery charge', '%', 'batt'), { title: 'Temperature inside the equipment', unit: '°C', kind: 'line', lines: [['Logger', 'log_temp', 0], ['Humidity sensor', 'rhtemp', 1]] }],
 };
 const STEP = 900, start = (day: string) => Date.parse(day) / 1000 - 28800;
-const clock = (i: number) => { const x = i % 96, h = x >> 2; return `${h % 12 || 12}:${String((x % 4) * 15).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
-type Values = Record<Col, (number | null)[]>;
+export const clock = (i: number) => { const x = i % 96, h = x >> 2; return `${h % 12 || 12}:${String((x % 4) * 15).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+export type Values = Record<Col, (number | null)[]>;
 
 /** Magnifier, turn back, arrow down: as large as the icons of the status line. The two empty points make the area to tap larger than the icon. */
 const AREA = 'path://M-8 -8h0M32 32h0', TOOL = { zoom: AREA + 'M10.5 3.5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20.5 20.5l-5-5M10.5 7.5v6M7.500 10.500h6', undo: AREA + 'M4 4v5.500h5.500M4.500 9.500A8.500 8.500 0 1 1 3.500 14', save: AREA + 'M12 4v11M7 11l5 5 5-5M5 20h14' };
@@ -161,14 +161,19 @@ function Rose({ v, s, list }: { v: Values; s: Row; list: string[] }) {
     note: `Share of the time in each speed, from ${r.all.toLocaleString()} readings. These speed groups are for this graph only. They are not PAGASA wind signals.`, source: `ATMOS 41 G2 · ${session.site.name}` });
   return <div className="rose"><div><Head t="Where the wind comes from" save={save} /><p className="soft">{r.sum[r.main] ? `Mostly from the ${spell(POINTS[r.main])}, ${Math.round((r.sum[r.main] / r.all) * 100)}% of the time. ` : ''}Calm, below 2 km/h: {Math.round((r.calm / r.all) * 100)}%. Useful for fire spread, smoke and seed dispersal.</p><p className="rkey">{SPEED_NAMES.map((x, i) => <span key={x}><i style={{ background: `var(--r${SPEED_TONES[i]})` }} />{x} km/h</span>)}</p></div><Chart make={make} height={360} label="Wind rose: how often the wind comes from each direction" /></div>;
 }
-function Week({ s, id, list, at, go, g, m, usual }: { m: Measure | null; usual: number | null; s: Row; id: Measure['id'] | 'health'; list: string[][]; at: number; go: (i: number) => void; g: Gauge }) {
-  const w = list[at], { data, error } = useApi<(number | null)[][]>(`stations/${s.id}/week?from=${w[0]}`);
+/** The 15-minute readings of some days, one place for every quarter of an hour. */
+export function useWeek(s: Row, w: string[]) {
+  const { data, error } = useApi<(number | null)[][]>(`stations/${s.id}/week?from=${w[0]}`);
   const v = useMemo(() => {
     if (!data) return null;
     const N = w.length * 96, out = Object.fromEntries([...KEYS, 'hi'].map((k) => [k, Array(N).fill(null)])) as Values, t = KEYS.indexOf('temp') + 1, h = KEYS.indexOf('rh') + 1, a = start(w[0]);
     for (const r of data) { const i = Math.round((r[0]! - a) / STEP); if (i < 0 || i >= N) continue; KEYS.forEach((k, j) => { out[k][i] = r[j + 1]; }); if (r[t] != null && r[h] != null) out.hi[i] = Math.round(heatIndex(r[t]!, r[h]!) * 10) / 10; }
     return out;
   }, [data, w]);
+  return { v, error };
+}
+function Week({ s, id, list, at, go, g, m, usual }: { m: Measure | null; usual: number | null; s: Row; id: Measure['id'] | 'health'; list: string[][]; at: number; go: (i: number) => void; g: Gauge }) {
+  const w = list[at], { v, error } = useWeek(s, w);
   const has = (x: Graph) => x.lines.some(([, c]) => v![c].some((y) => y != null)), show = v ? GRAPHS[id].filter(has) : [];
   return <section className="msec"><div className="head"><div><h2>One week, every 15 minutes</h2><p className="soft">{id === 'health' ? 'Problems here explain gaps and wrong readings.' : 'To enlarge a part, select the zoom button of a graph, then drag across that part.'}</p></div>
       <div className="tools"><button disabled={!at} aria-label="Previous week" onClick={() => go(at - 1)}>Previous</button><select aria-label="Week" value={at} onChange={(e) => go(+e.target.value)}>{list.map((x, i) => <option key={i} value={i}>{short(x[0])} to {short(x.at(-1)!)}</option>)}</select><button disabled={at === list.length - 1} aria-label="Next week" onClick={() => go(at + 1)}>Next</button></div></div>
