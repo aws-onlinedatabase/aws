@@ -231,6 +231,75 @@ describe('protected areas', () => {
     expect((await add({ area: 'One Too Many', id: 'z6-920' })).body.error).toMatch(/no spare database/);
     expect((await call('admin', 'overview')).body.spare).toBe(0);
   });
+  it('lets an administrator reset and edit any account, the own one too', async () => {
+    await call('admin', 'users', 'POST', { username: 'second.admin', role: 'admin', password: PW });
+    const id = (await call('admin', 'users')).body.find((u: any) => u.username === 'second.admin').id, own = (b: object, m = 'PUT') => call('two', `users/${id}`, m, b);
+    await call('two', 'auth/login', 'POST', { username: 'second.admin', password: PW }); await call('two', 'auth/password', 'POST', { current: PW, password: PW + 2 }); await call('twophone', 'auth/login', 'POST', { username: 'second.admin', password: PW + 2 });
+    expect((await own({ role: 'admin', name: 'Second Admin', email: 'two@example.com' })).status).toBe(200);
+    for (const b of [{ role: 'viewer', pa: 'LBPL' }, { disabled: true }]) expect((await own(b)).status).toBe(400);
+    expect((await call('two', `users/${id}`, 'DELETE')).status).toBe(400);
+    expect((await own({ password: 'temp-pass-word-1' })).status).toBe(200);
+    expect((await call('twophone', 'overview')).status).toBe(401); expect((await call('two', 'overview')).status).toBe(403);
+    expect((await call('two', 'auth/login', 'POST', { username: 'second.admin', password: 'temp-pass-word-1' })).body.user).toMatchObject({ must_change: true, name: 'Second Admin', email: 'two@example.com' });
+    await call('admin', `users/${id}`, 'PUT', { password: PW + 3 }); expect((await call('two', 'overview')).status).toBe(401);
+    await call('admin', `users/${id}`, 'DELETE');
+  });
+  it('resets a forgotten password by email', async () => {
+    const got: string[] = []; let auth = 235;
+    (env as any).MAIL_PIPE = () => {
+      const a = new TransformStream<Uint8Array>(), out = a.writable.getWriter(), dec = new TextDecoder(), put = (t: string) => { out.write(new TextEncoder().encode(t + '\r\n')).catch(() => {}); };
+      let data = false, buf = ''; put('220 hi');
+      const writable = new WritableStream<Uint8Array>({ write(c) {
+        buf += dec.decode(c);
+        if (data) { if (buf.endsWith('\r\n.\r\n')) { got.push(buf); buf = ''; data = false; put('250 ok'); } return; }
+        const l = buf; buf = '';
+        if (l.startsWith('EHLO')) put('250-one\r\n250 two'); else if (l.startsWith('AUTH')) put(`${auth} auth`); else if (l.startsWith('DATA')) { data = true; put('354 go'); } else if (!l.startsWith('QUIT')) put('250 ok');
+      } });
+      return { readable: a.readable, writable, close: async () => {} };
+    };
+    const read = (m: string) => m.split('base64\r\n\r\n').slice(1).map((x) => Buffer.from(x.split('\r\n--')[0], 'base64').toString()), post = (path: string, b: object, who = 'nobody') => call(who, `auth/${path}`, 'POST', b), NEW = 'a brand new password';
+    await call('admin', 'users', 'POST', { username: 'forgetful', role: 'viewer', pa: 'LBPL', password: PW, email: ' Forget@Example.com ' });
+    expect((await call('admin', 'users', 'POST', { username: 'copycat', role: 'viewer', pa: 'LBPL', password: PW, email: 'forget@example.com' })).body.error).toMatch(/already uses this email/);
+    // not set up yet; only administrators set it up; a refused password is not saved
+    expect((await call('nobody', 'auth/state')).body.can_reset).toBe(false);
+    expect((await post('forgot', { email: 'forget@example.com' })).status).toBe(400);
+    expect((await call('lbpl', 'mail')).status).toBe(403);
+    const set = (b: object) => call('admin', 'mail', 'PUT', { from: 'sender@gmail.com', password: 'abcd efgh ijkl mnop', ...b });
+    for (const b of [{ from: 'x' }, { from: 'a@b.com\r\nRCPT TO:<c@d.com>' }, { password: 'normal password' }]) expect((await set(b)).status).toBe(400);
+    auth = 535; expect((await set({})).body.error).toMatch(/did not accept/); expect((await call('admin', 'mail')).body.from).toBe(null);
+    auth = 235; expect((await set({})).body.from).toBe('sender@gmail.com'); expect(got.length).toBe(1);
+    expect(JSON.stringify(await env.DB.prepare("SELECT value FROM site_settings WHERE key='mail'").first())).not.toMatch(/abcd|mnop/);
+    // an unknown address gets the same answer and no email
+    expect((await post('forgot', { email: 'nobody@example.com' })).body).toEqual({ ok: true }); expect(got.length).toBe(1);
+    expect((await post('forgot', { email: 'FORGET@example.com' })).body).toEqual({ ok: true }); expect(got.length).toBe(2);
+    expect(got[1]).toContain('To: <forget@example.com>');
+    const link = (m: string) => /https:\/\/x\/#\/reset=([\w-]+)/.exec(read(m)[0])![1], t = link(got[1]);
+    expect(read(got[1])[1]).toContain(t);
+    expect((await env.DB.prepare('SELECT id FROM password_resets').first<{ id: string }>())!.id).not.toBe(t);
+    await post('forgot', { email: 'forget@example.com' }); // a newer link replaces the older one
+    expect((await post('reset', { token: t, password: NEW })).status).toBe(400);
+    const t2 = link(got[2]);
+    expect((await post('reset', { token: t2, password: 'short' })).status).toBe(400);
+    await post('login', { username: 'forgetful', password: PW }, 'oldphone');
+    const done = await post('reset', { token: t2, password: NEW }, 'forget');
+    expect(done.body.user).toMatchObject({ username: 'forgetful', must_change: false, email: 'forget@example.com' });
+    expect((await call('forget', 'overview')).status).toBe(200); expect((await call('oldphone', 'overview')).status).toBe(401);
+    expect((await post('reset', { token: t2, password: NEW + 1 })).status).toBe(400);
+    expect((await post('login', { username: 'forgetful', password: PW })).status).toBe(401);
+    // expired, too many, disabled
+    expect((await post('forgot', { email: 'forget@example.com' })).status).toBe(200);
+    expect((await post('forgot', { email: 'forget@example.com' })).status).toBe(429);
+    await env.DB.prepare('UPDATE password_resets SET expires_at=1').run();
+    expect((await post('reset', { token: link(got[3]), password: NEW })).status).toBe(400);
+    // the own email needs the password
+    expect((await post('email', { email: 'new@example.com', current: 'wrong' }, 'forget')).status).toBe(401);
+    expect((await post('email', { email: 'new@example.com', current: NEW }, 'forget')).body.user.email).toBe('new@example.com');
+    const id = (await call('admin', 'users')).body.find((u: any) => u.username === 'forgetful').id;
+    await call('admin', `users/${id}`, 'PUT', { disabled: true });
+    const n = got.length; expect((await post('forgot', { email: 'new@example.com' })).status).toBe(200); expect(got.length).toBe(n);
+    await call('admin', `users/${id}`, 'DELETE'); await call('admin', 'mail', 'DELETE'); delete (env as any).MAIL_PIPE;
+    await env.DB.prepare('DELETE FROM login_failures').run();
+  });
   it('reads the daily summaries instead of every reading', async () => {
     const db = (env as any).PA_TPPL as D1Database, T0 = Date.parse('2025-01-01T00:00:00Z') / 1000 - 28800, N = 96 * 365;
     expect((await call('admin', 'stations?pa=TPPL', 'POST', { id: 'z6-334', name: 'Tirad' })).status).toBe(200);

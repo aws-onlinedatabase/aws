@@ -2,11 +2,12 @@ import { videos } from './video.ts';
 import type { Env } from './env.ts';
 import { Bad } from './errors.ts';
 import { site } from './admin.ts';
-import { log, type Note } from './audit.ts';
+import { log, logError, type Note } from './audit.ts';
+import { isEmail, letter, mailReady, sendMail } from './mail.ts';
 import { cleanRoles, MIN_PASSWORD, ROLE_NAME, type Perms, type Role } from '../shared/roles.ts';
 
-export interface User { id: number; username: string; name: string | null; role: Role; must_change: number; pa: string | null; sid: string; perm?: Perms }
-const COOKIE = 'aws_session', DAYS = 30, WINDOW = 900, enc = new TextEncoder();
+export interface User { id: number; username: string; name: string | null; role: Role; must_change: number; pa: string | null; email?: string | null; sid: string; perm?: Perms }
+const COOKIE = 'aws_session', DAYS = 30, WINDOW = 900, LINK = 1800, enc = new TextEncoder();
 const now = () => Math.floor(Date.now() / 1000);
 const b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const rand = (n: number) => b64(crypto.getRandomValues(new Uint8Array(n)));
@@ -19,13 +20,13 @@ async function hash(password: string, salt: string) {
 }
 const cookie = (token: string, age: number) => `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
 const tokenOf = (req: Request) => /(?:^|;\s*)aws_session=([\w-]+)/.exec(req.headers.get('Cookie') ?? '')?.[1];
-const shown = (u: { id: number; username: string; name: string | null; role: Role; must_change: number; pa?: string | null; perm?: Perms }) => ({ id: u.id, username: u.username, name: u.name, role: u.role, must_change: !!u.must_change, pa: u.role === 'admin' ? null : u.pa ?? null, perm: u.role === 'admin' ? undefined : u.perm });
+const shown = (u: { id: number; username: string; name: string | null; role: Role; must_change: number; pa?: string | null; email?: string | null; perm?: Perms }) => ({ id: u.id, email: u.email ?? null, username: u.username, name: u.name, role: u.role, must_change: !!u.must_change, pa: u.role === 'admin' ? null : u.pa ?? null, perm: u.role === 'admin' ? undefined : u.perm });
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
 const withPerms = (u: User, roles?: string | null): User => (u.role === 'admin' ? u : { ...u, perm: cleanRoles(JSON.parse(roles ?? 'null'))[u.role] });
 export async function currentUser(req: Request, env: Env): Promise<User | null> {
   const t = tokenOf(req);
-  const u = t ? await env.DB.prepare("SELECT u.id, u.username, u.name, u.role, u.must_change, u.pa, s.id sid, (SELECT value FROM site_settings WHERE key='roles') roles FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.disabled=0").bind(await sha(t), now()).first<User & { roles?: string | null }>() : null;
+  const u = t ? await env.DB.prepare("SELECT u.id, u.username, u.name, u.role, u.must_change, u.pa, u.email, s.id sid, (SELECT value FROM site_settings WHERE key='roles') roles FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.disabled=0").bind(await sha(t), now()).first<User & { roles?: string | null }>() : null;
   if (!u) return null;
   const { roles, ...me } = u;
   return withPerms(me, roles);
@@ -38,6 +39,9 @@ async function signIn(env: Env, who: User, action = 'login') {
   return Response.json({ user: shown(u) }, { headers: { 'Set-Cookie': cookie(t, DAYS * 86400), 'Cache-Control': 'no-store' } });
 }
 function checkUsername(v: unknown) { const s = str(v).trim(); if (!/^[A-Za-z0-9._-]{3,50}$/.test(s)) throw new Bad('Username: 3 to 50 letters, numbers, periods, underscores or hyphens.'); return s; }
+/** The address for password links. Empty removes it. */
+function checkEmail(v: unknown) { const s = str(v).trim().toLowerCase(); if (s && !isEmail(s)) throw new Bad('Enter a full email address, such as name@gmail.com.'); return s || null; }
+const taken = (e: unknown): never => { throw /UNIQUE/.test(String(e)) ? new Bad('Another account already uses this email.') : e; };
 function checkPassword(v: unknown) { const s = str(v); if (s.length < MIN_PASSWORD || s.length > 200) throw new Bad(`The password needs at least ${MIN_PASSWORD} characters.`); return s; }
 
 /** Wrong passwords (or setup codes) are limited per account and address, and per address. */
@@ -51,11 +55,11 @@ async function limited<T>(req: Request, env: Env, name: string, check: () => Pro
 }
 
 /** /api/auth/... : the only routes that work before signing in. */
-export async function authRoute(req: Request, env: Env, action: string): Promise<Response> {
+export async function authRoute(req: Request, env: Env, action: string, ctx?: Pick<ExecutionContext, 'waitUntil'>): Promise<Response> {
   const user = await currentUser(req, env);
   const look = action === 'state' && req.method === 'GET' ? await site(env) : null;
   if (look) return Response.json({
-    setup_needed: !user && !(await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first()), user: user && shown(user), site: look, videos: await videos(env),
+    setup_needed: !user && !(await env.DB.prepare('SELECT 1 FROM users LIMIT 1').first()), user: user && shown(user), site: look, can_reset: await mailReady(env), videos: await videos(env),
     // The landing page lists the protected areas by name, and nothing else about them.
     areas: !look.land.areas ? [] : (await env.DB.prepare('SELECT name FROM protected_areas ORDER BY name').all<{ name: string }>()).results.map((r) => r.name),
   }, { headers: { 'Cache-Control': 'no-store' } });
@@ -81,6 +85,45 @@ export async function authRoute(req: Request, env: Env, action: string): Promise
     }, 'Wrong username or password.');
     return signIn(env, u);
   }
+  if (action === 'forgot') {
+    if (!(await mailReady(env))) throw new Bad('Reset by email is not set up yet. Ask your administrator to reset your password.');
+    const email = checkEmail(b.email);
+    if (!email) throw new Bad('Enter your email.');
+    // Counted the same for every address, so the answer never tells which ones have an account.
+    const ip = await sha(req.headers.get('CF-Connecting-IP') ?? 'local'), keys: [string, number][] = [[`forgot|${await sha(email)}`, 3], [`forgot|${ip}`, 10]];
+    const n = await env.DB.batch<{ n: number }>(keys.map(([k]) => env.DB.prepare('SELECT COUNT(*) n FROM login_failures WHERE key=? AND at>?').bind(k, now() - WINDOW)));
+    if (n.some((r, i) => r.results[0].n >= keys[i][1])) throw new Bad('Too many requests. Wait 15 minutes, then try again.', 429);
+    await env.DB.batch(keys.map(([k]) => env.DB.prepare('INSERT INTO login_failures VALUES (?,?)').bind(k, now())));
+    const work = (async () => {
+      const u = await env.DB.prepare('SELECT id, username, name, pa FROM users WHERE email=? COLLATE NOCASE AND disabled=0').bind(email).first<User>();
+      if (!u) return;
+      const t = rand(32);
+      await env.DB.prepare('INSERT INTO password_resets (user_id,id,expires_at) VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET id=excluded.id, expires_at=excluded.expires_at').bind(u.id, await sha(t), now() + LINK).run();
+      await sendMail(env, letter(email, 'Reset your password', [`Hello ${u.name || u.username}. Select the button to choose a new password. Your username is ${u.username}.`, 'The link works once, for 30 minutes.', 'If you did not ask for this, ignore this email. Your password stays the same.'], { label: 'Choose a new password', url: `${new URL(req.url).origin}/#/reset=${t}` }));
+      await log(env, { action: 'password_ask', who: u.name || u.username, pa: u.pa });
+    })().catch((e) => logError(env, 'POST', '/api/auth/forgot', e));
+    // The answer does not wait: its timing would tell which addresses have an account.
+    if (ctx?.waitUntil) ctx.waitUntil(work); else await work;
+    return Response.json({ ok: true });
+  }
+  if (action === 'reset') {
+    const password = checkPassword(b.password), id = await sha(str(b.token)), gone = 'This link has expired or was already used. Ask for a new one.';
+    const r = await env.DB.prepare('DELETE FROM password_resets WHERE id=? AND expires_at>? RETURNING user_id').bind(id, now()).first<{ user_id: number }>();
+    if (!r) throw new Bad(gone);
+    const salt = rand(16), u = await env.DB.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=0 WHERE id=? AND disabled=0 RETURNING *').bind(await hash(password, salt), salt, r.user_id).first<User>();
+    if (!u) throw new Bad(gone);
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id).run();
+    return signIn(env, u, 'password_email');
+  }
+  if (action === 'email') {
+    if (!user) throw new Bad('Please sign in.', 401);
+    const email = checkEmail(b.email), x = (await env.DB.prepare('SELECT pass_hash, pass_salt FROM users WHERE id=?').bind(user.id).first<{ pass_hash: string; pass_salt: string }>())!;
+    // This address can open the account, so changing it needs the password.
+    await limited(req, env, user.username, async () => same(await hash(str(b.current).slice(0, 200), x.pass_salt), x.pass_hash), 'The current password is not correct.');
+    await env.DB.batch([env.DB.prepare('UPDATE users SET email=? WHERE id=?').bind(email, user.id), env.DB.prepare('DELETE FROM password_resets WHERE user_id=?').bind(user.id)]).catch(taken);
+    await log(env, { action: 'email_change', who: user.name || user.username, pa: user.pa });
+    return Response.json({ user: shown({ ...user, email }) });
+  }
   if (action === 'logout') {
     if (user) await env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(user.sid).run();
     return Response.json({ ok: true }, { headers: { 'Set-Cookie': cookie('', 0) } });
@@ -89,20 +132,21 @@ export async function authRoute(req: Request, env: Env, action: string): Promise
     if (!user) throw new Bad('Please sign in.', 401);
     const x = (await env.DB.prepare('SELECT pass_hash, pass_salt FROM users WHERE id=?').bind(user.id).first<{ pass_hash: string; pass_salt: string }>())!;
     await limited(req, env, user.username, async () => same(await hash(str(b.current).slice(0, 200), x.pass_salt), x.pass_hash), 'The current password is not correct.');
-    const password = checkPassword(b.password), salt = rand(16);
+    const password = checkPassword(b.password), salt = rand(16), email = checkEmail(b.email) ?? user.email ?? null;
     if (password === b.current) throw new Bad('Choose a password different from the current one.');
-    await env.DB.batch([env.DB.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=0 WHERE id=?').bind(await hash(password, salt), salt, user.id), env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND id<>?').bind(user.id, user.sid)]);
+    await env.DB.batch([env.DB.prepare('UPDATE users SET pass_hash=?, pass_salt=?, email=?, must_change=0 WHERE id=?').bind(await hash(password, salt), salt, email, user.id), env.DB.prepare('DELETE FROM sessions WHERE user_id=? AND id<>?').bind(user.id, user.sid), env.DB.prepare('DELETE FROM password_resets WHERE user_id=?').bind(user.id)]).catch(taken);
     await log(env, { action: 'password_change', who: user.name || user.username, pa: user.pa });
-    return Response.json({ user: shown({ ...user, must_change: 0 }) });
+    return Response.json({ user: shown({ ...user, email, must_change: 0 }) });
   }
   throw new Bad('Not found', 404);
 }
 
-/** /api/users : administrators manage accounts. Nobody can remove, disable or demote their own account, so one admin always remains. */
+/** /api/users : administrators manage accounts, their own too. Nobody can remove, disable or demote their own account, so one admin always remains. */
 export async function users(req: Request, env: Env, me: User, id: string | undefined, note: Note) {
   const db = env.DB;
-  if (req.method === 'GET') return (await db.prepare("SELECT id, username, name, role, pa, must_change, disabled, last_login FROM users ORDER BY role<>'admin', username").all()).results;
-  if (req.method !== 'POST' && Number(id) === me.id) throw new Bad('You cannot change your own account here.');
+  if (req.method === 'GET') return (await db.prepare("SELECT id, username, name, email, role, pa, must_change, disabled, last_login FROM users ORDER BY role<>'admin', username").all()).results;
+  const own = Number(id) === me.id;
+  if (own && req.method === 'DELETE') throw new Bad('You cannot delete your own account.');
   const target = id ? await db.prepare('SELECT username, pa FROM users WHERE id=?').bind(id).first<{ username: string; pa: string | null }>() : null;
   if (id && !target) throw new Bad('Unknown account.', 404);
   note.record = id; note.detail = target?.username; note.pa = target?.pa;
@@ -110,19 +154,22 @@ export async function users(req: Request, env: Env, me: User, id: string | undef
   const b = await req.json<Record<string, unknown>>();
   const role = ['admin', 'user', 'viewer'].includes(str(b.role)) ? str(b.role) : null;
   const pa = str(b.pa) || null;
+  if (own && (b.disabled !== undefined || (role && role !== me.role))) throw new Bad('You cannot disable your own account or change its type.');
   if (pa && !(await db.prepare('SELECT 1 FROM protected_areas WHERE code=?').bind(pa).first())) throw new Bad('Unknown protected area.');
   const needPa = () => { throw new Bad('Choose the protected area of this account.'); };
   if (req.method === 'POST') {
     const username = checkUsername(b.username), password = checkPassword(b.password), salt = rand(16);
     if (role && role !== 'admin' && !pa) needPa();
     if (!role) throw new Bad('Choose an account type.');
-    const r = await db.prepare('INSERT INTO users (username,name,role,pa,pass_hash,pass_salt,created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(username, str(b.name).trim().slice(0, 120) || null, role, role === 'admin' ? null : pa, await hash(password, salt), salt, now()).run();
+    const r = await db.prepare('INSERT INTO users (username,name,role,pa,pass_hash,pass_salt,created_at,email) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (username) DO NOTHING').bind(username, str(b.name).trim().slice(0, 120) || null, role, role === 'admin' ? null : pa, await hash(password, salt), salt, now(), checkEmail(b.email)).run().catch(taken);
     if (!r.meta.changes) throw new Bad('That username is already used.');
     Object.assign(note, { action: 'user_create', detail: `${username}, ${ROLE_NAME[role as Role]}`, pa: role === 'admin' ? null : pa });
     return { ok: true };
   }
   if (b.password !== undefined) { const salt = rand(16); await db.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=1 WHERE id=?').bind(await hash(checkPassword(b.password), salt), salt, id).run(); }
   else if (role) {
+    if (b.name !== undefined) await db.prepare('UPDATE users SET name=? WHERE id=?').bind(str(b.name).trim().slice(0, 120) || null, id).run();
+    if (b.email !== undefined) { const email = checkEmail(b.email); await db.batch([db.prepare('DELETE FROM password_resets WHERE user_id=?1 AND ?2 IS NOT (SELECT email FROM users WHERE id=?1)').bind(id, email), db.prepare('UPDATE users SET email=? WHERE id=?').bind(email, id)]).catch(taken); }
     // Administrators see every area; everyone else belongs to exactly one.
     const r = role === 'admin' ? await db.prepare("UPDATE users SET role='admin', pa=NULL WHERE id=?").bind(id).run() : await db.prepare('UPDATE users SET role=?1, pa=COALESCE(?2, pa) WHERE id=?3 AND COALESCE(?2, pa) IS NOT NULL').bind(role, pa, id).run();
     if (!r.meta.changes) needPa();
@@ -131,7 +178,8 @@ export async function users(req: Request, env: Env, me: User, id: string | undef
   else throw new Bad('Nothing to save.');
   note.action = b.password !== undefined ? 'password_reset' : 'user_update';
   if (b.password === undefined) note.detail = `${target!.username}, ${role ? ROLE_NAME[role as Role] : b.disabled ? 'turned off' : 'turned on'}`;
-  if (b.password !== undefined || b.disabled) await db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id).run();
+  // After resetting the own password this page stays open, so the new one can still be copied. Everything else already asks for it.
+  if (b.password !== undefined || b.disabled) await db.batch([db.prepare('DELETE FROM sessions WHERE user_id=? AND id<>?').bind(id, own ? me.sid : ''), db.prepare('DELETE FROM password_resets WHERE user_id=?').bind(id)]);
   return { ok: true };
 }
-export const cleanUp = (env: Env) => env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(now()), env.DB.prepare('DELETE FROM login_failures WHERE at<?').bind(now() - WINDOW)]);
+export const cleanUp = (env: Env) => env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(now()), env.DB.prepare('DELETE FROM password_resets WHERE expires_at<?').bind(now()), env.DB.prepare('DELETE FROM login_failures WHERE at<?').bind(now() - WINDOW)]);

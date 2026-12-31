@@ -1,6 +1,6 @@
 /** The words of the activity log. The server uses them too, so a search finds what people see. */
 export const ACTIONS: Record<string, string> = {
-  login: 'signed in', login_failed: 'entered a wrong password', setup: 'set up the system', password_change: 'changed their password', password_reset: 'reset the password of',
+  login: 'signed in', login_failed: 'entered a wrong password', setup: 'set up the system', password_change: 'changed their password', password_reset: 'reset the password of', password_ask: 'asked for a password reset link', password_email: 'set a new password with an email link', email_change: 'changed their email',
   user_create: 'created the account', user_update: 'changed the account', user_delete: 'deleted the account',
   create: 'added a record to', update: 'edited a record in', delete: 'deleted a record from', restore: 'restored a deleted record in', purge: 'permanently deleted a record from',
   import: 'imported readings into', sync: 'read new data from ZENTRA for', notify: 'notified the team about', gauge: 'marked the rain gauge as cleaned at',
@@ -11,6 +11,6 @@ export const ACTIONS: Record<string, string> = {
 };
 export const TABLE_NAMES: Record<string, string> = {
   events: 'Disasters and programs', data_requests: 'Data requests', instruments: 'Instruments', contacts: 'Alert contacts', stations: 'Stations', readings: 'Zentra readings', days: 'Daily summaries', alerts: 'Alerts', report_texts: 'Report texts',
-  recycle: 'Recycle bin', area_settings: 'Protected area settings', users: 'Accounts', sessions: 'Sign-in check', login_failures: 'Sign-in check', protected_areas: 'Protected areas', site_settings: 'Settings', audit_log: 'Activity log', server_errors: 'Error log', d1_migrations: 'Database update check',
+  recycle: 'Recycle bin', area_settings: 'Protected area settings', users: 'Accounts', password_resets: 'Password reset links', sessions: 'Sign-in check', login_failures: 'Sign-in check', protected_areas: 'Protected areas', site_settings: 'Settings', audit_log: 'Activity log', server_errors: 'Error log', d1_migrations: 'Database update check',
 };
 export interface LogRow { id: number; at: number; who: string | null; action: string; tbl: string | null; record: string | null; pa: string | null; detail: string | null; n: number }

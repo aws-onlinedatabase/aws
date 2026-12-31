@@ -58,7 +58,7 @@ export function Stage({ children, after, land, h1, h2 }: { children: ReactNode; 
 /** With an icon, the label is inside the box. */
 function Input({ label, name, type = 'text', auto, value, icon }: { label: string; name: string; type?: string; auto: string; value?: string; icon?: IconName }) {
   const [show, setShow] = useState(false), pw = type === 'password';
-  return <div className={`field${icon ? ' in' : ''}`}>{!icon && <label htmlFor={`f-${name}`}>{label}</label>}<span>{icon && <Icon n={icon} s={20} />}<input id={`f-${name}`} aria-label={icon && label} placeholder={icon && label} name={name} type={pw && !show ? 'password' : 'text'} autoComplete={auto} defaultValue={value} />{pw && <button type="button" className="eye" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}><Icon n={show ? 'eye' : 'eyeoff'} /></button>}</span></div>;
+  return <div className={`field${icon ? ' in' : ''}`}>{!icon && <label htmlFor={`f-${name}`}>{label}</label>}<span>{icon && <Icon n={icon} s={20} />}<input id={`f-${name}`} aria-label={icon && label} placeholder={icon && label} name={name} type={pw && show ? 'text' : type} autoComplete={auto} defaultValue={value} />{pw && <button type="button" className="eye" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}><Icon n={show ? 'eye' : 'eyeoff'} /></button>}</span></div>;
 }
 function usePost(send: (v: Record<string, string>) => Promise<{ user: Me }>, done: (u: Me) => void, check: (v: Record<string, string>) => string) {
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
@@ -74,10 +74,33 @@ function usePost(send: (v: Record<string, string>) => Promise<{ user: Me }>, don
 const twice = (v: Record<string, string>) => (v.password.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters for the password.` : v.password !== v.repeat ? 'The two passwords do not match.' : '');
 
 export const Privacy = ({ close }: { close: () => void }) => <Modal title="Privacy Notice" close={close}><p className="soft">Data Privacy Act of 2012 (Republic Act No. 10173)</p>
-      <h3>What the app keeps about people</h3><ul><li><b>Accounts:</b> username, full name, account type, protected area and last sign-in. Passwords are stored scrambled, never as plain text.</li><li><b>Wrong sign-ins:</b> counted for 15 minutes to block guessing. The network address is stored scrambled.</li><li><b>Alert contacts:</b> name and email address or Telegram ID.</li><li><b>Records:</b> names typed in the data request log and in event organizers.</li></ul>
+      <h3>What the app keeps about people</h3><ul><li><b>Accounts:</b> username, full name, email for password resets, account type, protected area and last sign-in. Passwords are stored scrambled, never as plain text.</li><li><b>Wrong sign-ins:</b> counted for 15 minutes to block guessing. The network address is stored scrambled.</li><li><b>Alert contacts:</b> name and email address or Telegram ID.</li><li><b>Records:</b> names typed in the data request log and in event organizers.</li></ul>
       <h3>Why</h3><p>To monitor the weather stations, warn the protected area of problems and prepare the report for DENR.</p>
       <h3>Who can see it</h3><p>Signed-in users see the records of their own protected area. Only administrators see accounts and alert contacts. The data is stored with Cloudflare.</p>
       <h3>Your rights</h3><p>You may ask your administrator to see, correct or remove your personal data.{session.site.dpo && <> Data Protection Officer: {session.site.dpo}</>}</p></Modal>;
+/** Asks for a link by email. The answer is the same for every address. */
+function Forgot({ back }: { back: () => void }) {
+  const [sent, setSent] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const send = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); const email = String(new FormData(e.currentTarget).get('email')).trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) return setErr('Enter your full email address.');
+    setErr(''); setBusy(true);
+    try { await api('auth/forgot', 'POST', { email }); setSent(email); } catch (x: any) { setErr(x.message); }
+    setBusy(false);
+  };
+  return <form className="lform mid" onSubmit={send} noValidate><h1>{sent ? 'Check your email' : 'Forgot password?'}</h1>
+    {sent ? <><p className="sub" role="status">If <b>{sent}</b> belongs to an account, a link to choose a new password is on its way. It works once, for 30 minutes.</p><p className="sub">Nothing after a few minutes? Look in Spam, or ask your administrator which email your account has.</p></>
+      : session.canReset ? <><p className="sub">Enter the email of your account. We send you a link to choose a new password.</p><Input icon="mail" label="Enter your email" name="email" type="email" auto="email" />{err && <p className="err" role="alert">{err}</p>}<button className="primary big" disabled={busy}>{busy ? 'Sending…' : 'Send reset link'}</button></>
+        : <p className="sub" role="status">Reset by email is not set up yet. Ask your administrator to reset your password.</p>}
+    <button type="button" className="tlink" onClick={back}>Back to sign in</button></form>;
+}
+/** Opened by the link in the email. Saving signs the person in. */
+export function NewPassword({ token, done, back }: { token: string; done: (u: Me) => void; back: () => void }) {
+  const f = usePost((v) => api('auth/reset', 'POST', { token, password: v.password }), done, twice);
+  return <Stage><form className="lform mid" onSubmit={f.submit} noValidate><h1>Choose a new password</h1><p className="sub">Use at least {MIN_PASSWORD} characters. Other devices will be signed out.</p>
+    <Input icon="lock" label="New password" name="password" type="password" auto="new-password" /><Input icon="lock" label="Repeat new password" name="repeat" type="password" auto="new-password" />
+    {f.err && <p className="err" role="alert">{f.err}</p>}<button className="primary big" disabled={f.busy}>{f.busy ? 'Saving…' : 'Save and sign in'}</button><button type="button" className="tlink" onClick={back}>Back to sign in</button></form></Stage>;
+}
 export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }) {
   const saved = localStorage.getItem('username') ?? '', [forgot, setForgot] = useState(false), [privacy, setPrivacy] = useState(false), [steps, setSteps] = useState(false);
   const code = useRef(/^#setup=([\w-]+)/.exec(location.hash)?.[1] ?? '');
@@ -85,6 +108,7 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
     (u) => { if (setup) location.hash = ''; done(u); },
     (v) => (!v.username.trim() ? 'Enter a username.' : !v.password ? 'Enter a password.' : setup ? twice(v) : ''));
   const notice = <>{privacy && <Privacy close={() => setPrivacy(false)} />}{steps && <Modal title="Install the app" close={() => setSteps(false)}><InstallApp /></Modal>}</>;
+  if (forgot) return <Stage><Forgot back={() => setForgot(false)} /></Stage>;
   return <Stage after={notice}><form className={`lform${setup ? '' : ' mid'}`} onSubmit={f.submit} noValidate>
       {setup ? <><h1>Set up the app</h1><p className="sub">Create the first administrator account. This screen appears only once, before anyone has signed in.</p>{!code.current && <Input label="Setup code" name="code" auto="off" />}<Input label="Full name" name="name" auto="name" /></>
         : <><h1>{greeting(new Date().getHours())}</h1><p className="sub">Sign in to see your station.</p></>}
@@ -93,7 +117,6 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
       {setup && <Input label="Repeat password" name="repeat" type="password" auto="new-password" />}
       {f.err && <p className="err" role="alert">{f.err}</p>}
       {!setup && <div className="row"><label className="chk"><input type="checkbox" name="remember" defaultChecked={!!saved} />Remember username</label><button type="button" className="tlink" onClick={() => setForgot(true)}>Forgot password?</button></div>}
-      {forgot && <p className="sub" role="status">Ask your administrator to reset your password.</p>}
       <button className="primary big" disabled={f.busy}>{f.busy ? (setup ? 'Creating account…' : 'Signing in…') : setup ? 'Create administrator' : 'Sign in'}</button>
       <p className="pv">By {setup ? 'creating the account' : 'signing in'}, you agree to the <button type="button" className="tlink" onClick={() => setPrivacy(true)}>Privacy Notice</button> (RA 10173).</p>
       {!setup && <><p className="safe"><Icon n="shield" s={18} />Secure access to your weather station</p>
@@ -103,10 +126,11 @@ export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }
 }
 
 function PasswordForm({ done }: { done: (u: Me) => void }) {
-  const f = usePost((v) => api('auth/password', 'POST', { current: v.current, password: v.password }), done, (v) => (!v.current ? 'Enter your current password.' : twice(v)));
+  const f = usePost((v) => api('auth/password', 'POST', { current: v.current, password: v.password, email: v.email }), done, (v) => (!v.current ? 'Enter your current password.' : twice(v)));
   return <form className="lform" onSubmit={f.submit} noValidate><h1>Set your password</h1><p className="sub">Your administrator gave you a temporary password. Choose your own to continue.</p>
     <Input label="Temporary password" name="current" type="password" auto="current-password" />
     <Input label={`New password (at least ${MIN_PASSWORD} characters)`} name="password" type="password" auto="new-password" /><Input label="Repeat new password" name="repeat" type="password" auto="new-password" />
+    {!session.me?.email && <Input label="Your email, for password resets" name="email" type="email" auto="email" />}
     {f.err && <p className="err" role="alert">{f.err}</p>}<button className="primary big" disabled={f.busy}>{f.busy ? 'Saving…' : 'Save password'}</button></form>;
 }
 export const ForcedPassword = ({ done, out }: { done: (u: Me) => void; out: () => void }) => <Stage><PasswordForm done={done} /><button className="tlink" onClick={out}>Sign out</button></Stage>;

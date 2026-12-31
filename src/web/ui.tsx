@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from './icons.tsx';
 import { api, may, mayEdit, useApi, type Row } from './api.ts';
 
 export const Err = ({ e }: { e: string | null }) => (e ? <p className="err" role="alert">{e}</p> : null);
 export const Head = ({ t, sub }: { t: string; sub?: string }) => <div className="head"><div><h1>{t}</h1>{sub && <p className="soft">{sub}</p>}</div></div>;
 export const Tbl = ({ head, rows }: { head: string[]; rows: ReactNode[][] }) => <div className="scroll"><table><thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table></div>;
 
-export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+/** With `sub`, the window has a line under the title and an X. */
+export function Modal({ title, sub, close, children }: { title: string; sub?: string; close: () => void; children: ReactNode }) {
   const el = useRef<HTMLDialogElement>(null);
   useEffect(() => { el.current!.showModal(); }, []);
-  return <dialog ref={el} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }}><div className="row"><h2>{title}</h2><button onClick={close}>Close</button></div>{children}</dialog>;
+  return <dialog ref={el} aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }}>{sub === undefined ? <div className="row"><h2>{title}</h2><button onClick={close}>Close</button></div> : <div className="row mhead"><div><h2>{title}</h2><p className="soft">{sub}</p></div><button className="iconb" aria-label="Close" onClick={close}><Icon n="x" /></button></div>}{children}</dialog>;
 }
 
 export type Field = [name: string, label: string, type?: 'date' | 'long' | 'number' | 'check' | string[]];

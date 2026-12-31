@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Accounts } from './accounts.tsx';
-import { ago, api, longDay, manila, may, session, today, useApi, type Row, type Site } from './api.ts';
+import { ago, api, longDay, manila, may, session, today, useApi, type Me as User, type Row, type Site } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { Activity, Backup, Storage, Usage } from './system.tsx';
 import { Err, Form, List, RecordEditor, type Field } from './ui.tsx';
@@ -36,9 +36,24 @@ export function Secret({ label, value, set, auto, hint }: { label: string; value
 const Sub = ({ i, t }: { i: IconName; t: string }) => <h3 className="seth"><Icon n={i} s={16} />{t}</h3>;
 const Me = () => { const m = session.me!; return <div className="mecard"><span className="av">{initials(m.name || m.username)}</span><span><b>{m.name || m.username}</b><small>{m.username} · {m.role === 'admin' ? 'All protected areas' : session.area || 'No protected area'}</small></span><span className="badge">{ROLE_NAME[m.role]}</span></div>; };
 
+/** The address that receives password reset links. */
+function MyEmail() {
+  const [email, setEmail] = useState(session.me!.email ?? ''), [current, setCurrent] = useState(''), r = useRun(), was = session.me!.email ?? '';
+  return <><Sub i="mail" t="Email" /><p className="soft">{was ? 'Receives the link when you forget your password.' : 'Add your email, so you can choose a new password when you forget it.'}</p><form noValidate onSubmit={(e) => { e.preventDefault(); r.run(async () => { const x = await api<{ user: User }>('auth/email', 'POST', { email, current }); session.me = x.user; setEmail(x.user.email ?? ''); setCurrent(''); return x.user.email ? 'Email saved' : 'Email removed'; }); }}><Text label="Your email"><input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Text>{email.trim().toLowerCase() !== was && <Secret label="Your password, to confirm" auto="current-password" value={current} set={setCurrent} />}<Err e={r.err} /><div className="end">{r.msg && <span role="status">{r.msg}</span>}<button className="primary" disabled={r.busy || !current || email.trim().toLowerCase() === was}>Save email</button></div></form><hr /></>;
+}
+/** The Google account that sends the password links. */
+function MailSet() {
+  const { data, error, reload } = useApi<{ from: string | null }>('mail'), [from, setFrom] = useState(''), [password, setPassword] = useState(''), r = useRun();
+  if (!data) return <Err e={error} />;
+  return <><p className="soft">{data.from ? <>Password reset links are sent from <b>{data.from}</b>.</> : 'Add one Gmail account to send the password reset links. It is free, up to about 500 emails a day.'}</p>
+    <form noValidate onSubmit={(e) => { e.preventDefault(); r.run(async () => { await api('mail', 'PUT', { from, password }); setFrom(''); setPassword(''); session.canReset = true; reload(); return 'Saved. A test email was sent to that address.'; }); }}>
+      <Sub i="mail" t={data.from ? 'Use another account' : 'Connect Gmail'} /><Text label="Gmail address"><input type="email" autoComplete="off" value={from} onChange={(e) => setFrom(e.target.value)} /></Text><Secret label="App password" auto="off" value={password} set={setPassword} hint="16 letters from Google, not your normal password. Stored encrypted and never shown again." />
+      <details className="how"><summary>How do I get an app password?</summary><ol><li>Sign in to that Google account and turn on <a href="https://myaccount.google.com/signinoptions/two-step-verification" target="_blank" rel="noreferrer">2-Step Verification</a>.</li><li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">App passwords</a>, type a name such as AWS and select Create.</li><li>Copy the 16 letters and paste them here.</li></ol></details>
+      <Err e={r.err} /><div className="end">{r.msg && <span role="status">{r.msg}</span>}{data.from && <button type="button" className="danger" disabled={r.busy} onClick={() => confirm('Remove this account? Nobody can reset a password by email until another one is added.') && r.run(async () => { await api('mail', 'DELETE'); session.canReset = false; reload(); return 'Removed'; })}>Remove</button>}<button className="primary" disabled={r.busy || !from.trim() || !password.trim()}>{r.busy ? 'Sending a test…' : 'Connect'}</button></div></form></>;
+}
 function Account() {
   const [v, set] = useState({ current: '', password: '', repeat: '' }), { err, msg, busy, run } = useRun();
-  return <><Me /><Sub i="key" t="Change password" /><form noValidate onSubmit={(e) => { e.preventDefault(); run(async () => {
+  return <><Me /><MyEmail /><Sub i="key" t="Change password" /><form noValidate onSubmit={(e) => { e.preventDefault(); run(async () => {
     if (!v.current) throw new Error('Enter your current password.');
     if (v.password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters for the password.`);
     if (v.password !== v.repeat) throw new Error('The two passwords do not match.');
@@ -240,7 +255,7 @@ const GROUPS: Section[][] = [
   [{ id: 'account', label: 'Account', icon: 'user', ok: () => true, el: () => <Account /> }, { id: 'look', label: 'Appearance', icon: 'palette', ok: () => true, el: () => <Appearance /> }, { id: 'app', label: 'Install app', icon: 'down', ok: () => true, el: () => <InstallApp /> }, { id: 'notify', label: 'Notifications', icon: 'phone', ok: () => true, el: () => <Notifications /> }],
   [{ id: 'title', label: 'Title and Logo', icon: 'image', ok: admin, el: (c) => <Title c={c} /> }, { id: 'about', label: 'About', icon: 'info', ok: () => true, el: (c) => <About c={c} /> }],
   [{ id: 'zentra', label: 'ZENTRA', icon: 'cloud', ok: () => has('st_zentra'), el: (c) => <Zentra c={c} /> }, { id: 'stations', label: 'Stations and instruments', icon: 'rain', area: true, ok: () => has('st_station'), el: (c) => <Stations c={c} /> }, { id: 'alerts', label: 'Alerts', icon: 'bell', area: true, ok: () => has('st_alerts'), el: (c) => <AlertSet c={c} /> }, { id: 'map', label: 'Map', icon: 'pin', area: true, ok: () => has('st_map'), el: (c) => <MapSet c={c} /> }],
-  [{ id: 'users', label: 'Users', icon: 'users', wide: true, ok: admin, el: (c) => <Accounts areas={c.areas} /> }, { id: 'roles', label: 'Role Manager', icon: 'shield', ok: admin, el: () => <RoleManager /> }],
+  [{ id: 'users', label: 'Users', icon: 'users', wide: true, ok: admin, el: (c) => <Accounts areas={c.areas} /> }, { id: 'roles', label: 'Role Manager', icon: 'shield', ok: admin, el: () => <RoleManager /> }, { id: 'mail', label: 'Email', icon: 'mail', ok: admin, el: () => <MailSet /> }],
   [{ id: 'usage', label: 'Usage', icon: 'gauge', ok: admin, el: () => <Usage /> }, { id: 'storage', label: 'Storage', icon: 'db', ok: admin, el: () => <Storage /> }, { id: 'backup', label: 'Backup & Restore', icon: 'box', area: true, ok: admin, el: (c) => <Backup c={c} /> }, { id: 'activity', label: 'Activity log', icon: 'clock', ok: admin, el: (c) => <Activity c={c} /> }],
 ];
 /** The Settings window: 920 × 720 on a computer, full screen with a list first on a phone. */

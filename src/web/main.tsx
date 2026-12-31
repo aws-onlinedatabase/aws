@@ -6,7 +6,7 @@ import { installed } from './look.ts';
 import { opens } from '../shared/landing.ts';
 import { Database, dbPages } from './database.tsx';
 import { initials, Settings, type Area } from './settings.tsx';
-import { ForcedPassword, Login, ModeButton } from './login.tsx';
+import { ForcedPassword, Login, ModeButton, NewPassword } from './login.tsx';
 const Landing = lazy(() => import('./landing.tsx'));
 import { Analysis } from './analysis.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -91,17 +91,20 @@ const applySite = (x: Site) => { session.site = x; document.title = x.subtitle ?
 /** The landing page opens by itself on the first visit of a device; #/welcome always opens it. The page does not change to the sign-in form while it is being read. */
 const first = !localStorage.getItem('landing-seen');
 const place = () => opens(location.hash, first, session.site.land.show, installed());
+/** The secret part of a password reset link from an email. */
+const linkOf = () => /^#\/reset=([\w-]{20,})$/.exec(location.hash)?.[1];
 function Root() {
-  const [at, setAt] = useState(place);
-  useEffect(() => { const f = () => { setAt(place()); if (!session.me || location.hash === '#/welcome') scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
-  const [st, setSt] = useState<{ setup_needed: boolean; user: Me | null; areas?: string[]; videos?: Videos } | null>(null), [err, setErr] = useState<string | null>(null);
-  const enter = (user: Me | null) => { if (!user || location.hash === '#/login') { history.replaceState(null, '', user ? '#/' : '#/login'); setAt(place()); } session.me = user; setErr(null); setSt((s) => ({ ...s, setup_needed: false, user })); };
+  const [at, setAt] = useState(place), [link, setLink] = useState(linkOf);
+  useEffect(() => { const f = () => { setAt(place()); setLink(linkOf()); if (!session.me || location.hash === '#/welcome') scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const [st, setSt] = useState<{ setup_needed: boolean; user: Me | null; areas?: string[]; videos?: Videos; can_reset?: boolean } | null>(null), [err, setErr] = useState<string | null>(null);
+  const enter = (user: Me | null) => { if (!user || /^#\/(login$|reset=)/.test(location.hash)) { history.replaceState(null, '', user ? '#/' : '#/login'); setAt(place()); setLink(undefined); } session.me = user; setErr(null); setSt((s) => ({ ...s, setup_needed: false, user })); };
   useEffect(() => {
-    api('auth/state').then((s) => { applySite(s.site); session.videos = s.videos; session.me = s.user; setAt(place()); setSt(s); }, (e) => setErr(e.message));
+    api('auth/state').then((s) => { applySite(s.site); session.videos = s.videos; session.canReset = !!s.can_reset; session.me = s.user; setAt(place()); setSt(s); }, (e) => setErr(e.message));
     const f = () => enter(null); addEventListener('signed-out', f); return () => removeEventListener('signed-out', f);
   }, []);
   const out = () => releaseDevice().catch(() => {}).then(() => api('auth/logout', 'POST', {}).then(() => enter(null), (e) => alert(`Not signed out: ${e.message}`)));
   if (!st) return <main><Err e={err} />{!err && <p>Loading…</p>}</main>;
+  if (link) return <NewPassword token={link} done={enter} back={() => { location.hash = st.user ? '#/' : '#/login'; }} />;
   if (!st.setup_needed && !st.user?.must_change && (st.user ? location.hash === '#/welcome' : at === 'landing')) {
     localStorage.setItem('landing-seen', '1');
     return <Suspense><Landing areas={st.areas ?? []} videos={session.videos} back={st.user ? { label: 'Open the app', go: () => { location.hash = '#/'; } } : undefined} /></Suspense>;

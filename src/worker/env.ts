@@ -1,7 +1,7 @@
 export interface Env {
   /** central: accounts and the list of protected areas */ DB: D1Database; ASSETS: Fetcher;
   /** opens the keys saved in Settings */ SETTINGS_KEY?: string; CF_ACCOUNT_ID?: string;
-  ALERT_EMAIL_FROM?: string;
+  ALERT_EMAIL_FROM?: string; /** tests only */ MAIL_HOST?: string; /** tests only */ MAIL_PIPE?: () => import('./mail.ts').Pipe;
   /** one-time code for creating the first administrator */ SETUP_CODE?: string; ZENTRA_API_KEY?: string; /** tests only */ ZENTRA_BASE_URL?: string; /** tests only */ CF_API_URL?: string; TELEGRAM_BOT_TOKEN?: string; RESEND_API_KEY?: string;
 }
 /** Each protected area keeps its data in its own database, bound as PA_<CODE> in wrangler.jsonc. */
