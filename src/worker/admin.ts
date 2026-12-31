@@ -1,7 +1,7 @@
 import { inPa, paCodes, paDb, usedCodes, type Env, type PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
 import { addInstruments, summarise } from './db.ts';
-import { checkKey, saveKey } from './zentra-settings.ts';
+import { checkKey, saveKey, tryLogger, zentraKey } from './zentra-settings.ts';
 import type { Note } from './audit.ts';
 import { cleanRoles } from '../shared/roles.ts';
 import { appLink, LAND, LAND_LIMIT, NO_APPS, type Apps, type Land, type Slot } from '../shared/landing.ts';
@@ -24,6 +24,8 @@ async function addZentra(env: Env, b: Record<string, unknown>) {
   const areas = (await env.DB.prepare('SELECT code, name, short FROM protected_areas').all<{ code: string; name: string; short: string | null }>()).results, low = name.toLowerCase();
   for (const c of await usedCodes(env)) if (await paDb(env, c)!.prepare('SELECT 1 FROM stations WHERE id=?').bind(id).first()) throw new Bad(`Logger ${id} is already listed under ${areas.find((x) => x.code === c)?.name}.`);
   let code = areas.find((x) => x.name.toLowerCase() === low || x.short?.toLowerCase() === low)?.code, made = false;
+  // A wrong key or serial stops here, before anything is saved.
+  const use = key ?? (code ? await zentraKey(inPa(env, code)!) : env.ZENTRA_API_KEY), seen = use ? await tryLogger(env, use, id) : null;
   if (!code) {
     const short = name.split(/[\s-]+/).filter((w) => !/^(of|and|the|ng|sa)$/i.test(w)).map((w) => w[0]).join('').toUpperCase().slice(0, 8);
     for (const c of paCodes(env).filter((x) => !areas.some((y) => y.code === x))) {
@@ -35,9 +37,9 @@ async function addZentra(env: Env, b: Record<string, unknown>) {
   const area = inPa(env, code);
   if (!area) throw new Bad('Unknown protected area.', 404);
   try {
-    await area.DB.batch([area.DB.prepare('INSERT INTO stations (id, name, protected_area) VALUES (?,?,?)').bind(id, station, areas.find((x) => x.code === code)?.name ?? name), addInstruments(area.DB, id, b.instruments), ...(key ? [await saveKey(area, key)] : [])]);
+    await area.DB.batch([area.DB.prepare('INSERT INTO stations (id, name, protected_area, auto_check, check_every, auto_sync, sync_every) VALUES (?1,?2,?3,?4,15,?4,1440)').bind(id, station, areas.find((x) => x.code === code)?.name ?? name, seen ? 1 : 0), addInstruments(area.DB, id, b.instruments), ...(key ? [await saveKey(area, key)] : [])]);
   } catch (e) { if (made) await env.DB.prepare('DELETE FROM protected_areas WHERE code=?').bind(code).run(); throw e; }
-  return { code, id, made };
+  return { code, id, made, seen };
 }
 /** Settings pages that only administrators may open. The caller has already checked the account. */
 export async function adminRoute(req: Request, env: Env, a: string, id: string | undefined, note: Note): Promise<unknown> {

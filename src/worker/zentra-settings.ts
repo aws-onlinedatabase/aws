@@ -18,6 +18,13 @@ export function checkKey(v: unknown) {
   return k;
 }
 export const saveKey = async (env: PaEnv, k: string) => env.DB.prepare("INSERT INTO area_settings VALUES ('zentra_key',?) ON CONFLICT (key) DO UPDATE SET value=excluded.value").bind(await seal(env, `${env.pa}:zentra`, k));
+/** Asks ZENTRA for the last day of one logger, to see whether the key and the serial are right. */
+export async function tryLogger(env: Env, key: string, id: string) {
+  try {
+    const page = await fetchRecent(base(env), key, id, Math.floor(Date.now() / 1000), 86400), { rows, unknown } = toRows(page);
+    return { sensors: [...new Set([...(page.values ?? []), ...(page.sensor_errors ?? [])].map((v) => v.sensor_name).filter(Boolean))], readings: rows.length, last: rows.at(-1)?.[0] ?? null, unknown };
+  } catch (e) { const m = (e as Error).message; throw new Bad(/rate limit/.test(m) ? 'ZENTRA asked for a short pause. Wait one minute, then try again.' : m); }
+}
 /** /api/zentra : the connection of one protected area. The key itself is never sent back. */
 export async function zentraRoute(req: Request, env: PaEnv, action: string | undefined, run: (id: string, job: { check: boolean; sync: boolean }) => Promise<void>): Promise<unknown> {
   const m = req.method;
@@ -35,7 +42,6 @@ export async function zentraRoute(req: Request, env: PaEnv, action: string | und
   try {
     if (action === 'sync' || action === 'check') { await run(id, { check: action === 'check', sync: action === 'sync' }); const s = await env.DB.prepare(`SELECT last_${action}_error e, behind, (SELECT MAX(ts) FROM readings WHERE station_id=stations.id) last FROM stations WHERE id=?`).bind(id).first<{ e: string | null; behind: number; last: number | null }>(); if (s?.e) throw new Bad(s.e); return { ok: true, behind: s?.behind ?? 0, last: s?.last ?? null }; }
     if (action !== 'test') return undefined;
-    const now = Math.floor(Date.now() / 1000), page = await fetchRecent(base(env), key, id, now, 86400), { rows, unknown } = toRows(page);
-    return { sensors: [...new Set([...(page.values ?? []), ...(page.sensor_errors ?? [])].map((v) => v.sensor_name).filter(Boolean))], readings: rows.length, last: rows.at(-1)?.[0] ?? null, unknown };
+    return await tryLogger(env, key, id);
   } catch (e) { throw e instanceof Bad ? e : new Bad((e as Error).message); }
 }

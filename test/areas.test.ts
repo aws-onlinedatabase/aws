@@ -192,14 +192,27 @@ describe('protected areas', () => {
     expect((await add({}, 'lbpl')).status).toBe(403);
     for (const b of [{ area: 'x' }, { id: '29571' }, { name: '' }, { key: 'short' }, { id: 'z6-111' }]) expect((await add(b)).status, JSON.stringify(b)).toBe(400);
     expect((await areas()).length).toBe(before); // nothing is half saved
-    const made = (await add({ key: 'zentra-key-of-kabayan' })).body;
+    const real = globalThis.fetch;
+    let made: any, second: any;
+    try {
+      // a key that ZENTRA refuses saves nothing, not even the new protected area
+      globalThis.fetch = (async () => new Response('{}', { status: 401 })) as typeof fetch;
+      const no = await add({ key: 'zentra-key-of-kabayan' });
+      expect([no.status, no.body.error]).toEqual([400, 'ZENTRA rejected the API key']);
+      expect((await areas()).length).toBe(before);
+      globalThis.fetch = (async () => Response.json({ values: [], sensor_errors: [] })) as typeof fetch;
+      made = (await add({ key: 'zentra-key-of-kabayan' })).body;
+      second = (await add({ area: ' kabayan  test PARK', id: 'z6-901', name: 'Second' })).body; // with the key the area has
+    } finally { globalThis.fetch = real; }
     expect(made.code).toBe('X1');
+    expect((await call('admin', 'stations?pa=X1')).body[0]).toMatchObject({ auto_check: 1, check_every: 15, auto_sync: 1, sync_every: 1440 });
+    expect((await call('admin', 'stations/z6-900?pa=X1', 'PUT', { auto_check: 0, auto_sync: 0 })).status).toBe(200);
     expect((await areas()).find((a: any) => a.code === 'X1')).toEqual({ code: 'X1', name: 'Kabayan Test Park', short: 'KTP', zentra: true });
-    expect((await call('admin', 'instruments?pa=X1')).body.map((x: any) => x.name)).toEqual(['ECRN-100 Rain Gauge']);
+    expect((await call('admin', 'instruments?pa=X1')).body.map((x: any) => x.name)).toEqual(['ECRN-100 Rain Gauge', 'ECRN-100 Rain Gauge']);
     expect((await call('admin', 'zentra?pa=X1')).body.hint).toBe('ayan');
     expect((await call('lbpl', 'stations?pa=X1')).status).toBe(403);
     // the same area, whatever the letter case, gets a second logger instead of a second database
-    expect((await add({ area: ' kabayan  test PARK', id: 'z6-901', name: 'Second' })).body.code).toBe('X1');
+    expect(second.code).toBe('X1');
     expect((await areas()).length).toBe(before + 1);
     // removing: never with data, users or stations
     await call('admin', 'stations/z6-900/readings?pa=X1', 'POST', [row(T, 20)]);
