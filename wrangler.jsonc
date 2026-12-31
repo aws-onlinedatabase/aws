@@ -16,6 +16,8 @@
     { "binding": "PA_BPNML", "database_name": "aws-bpnml", "migrations_dir": "migrations-pa" },
     { "binding": "PA_SPL", "database_name": "aws-spl", "migrations_dir": "migrations-pa" }
   ],
+  // Cloudflare's own AI, free up to a daily limit. Settings > AI Assistant.
+  "ai": { "binding": "AI" },
   // The account whose use is shown in Settings > Usage. An ID, not a secret.
   "vars": { "CF_ACCOUNT_ID": "7506a19c2bead857c99cce70bb112f6d" },
   "triggers": { "crons": ["*/5 * * * *"] },

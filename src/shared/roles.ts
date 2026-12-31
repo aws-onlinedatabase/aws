@@ -34,6 +34,7 @@ export function needs(method: string, resource: string, sub?: string): Perm[] | 
     case 'instruments': return get ? [] : ['st_station'];
     case 'events': case 'data_requests': return get ? ['records', 'reports'] : method === 'DELETE' ? ['delete'] : ['add'];
     case 'report-texts': return get ? ['reports'] : ['genreport'];
+    case 'ai': return get ? [] : ['genreport'];
     case 'contacts': case 'test-contact': return ['st_alerts'];
     case 'zentra': return ['st_zentra'];
     case 'area': return get ? [] : ['st_map'];

@@ -1,0 +1,2 @@
+-- How often each AI service was used, by day of its free limit (UTC). neurons is Cloudflare's own unit, worked out from the tokens.
+CREATE TABLE ai_usage (day TEXT NOT NULL, service TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0, tin INTEGER NOT NULL DEFAULT 0, tout INTEGER NOT NULL DEFAULT 0, neurons REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, service)) WITHOUT ROWID;

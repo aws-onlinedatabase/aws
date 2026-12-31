@@ -120,6 +120,40 @@ describe('protected areas', () => {
     expect(al.filter((a: any) => a.rule === 'offline').map((a: any) => [a.pa, a.station_id]).sort()).toEqual([['BPNML', 'z6-222'], ['LBPL', 'z6-111']]);
     expect((await call('lbpl', 'alerts')).body.every((a: any) => a.station_id === 'z6-111')).toBe(true);
   });
+  it('writes with the first AI service, then the backup, and asks before a paid one', async () => {
+    const K = 'gemini-test-key-1234567', C = 'claude-test-key-7654321', real = globalThis.fetch, days = Array.from({ length: 12 }, (_, i) => i), at = (i: number) => Date.UTC(2025, 6, 1 + i) / 1000;
+    let cf = 'Sunny days were warm. 999 is wrong.', gm = 200; const asked: string[] = [];
+    expect((await call('admin', 'stations/z6-111/readings?pa=LBPL', 'POST', days.map((i) => [at(i), ...KEYS.map((k) => (k === 'temp' ? 20 + i : k === 'solar' ? 100 + i * 10 : null))]))).status).toBe(200);
+    (env as any).AI = { run: async (_: string, b: any) => { asked.push(b.messages[1].content); if (cf === 'limit') throw new Error('3036: you have used up your daily free allocation of 10,000 neurons'); return { response: cf, usage: { prompt_tokens: 1000, completion_tokens: 200 } }; } };
+    globalThis.fetch = (async (u: any) => { u = String(u); const J = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s }); if (u.includes('v1beta/models?')) return J({ models: [{ name: 'models/gemini-a', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-flash-latest', supportedGenerationMethods: ['generateContent'] }] }); if (u.includes(':generateContent')) return gm === 200 ? J({ candidates: [{ content: { parts: [{ text: 'From Gemini.' }] } }] }) : J({ error: { message: 'quota' } }, gm); if (u.includes('/v1/models')) return J({ data: [{ id: 'some-model', display_name: 'Some' }] }); return J({ content: [{ type: 'text', text: 'From Claude.' }], usage: {} }); }) as any;
+    try {
+      const q = { station: 'z6-111', from: '2025-07-01', to: '2025-07-12', x: 'solar', y: 'temp' }, get = 'ai/compare?' + new URLSearchParams(q);
+      expect((await call('lbpl', 'ai-settings')).status).toBe(403);
+      expect((await call('look', 'ai/compare', 'POST', q)).status).toBe(403);
+      expect((await call('lbpl', get)).body).toEqual({ ready: true, text: null });
+      const first = await call('lbpl', 'ai/compare', 'POST', q), one = first.body.text; expect(first.body.error).toBeUndefined();
+      expect(one).toMatchObject({ service: 'cf', odd: ['999'], by: 'lbpl' }); expect(asked[0]).toContain('Average air temperature'); expect(asked[0]).not.toMatch(/z6-111|lbpl/i);
+      // Opening it again, also the other way round, asks nothing.
+      expect((await call('lbpl', 'ai/compare', 'POST', { ...q, x: 'temp', y: 'solar' })).body.text.body).toBe(one.body); expect(asked.length).toBe(1);
+      expect((await call('admin', get + '&pa=BPNML')).body.text).toBeNull();
+      expect((await call('admin', 'ai-settings', 'PUT', { service: 'gm', key: 'x' })).status).toBe(400);
+      expect((await call('admin', 'ai-settings', 'PUT', { service: 'gm', key: K })).status).toBe(200);
+      const set = (await call('admin', 'ai-settings')).body; expect(JSON.stringify(set)).not.toContain(K); expect(set.services[1]).toMatchObject({ id: 'gm', ready: true, hint: '4567', model: 'gemini-flash-latest' }); expect(set.services[0].n).toBe(1); expect(set.services[0].share).toBeCloseTo(0.0068, 3);
+      expect((await env.DB.prepare("SELECT value FROM site_settings WHERE key='ai_key_gm'").first<any>()).value).not.toContain(K);
+      cf = 'limit';
+      expect((await call('lbpl', 'ai/compare', 'POST', { ...q, again: true })).body.text.service).toBe('gm');
+      await call('admin', 'ai-settings', 'PUT', { service: 'cl', key: C }); gm = 429;
+      const ask = (await call('lbpl', 'ai/compare', 'POST', { ...q, again: true })).body; expect(ask.ask).toBe('cl'); expect(ask.why).toMatch(/free limit of today.*free limit for now/);
+      expect((await call('lbpl', 'ai/compare', 'POST', { ...q, again: true, agreed: 'cl' })).body.text.body).toBe('From Claude.');
+      await call('admin', 'ai-settings', 'PUT', { auto: false });
+      const no = await call('lbpl', 'ai/compare', 'POST', { ...q, again: true }); expect(no.status).toBe(503); expect(no.body.error).toContain('8:00 AM');
+      expect((await call('admin', 'ai-settings', 'PUT', { service: 'gm', model: 'other' })).status).toBe(400);
+      for (const service of ['gm', 'cl']) await call('admin', 'ai-settings', 'PUT', { service, key: '' });
+      expect((await call('admin', 'ai-settings')).body.services.filter((x: any) => x.ready).length).toBe(1);
+    } finally { globalThis.fetch = real; delete (env as any).AI; }
+    // Without the summer days of this test, the later ones find the area as before.
+    for (const t of ['readings', 'days', 'ai_texts']) await (env as any).PA_LBPL.prepare(t === 'ai_texts' ? 'DELETE FROM ai_texts' : t === 'days' ? "DELETE FROM days WHERE day LIKE '2025-07%'" : `DELETE FROM readings WHERE ts<${at(20)}`).run();
+  });
   it('keeps the ZENTRA key of each area sealed and separate', async () => {
     const K = 'zentra-key-of-lbpl-1234';
     expect((await call('lbpl', 'zentra', 'PUT', { key: K })).status).toBe(403);

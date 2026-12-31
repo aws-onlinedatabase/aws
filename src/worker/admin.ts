@@ -102,7 +102,7 @@ export async function adminRoute(req: Request, env: Env, a: string, id: string |
 
 // ---- recycle bin and backup of one protected area ----
 /** Tables in a backup, parents first, with their key. The sealed ZENTRA key is never included. */
-const TABLES: Record<string, string[]> = { stations: ['id'], instruments: ['id'], events: ['id'], data_requests: ['id'], contacts: ['id'], alerts: ['id'], report_texts: ['station_id', 'period', 'section'], readings: ['station_id', 'ts'] };
+const TABLES: Record<string, string[]> = { stations: ['id'], instruments: ['id'], events: ['id'], data_requests: ['id'], contacts: ['id'], alerts: ['id'], report_texts: ['station_id', 'period', 'section'], ai_texts: ['station_id', 'period', 'section'], readings: ['station_id', 'ts'] };
 const BIN = ['events', 'data_requests', 'instruments', 'contacts'], PAGE: Record<string, number> = { readings: 2000, report_texts: 4 };
 const colsOf = async (db: D1Database, t: string) => (await db.prepare('SELECT name FROM pragma_table_info(?)').bind(t).all<{ name: string }>()).results.map((c) => c.name);
 /** Counting reads every row, so the readings are added up from their daily counts. */

@@ -113,3 +113,26 @@ export function explain(x: VarId, y: VarId, r: Result): [string, string][] {
   const odd = r.kind === 'none' || !k.sign || r.sign === k.sign ? '' : r.sign ? ' This period shows the opposite, so other causes were probably stronger.' : ' This is what usually happens, but it is not clear in this period.';
   return [['The reason', k.why + odd], ['What else can cause it', k.other], ['What it means here', k.here]];
 }
+
+/** Everything the AI may use, as text. Null when there is not enough data. */
+export function compareFacts(d: readonly Daily[], x: VarId, y: VarId, g: Gauge): string | null {
+  const r = compare(d, x, y, g);
+  if (r.kind === 'none') return null;
+  const by = new Map(d.map((q) => [q.day, q])), when = (day: string) => new Date(day).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }), n = (v: number, u: Var) => `${v.toLocaleString('en-US', { minimumFractionDigits: u.dp, maximumFractionDigits: u.dp })}${u.unit === '%' ? '%' : ` ${u.unit}`}`;
+  const avg = (days: string[], v: Var) => { const a = days.flatMap((q) => { const z = valueOf(by.get(q)!, v.id, g); return z == null ? [] : [z]; }); return a.length ? n(mean(a), v) : null; };
+  const out = [`Period: ${when(d[0].day)} to ${when(d.at(-1)!.day)}`, `Finding: ${r.title}. ${r.text}${r.few ? ' Few days, so this is uncertain.' : ''}`];
+  const groups: [string, string[]][] = [], used = r.kind === 'rain' ? ['rain', r.other.id] : [x, y];
+  if (r.kind === 'rain') {
+    const Y = r.other, far = [...r.wet].sort((a, b) => (r.wetMean < r.dryMean ? b.y - a.y : a.y - b.y))[0], top = [...r.wet].sort((a, b) => b.x - a.x)[0];
+    groups.push(['Rainy days', r.wet.map((p) => p.day)], ['Dry days', r.dry.map((p) => p.day)]);
+    out.push(`Average ${Y.name.toLowerCase()}: rainy days ${n(r.wetMean, Y)}, dry days ${n(r.dryMean, Y)}`, `Wettest day: ${when(top.day)}, ${n(top.x, varOf('rain'))} of rain, ${Y.name.toLowerCase()} ${n(top.y, Y)}`, `Rainy day least like the others: ${when(far.day)}, ${n(far.x, varOf('rain'))} of rain, ${Y.name.toLowerCase()} ${n(far.y, Y)}`);
+  } else {
+    const X = varOf(x), Y = varOf(y), up = [...r.pts].sort((a, b) => a.x - b.x), k = Math.floor(up.length / 3), low = up.slice(0, k), high = up.slice(-k), off = (p: Pair) => p.y - r.base - r.slope * p.x;
+    groups.push([`The ${k} days with the highest ${X.name.toLowerCase()}`, high.map((p) => p.day)], [`The ${k} days with the lowest ${X.name.toLowerCase()}`, low.map((p) => p.day)]);
+    out.push(`Average ${Y.name.toLowerCase()}: ${n(mean(high.map((p) => p.y)), Y)} on the ${k} days with the highest ${X.name.toLowerCase()}, ${n(mean(low.map((p) => p.y)), Y)} on the ${k} days with the lowest`);
+    for (const p of [...r.pts].sort((a, b) => Math.abs(off(b)) - Math.abs(off(a))).slice(0, 2)) { const w = valueOf(by.get(p.day)!, 'rain', g); out.push(`Unusual day: ${when(p.day)}, ${X.name.toLowerCase()} ${n(p.x, X)}, ${Y.name.toLowerCase()} ${n(p.y, Y)}, ${off(p) > 0 ? 'higher' : 'lower'} than the usual pattern${w == null || used.includes('rain') ? '' : `, rain ${n(w, varOf('rain'))}`}`); }
+  }
+  // Other measurements of the same days, which may explain the difference.
+  for (const [name, days] of groups) { const o = (['solar', 'rh', 'wspd', 'temp'] as VarId[]).filter((v) => !used.includes(v)).slice(0, 3).flatMap((v) => { const a = avg(days, varOf(v)); return a ? [`${varOf(v).name.toLowerCase()} ${a}`] : []; }); if (o.length) out.push(`${name} also had on average: ${o.join(', ')}`); }
+  return `DATA\n${out.join('\n')}\n\nKNOWN REASONS\n${explain(x, y, r).map(([h, t]) => `${h}: ${t}`).join('\n')}`;
+}

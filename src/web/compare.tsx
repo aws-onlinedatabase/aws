@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { gaugeName, type Daily, type Gauge } from '../shared/analysis.ts';
 import { compare, explain, LEVELS, RAINY, valueOf, VARS, varOf, type Pair, type Result, type Var, type VarId } from '../shared/compare.ts';
+import { ExplainMore } from './ai.tsx';
 import { addDays, longDay, session, type Row } from './api.ts';
 import { Chart, type Theme } from './charts.tsx';
 import { Icon } from './icons.tsx';
@@ -67,7 +68,7 @@ function Answer({ s, d, g, x, y, period }: { s: Row; d: Daily[]; g: Gauge; x: Va
     note: `${q.kind === 'line' ? 'Each dot is one day. The line shows the usual pattern. r goes from 0, no relationship, to 1 or -1, always together.' : `Each dot is one day. The line is the average. A rainy day has ${RAINY} mm or more.`}${care} Moving together does not prove that one causes the other.`, source }); };
   return <><section className="canswer" aria-live="polite">{r.kind === 'none' ? <><h2>Not enough data yet</h2><p className="soft">{r.text}</p></> : <><h2>{r.title}</h2><p className="soft">{r.text}{care}</p>
       {r.kind === 'line' && <div className="cmeter" role="img" aria-label={`Strength: ${LEVELS[r.level]}`}>{LEVELS.map((n, i) => <span key={n} className={i === r.level ? 'on' : ''}><i style={{ background: `var(${i <= r.level ? `--r${i + 1}` : '--rail'})` }} />{n}</span>)}</div>}</>}</section>
-    <section className="msec"><h2>Why this happens</h2><div className="cwhy">{why.map(([h, t]) => <div key={h}><h3>{h}</h3><p className="soft">{t}</p></div>)}</div></section>
+    <section className="msec"><h2>Why this happens</h2><div className="cwhy">{why.map(([h, t]) => <div key={h}><h3>{h}</h3><p className="soft">{t}</p></div>)}</div>{r.kind !== 'none' && <ExplainMore station={s.id} from={d[0].day} to={d.at(-1)!.day} x={x} y={y} />}</section>
     <div className="cgrid">{make && <section className="msec"><Head t={r.kind === 'rain' ? 'Rainy and dry days' : 'How strongly'} save={save} /><p className="soft">{r.kind === 'rain' ? `Each dot is one day. The line is the average. Rainy means ${RAINY} mm or more.` : 'Each dot is one day. The line shows the usual pattern.'}</p><Chart make={make} height={r.kind === 'rain' ? 270 : 310} label={`${names}, one dot per day`} /></section>}
       <Together s={s} d={d} g={g} X={X} Y={Y} names={names} source={source} /></div>
     <p className="soft cnote">Moving together does not prove that one causes the other.</p></>;
