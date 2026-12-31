@@ -34,28 +34,37 @@ const KIT: Record<string, IconName> = { ecrn: 'drop', teros: 'soil', zl6: 'signa
 interface Port { n: number; name: string; serial: string | null; fw: number | null; pos: number | null; cal: string | null }
 interface Device { firmware?: number | null; module?: string | null; every?: number | null; upload?: number | null; hours?: number | null; plan?: string | null; ends?: number | null; lat?: number | null; lon?: number | null; elev?: number | null; since?: number | null; ports?: Port[] }
 const deviceOf = (s: Row): Device => (s.device ? JSON.parse(s.device) : {});
-/** Each instrument once: its condition now, and what ZENTRA knows about it. */
+/** The port, serial number and height of each instrument, as ZENTRA knows them. */
+function fittings(s: Row, inst: Row[]): [string, string][] {
+  const d = deviceOf(s), left = [...(d.ports ?? [])];
+  return inst.map((x) => {
+    const m = modelOf(x.name), at = left.findIndex((q) => m?.match.test(q.name)), port = at < 0 ? null : left.splice(at, 1)[0];
+    const more = /zl6/i.test(x.name) ? [s.id, d.firmware && `Firmware ${d.firmware}`] : port ? [`Port ${port.n}`, port.serial, port.pos != null && port.pos !== 0 && (/teros/i.test(x.name) ? `${Math.abs(port.pos)} cm deep` : `${port.pos} cm high`)] : [];
+    return [x.name, more.filter(Boolean).join(' · ')] as [string, string];
+  }).filter(([, v]) => v);
+}
+/** Each instrument once. Words appear only when something needs them; the port and serial number are under Station details. */
 function Kit({ s, problems, inst }: { s: Row; problems: Problem[]; inst: Row[] }) {
-  const d = deviceOf(s), live = state(s) === 'online', left = [...(d.ports ?? [])];
+  const live = state(s) === 'online';
   return <ul className="kit" aria-label="Instruments">{inst.map((x) => {
-    const { kind: k, problem: p } = check(x.name, problems), m = modelOf(x.name), at = left.findIndex((q) => m?.match.test(q.name)), port = at < 0 ? null : left.splice(at, 1)[0], idle = x.status && x.status !== 'Operational';
-    const more = k === 'zl6' ? [s.id, d.firmware && `Firmware ${d.firmware}`] : port ? [`Port ${port.n}`, port.serial, port.pos != null && port.pos !== 0 && (k === 'teros' ? `${Math.abs(port.pos)} cm deep` : `${port.pos} cm high`)] : [];
-    return <li key={x.id}><Icon n={KIT[k] ?? 'gauge'} s={22} /><b>{x.name}</b><span className={`st ${p ? (p.severity === 'critical' ? 'bad' : 'warn') : idle || !live ? 'off' : 'ok'}`}>{p ? p.title : idle ? x.status : live ? 'No problem found' : s.auto_check ? 'No new data' : x.status || 'No status'}</span><small>{more.filter(Boolean).join(' · ')}</small></li>;
+    const { kind: k, problem: p } = check(x.name, problems), idle = x.status && x.status !== 'Operational', ok = !p && !idle && live;
+    const word = p ? p.title : idle ? x.status : live ? 'No problem found' : s.auto_check ? 'No new data' : x.status || 'No status';
+    return <li key={x.id} title={word}><Icon n={KIT[k] ?? 'gauge'} s={17} /><b>{x.name}</b><span className={`st ${p ? (p.severity === 'critical' ? 'bad' : 'warn') : ok ? 'ok' : 'off'}`}><span className={ok ? 'sr' : undefined}>{word}</span></span></li>;
   })}</ul>;
 }
 /** Where the station is and how it is set up, as in ZENTRA Cloud. */
-function Site({ s }: { s: Row }) {
+function Site({ s, inst }: { s: Row; inst: Row[] }) {
   const d = deviceOf(s), lat = s.lat ?? d.lat, lon = s.lon ?? d.lon, day = (t: number) => longDay(dayOf(t)), ends = s.subscription_ends as string | null, left = ends ? Math.round((Date.parse(ends) - Date.parse(today())) / 864e5) : 0;
   const every = (m: number) => (m % 60 ? `Every ${m} minutes` : m === 60 ? 'Every hour' : `Every ${m / 60} hours`), elev = s.elevation_m ?? d.elev;
   const rows = ([['Place', s.location], ['Coordinates', lat != null && lon != null && `${(+lat).toFixed(5)}, ${(+lon).toFixed(5)}`], ['Elevation', elev != null && `${elev} m`], ['Records', d.every && every(d.every)], ['Uploads', d.upload && `${every(d.upload)}${d.hours ? `, ${Math.round((d.hours * 60) / d.upload)} a day` : ''}`],
-    ['Network', d.module?.replace(/\s*\([^)]*\)$/, '')], ['Data since', d.since && day(d.since)], ['ZENTRA subscription', ends && (left < 0 ? `Ended ${longDay(ends)}` : `Until ${longDay(ends)}`)]] as [string, string | false | null | undefined][]).filter(([, v]) => v);
+    ['Network', d.module?.replace(/\s*\([^)]*\)$/, '')], ['Data since', d.since && day(d.since)], ['ZENTRA subscription', ends && (left < 0 ? `Ended ${longDay(ends)}` : `Until ${longDay(ends)}`)], ...fittings(s, inst)] as [string, string | false | null | undefined][]).filter(([, v]) => v);
   const map = lat != null && lon != null;
   return !map && !rows.length ? null : <section className="others"><h2>Station details</h2><div className={map && rows.length ? 'site' : 'site solo'}>{map && <Suspense fallback={<div className="map" />}><StationMap lat={+lat} lon={+lon} /></Suspense>}{rows.length > 0 && <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}</div></section>;
 }
 
 /** The state of the logger and its instruments, as ZENTRA Cloud shows it, so its website is not needed. */
 function Status({ s, problems, inst }: { s: Row; problems: Problem[]; inst: Row[] }) {
-  const st = state(s), Item = ({ l, v, n, tone }: { l: string; v: string; n: string; tone: Tone }) => <div><span className="soft">{l}</span><b className={`st ${tone}`}>{v}</b><span className="soft">{n}</span></div>;
+  const st = state(s), Item = ({ l, v, n, tone }: { l: string; v: string; n: string; tone: Tone }) => <div title={n}><span className="soft">{l}</span><b className={`st ${tone}`}>{v}</b><span className={tone === 'ok' ? 'sr' : 'soft'}>{n}</span></div>;
   if (!s.auto_check) return <section className="status"><div className="offline"><div><b className="st off">Status check is off</b><span className="soft">Alerts for battery, signal and instruments start when it is on.{mayEdit('zentra') ? '' : ' Ask your administrator to switch it on.'}</span></div>{mayEdit('zentra') && <button onClick={() => openSettings('zentra')}>Set up ZENTRA</button>}</div>{inst.length > 0 && <Kit s={s} problems={problems} inst={inst} />}</section>;
   const now = latest(s), every = (list: readonly (readonly [number, string])[], n: number) => list.find(([x]) => x === n)?.[1] ?? '';
   const bad = problems.some((p) => p.severity === 'critical'), live = st === 'online', sig = level(now, 'signal'), batt = level(now, 'batt'), old = live ? '' : ', last known';
@@ -88,9 +97,8 @@ export function Overview({ s, problems, gauge, reload, all, choose }: { s: Row; 
   const inst = useApi<Row[]>(`instruments?station=${s.id}`), has = (...k: string[]) => !inst.data?.length || !!data?.some((r) => k.some((x) => r[x] != null)) || inst.data.some((x) => modelOf(x.name)?.gives.some((g) => k.includes(g)));
   const make = useCallback((t: any) => weatherOption(v?.slots ?? [], t, (i) => /^(12|6) /.test(v!.slots[i].label)), [v]);
   const hr = s.ts ? new Date((s.ts + 28800) * 1000).getUTCHours() : 12, night = hr < 6 || hr >= 18, wet = !!v?.hour, on = day === today() ? 'today' : `on ${day ? longDay(day).replace(/, \d+$/, '') : ''}`;
-  const hi = s.temp != null && s.rh != null ? heatIndex(s.temp, s.rh) : null, sunBad = problems.some((p) => p.rule === 'solar'), quarter = Math.floor(+day.slice(5, 7) / 3.01) + 1;
-  return <><div className="head"><div><h1>{s.protected_area || s.name}</h1><p className="soft">{STATE[st]}{s.ts ? `. Last saved reading ${manila(s.ts, { dateStyle: 'long', timeStyle: 'short' })}${st === 'manual' ? '' : ` (${ago(s.ts)})`}` : ''}</p></div>
-      {s.ts ? <a className="btn primary" href="#/report">Open {['1st', '2nd', '3rd', '4th'][quarter - 1]} quarter report<Icon n="arrow" s={18} /></a> : null}</div>
+  const hi = s.temp != null && s.rh != null ? heatIndex(s.temp, s.rh) : null, sunBad = problems.some((p) => p.rule === 'solar');
+  return <><div className="head"><div><h1>{s.protected_area || s.name}</h1><p className="soft">{STATE[st]}{s.ts ? `. Last saved reading ${manila(s.ts, { dateStyle: 'long', timeStyle: 'short' })}${st === 'manual' ? '' : ` (${ago(s.ts)})`}` : ''}</p></div></div>
     <Err e={error} />{s.last_sync_error && <p className="err">Sync: {s.last_sync_error}</p>}
     <Status s={s} problems={problems} inst={inst.data ?? NO_ROWS} /><Err e={inst.error} />
     {!!s.ts && problems.length > 0 && <section className="attn"><h2>Needs attention</h2><Problems s={s} problems={problems} reload={reload} /></section>}
@@ -103,6 +111,6 @@ export function Overview({ s, problems, gauge, reload, all, choose }: { s: Row; 
         {has('gust') && <Cell i="gust" n="Gust" v={num(s.gust, 'gust')} u="km/h" s={v?.gust ? `Highest ${v.gust.toFixed(1)} ${on}` : ''} />}{has('press') && <Cell i="gauge" n="Pressure" v={num(s.press, 'press')} u="hPa" s={v?.press} />}
         {has('rain_atmos', 'rain_ecrn') && <Cell i="rain" n={`Rain ${on}`} v={v?.today == null ? '–' : v.today.toFixed(1)} u="mm" s={gauge === 'rain_atmos' ? 'ATMOS 41 G2' : 'ECRN-100'} />}{has('solar') && <Cell i="sun" n="Solar radiation" v={num(s.solar, 'solar')} u="W/m²" s={sunBad ? 'Sensor needs checking' : ''} />}
         {has('vwc') && <Cell i="soil" n="Soil moisture" v={num(s.vwc, 'vwc')} u="%" s={s.vwc != null ? vwcBand(s.vwc) : ''} />}{s.auto_check && s.stemp != null ? <Cell i="temp" n="Soil temperature" v={num(s.stemp, 'stemp')} u="°C" s="" /> : <Cell i="signal" n="Signal" v={num(s.signal, 'signal')} u="%" s={`Battery ${num(s.batt, 'batt')}%`} />}</section></>}
-    <Site s={s} />
+    <Site s={s} inst={inst.data ?? NO_ROWS} />
     {others.length > 0 && <section className="others"><h2>Other stations</h2>{others.map((x) => <button className="inst go" key={x.pa + x.id} onClick={() => choose(x.pa, x.id)}><Icon n="rain" /><span>{x.name}<br /><small className="soft">{x.protected_area}</small></span><span>{STATE[state(x)]}</span><Icon n="arrow" s={18} /></button>)}</section>}</>;
 }
