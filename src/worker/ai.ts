@@ -1,6 +1,7 @@
 import { dropBadSolar, pickGauge } from '../shared/analysis.ts';
 import { compareFacts, VARS, type VarId } from '../shared/compare.ts';
-import { oddNumbers, PAID, SERVICE_NAME, SERVICES, tidy, type AiAnswer, type AiSettings, type Service, type Written } from '../shared/ai.ts';
+import { oddNumbers, PAID, SERVICE_NAME, SERVICES, tidy, type AiAnswer, type AiSettings, type Draft, type Service, type Written } from '../shared/ai.ts';
+import { AI_PARTS, STYLES, type Style } from '../shared/report-facts.ts';
 import type { Note } from './audit.ts';
 import { daily } from './db.ts';
 import type { Env, PaEnv } from './env.ts';
@@ -144,8 +145,38 @@ Rules:
 - Do not repeat the finding. Explain what it means, what the other numbers in DATA add to it, and what the unusual days suggest.
 - If the relationship is weak, unclear or based on few days, say so plainly.
 - Simple English and short sentences. Two short paragraphs, at most 110 words in total. No headings, no lists, no markdown.`;
+const REPORT_RULES = `You write one part of the quarterly weather station report of a protected area of the DENR, Philippines.
+Rules:
+- Use only what is in DATA. Copy every number and date exactly as it is written there. Never calculate a new number.
+- Never invent places, people, species, damage, events or causes. Give a reason only when DATA has it under SEASON or KNOWN REASONS.
+- Say "the station" and "the protected area". Do not make up names.
+- When data are missing or a sensor failed, say so where it matters.
+- No headings, no title, no lists with bullets, no markdown. Write only the text of the part.`;
+const PERIOD = /^\d{4}(-Q[1-4]|-\d{2}-\d{2}_\d{4}-\d{2}-\d{2})?$/;
+/** /api/ai/report : drafts of the report parts. GET lists them, POST writes one, PUT saves a change, or removes it when empty. */
+async function reportRoute(req: Request, env: PaEnv, central: Env, q: URLSearchParams, by: string, note: Note): Promise<unknown> {
+  const db = env.DB, m = req.method;
+  if (m === 'GET') return { ready: await aiReady(central), drafts: (await db.prepare("SELECT substr(section, 8) section, body, service, made_by, made_at, approved_by, approved_at FROM ai_texts WHERE station_id=? AND period=? AND section LIKE 'report %'").bind(q.get('station'), q.get('period')).all<Draft>()).results };
+  const b = await req.json<Record<string, any>>(), at = [String(b.station ?? ''), String(b.period ?? ''), `report ${b.section}`] as const;
+  if (!Object.hasOwn(AI_PARTS, String(b.section)) || !PERIOD.test(at[1]) || !(await db.prepare('SELECT 1 FROM stations WHERE id=?').bind(at[0]).first())) throw new Bad('This part of the report cannot be drafted.');
+  if (m === 'PUT') {
+    if (typeof b.body !== 'string' || b.body.length > 20_000) throw new Bad('The text is too long.');
+    await (b.body.trim() ? db.prepare('UPDATE ai_texts SET body=? WHERE station_id=? AND period=? AND section=? AND approved_at IS NULL').bind(b.body, ...at) : db.prepare('DELETE FROM ai_texts WHERE station_id=? AND period=? AND section=? AND approved_at IS NULL').bind(...at)).run();
+    return { ok: true };
+  }
+  if (m !== 'POST') return undefined;
+  const data = b.data, style = STYLES[b.style as Style] ?? STYLES.formal, more = typeof b.more === 'string' ? b.more.trim().slice(0, 600) : '';
+  if (typeof data !== 'string' || data.length < 50 || data.length > 15_000) throw new Bad('There is not enough data to write from.');
+  const got = await write(central, `${REPORT_RULES}\n- Style: ${style[1]}\n\nYour task: ${AI_PARTS[b.section]}${more ? `\n\nThe person who asks adds this. Follow it unless it breaks a rule above: ${more}` : ''}`, data, 700, b.agreed);
+  if ('ask' in got) return got;
+  const now = Math.floor(Date.now() / 1000);
+  await db.prepare('INSERT INTO ai_texts (station_id, period, section, facts, body, service, made_by, made_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET facts=excluded.facts, body=excluded.body, service=excluded.service, made_by=excluded.made_by, made_at=excluded.made_at, approved_by=NULL, approved_at=NULL').bind(...at, await mark(data), got.text, got.service, by, now).run();
+  Object.assign(note, { action: 'ai', record: `${at[0]} ${at[1]}`, detail: `Report, ${b.section}, ${SERVICE_NAME[got.service]}` });
+  return { ready: true, text: { body: got.text, service: got.service, by, at: now, odd: oddNumbers(got.text, data) } } satisfies AiAnswer;
+}
 /** /api/ai/compare : more about two measurements. The numbers are worked out here, so nobody can send others. */
-export async function aiRoute(req: Request, env: PaEnv, central: Env, what: string | undefined, q: URLSearchParams, by: string, note: Note): Promise<AiAnswer | undefined> {
+export async function aiRoute(req: Request, env: PaEnv, central: Env, what: string | undefined, q: URLSearchParams, by: string, note: Note): Promise<unknown> {
+  if (what === 'report') return reportRoute(req, env, central, q, by, note);
   if (what !== 'compare') return undefined;
   const b: Record<string, any> = req.method === 'GET' ? Object.fromEntries(q) : await req.json(), day = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)), id = String(b.station ?? '');
   if (!day(b.from) || !day(b.to) || b.x === b.y || ![b.x, b.y].every((v) => VARS.some((k) => k.id === v))) throw new Bad('Choose two measurements and a period.');

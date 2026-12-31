@@ -148,6 +148,17 @@ describe('protected areas', () => {
       await call('admin', 'ai-settings', 'PUT', { auto: false });
       const no = await call('lbpl', 'ai/compare', 'POST', { ...q, again: true }); expect(no.status).toBe(503); expect(no.body.error).toContain('8:00 AM');
       expect((await call('admin', 'ai-settings', 'PUT', { service: 'gm', model: 'other' })).status).toBe(400);
+      // A draft stays out of the report until someone approves it.
+      cf = 'Rain was 84.2 mm.'; const rq = { station: 'z6-111', period: '2025-Q3', section: 'conclusion' }, list = async () => (await call('lbpl', 'ai/report?station=z6-111&period=2025-Q3')).body.drafts, inReport = async () => (await call('lbpl', 'report-texts?station=z6-111&period=2025-Q3')).body;
+      expect((await call('look', 'ai/report', 'POST', { ...rq, data: 'x'.repeat(60) })).status).toBe(403);
+      expect((await call('lbpl', 'ai/report', 'POST', { ...rq, section: 'introduction', data: 'x'.repeat(60) })).status).toBe(400);
+      expect((await call('lbpl', 'ai/report', 'POST', { ...rq, data: `DATA rain 84.2 mm ${'x'.repeat(50)}`, more: 'Shorter.' })).body.text).toMatchObject({ body: 'Rain was 84.2 mm.', odd: [] });
+      expect(await list()).toMatchObject([{ section: 'conclusion', approved_at: null }]); expect(await inReport()).toEqual([]);
+      await call('lbpl', 'ai/report', 'PUT', { ...rq, body: 'Changed draft.' }); expect((await list())[0].body).toBe('Changed draft.');
+      await call('lbpl', 'report-texts', 'PUT', { ...rq, body: 'Final text.', approve: true });
+      expect(await inReport()).toEqual([{ section: 'conclusion', body: 'Final text.' }]); expect((await list())[0]).toMatchObject({ body: 'Final text.', approved_by: 'lbpl' });
+      await call('lbpl', 'ai/report', 'PUT', { ...rq, body: '' }); expect((await list()).length).toBe(1); // an approved text is not a draft any more
+      await call('lbpl', 'report-texts', 'PUT', { ...rq, body: '' }); expect([await inReport(), await list()]).toEqual([[], []]);
       for (const service of ['gm', 'cl']) await call('admin', 'ai-settings', 'PUT', { service, key: '' });
       expect((await call('admin', 'ai-settings')).body.services.filter((x: any) => x.ready).length).toBe(1);
     } finally { globalThis.fetch = real; delete (env as any).AI; }

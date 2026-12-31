@@ -113,9 +113,11 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     if (m === 'GET') return (await db.prepare('SELECT section, body FROM report_texts WHERE station_id=? AND period=?').bind(q.get('station'), q.get('period')).all()).results;
     const b = await req.json<Record<string, string>>();
     if (![b.station, b.period, b.section].every((x) => typeof x === 'string' && x) || (b.body && (typeof b.body !== 'string' || b.body.length > 1_500_000))) throw new Bad('The text or image is missing or too large.');
-    if (!b.body) await db.prepare('DELETE FROM report_texts WHERE station_id=? AND period=? AND section=?').bind(b.station, b.period, b.section).run();
-    else await db.prepare('INSERT INTO report_texts VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET body=excluded.body').bind(b.station, b.period, b.section, b.body).run();
-    Object.assign(note, { action: 'report', record: `${b.station} ${b.period}` });
+    const at = [b.station, b.period, b.section], ai = [b.station, b.period, `report ${b.section}`];
+    // The automatic text again: an approved AI text of this part is then no longer in the report.
+    if (!b.body) await db.batch([db.prepare('DELETE FROM report_texts WHERE station_id=? AND period=? AND section=?').bind(...at), db.prepare('DELETE FROM ai_texts WHERE station_id=? AND period=? AND section=? AND approved_at IS NOT NULL').bind(...ai)]);
+    else await db.batch([db.prepare('INSERT INTO report_texts VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET body=excluded.body').bind(...at, b.body), ...(b.approve ? [db.prepare('UPDATE ai_texts SET body=?, approved_by=?, approved_at=? WHERE station_id=? AND period=? AND section=?').bind(b.body, by, Math.floor(Date.now() / 1000), ...ai)] : [])]);
+    Object.assign(note, { action: b.approve ? 'ai_approve' : 'report', record: `${b.station} ${b.period}` });
     return { ok: true };
   }
   if (a === 'test-contact' && m === 'POST') {

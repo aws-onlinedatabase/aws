@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { periodRange, type Daily } from '../shared/analysis.ts';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { dropBadSolar, periodRange, type Daily } from '../shared/analysis.ts';
 import { api, mayEdit, openSettings, type Row } from './api.ts';
 import { toDataUrl } from './charts.tsx';
 import { Icon } from './icons.tsx';
 import { build, type Input } from './content.ts';
 import { cover, FILL, parts, PERMANENT, type Block, type Item } from './report.ts';
+import { DraftBox } from './ai.tsx';
+import type { Draft } from '../shared/ai.ts';
+import { AI_PARTS, reportFacts } from '../shared/report-facts.ts';
 import { usePeriod } from './period.tsx';
 import { Err, Modal, RECORD_TITLES, RecordEditor, type RecordKind } from './ui.tsx';
 
@@ -27,10 +30,10 @@ function Draw({ b }: { b: Block }) {
     case 'image': return <div className="fig"><img src={b.url} alt={b.title} /></div>;
   }
 }
-function TextEdit({ value, auto, permanent, save }: { value: string; auto: string; permanent: boolean; save: (v: string) => Promise<void> }) {
+function TextEdit({ value, auto, permanent, save, ai }: { value: string; auto: string; permanent: boolean; save: (v: string) => Promise<void>; /** the button of the AI, for the parts it may draft */ ai?: ReactNode }) {
   const [v, set] = useState(value), [err, setErr] = useState<string | null>(null);
   const go = (x: string) => save(x).catch((e) => setErr(`Not saved: ${e.message}`));
-  return <><p className="soft">{permanent ? 'This text is kept for every report of this protected area.' : 'This text is saved for this report period only.'}</p><textarea autoFocus rows={14} value={v} onChange={(e) => set(e.target.value)} aria-label="Text" /><Err e={err} />
+  return <><p className="soft">{permanent ? 'This text is kept for every report of this protected area.' : 'This text is saved for this report period only.'}</p><textarea autoFocus rows={ai ? 9 : 14} value={v} onChange={(e) => set(e.target.value)} aria-label="Text" /><Err e={err} />{ai}
     <div className="row"><button onClick={() => set(auto)} disabled={v === auto}>Use automatic text</button><button className="primary" onClick={() => go(v.trim() === auto.trim() ? '' : v)}>Save</button></div></>;
 }
 async function shrink(f: File): Promise<string> {
@@ -47,18 +50,20 @@ function MapEdit({ has, save }: { has: boolean; save: (v: string) => Promise<voi
 const ALL = ['I', 'II', 'III', 'IV', 'V'];
 export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
   const f = usePeriod(s), period = f.key, r = f.ok ? periodRange(period) : null;
-  const [data, setData] = useState<{ period: string; input: Input; saved: Record<string, string> } | null>(null), [n, bump] = useState(0), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const [data, setData] = useState<{ period: string; input: Input; saved: Record<string, string>; ai: { ready: boolean; drafts: Draft[] } } | null>(null), [n, bump] = useState(0), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const [on, setOn] = useState(new Set(ALL)), [open, setOpen] = useState(''), [edit, setEdit] = useState<Item | null>(null);
   useEffect(() => { let live = true; setErr(null); if (!r) return;
     (async () => {
       const st = `station=${s.id}`, rest = stations.filter((x) => x.id !== s.id && x.ts);
-      const [all, instruments, ev, rq, own, perm, ...oth] = await Promise.all([api<Daily[]>(`stations/${s.id}/daily?from=2020-01-01&to=${r.to}`), api<Row[]>(`instruments?${st}`), api<Row[]>(`events?${st}`), api<Row[]>(`data_requests?${st}`), api<Row[]>(`report-texts?${st}&period=${period}`), api<Row[]>(`report-texts?${st}&period=all`), ...rest.map((x) => api<Daily[]>(`stations/${x.id}/daily?from=${r.from}&to=${r.to}`))]);
-      if (live) setData({ period, saved: Object.fromEntries([...own, ...perm].map((t) => [t.section, t.body])), input: { station: s, period, all, daily: all.filter((d) => d.day >= r.from), instruments, events: ev.filter((e) => e.date_from <= r.to && (e.date_to || e.date_from) >= r.from), requests: rq.filter((x) => x.date >= r.from && x.date <= r.to), others: rest.map((x, i) => ({ name: x.name, daily: oth[i] })) } });
+      const [ai, all, instruments, ev, rq, own, perm, ...oth] = await Promise.all([api<{ ready: boolean; drafts: Draft[] }>(`ai/report?${st}&period=${period}`), api<Daily[]>(`stations/${s.id}/daily?from=2020-01-01&to=${r.to}`), api<Row[]>(`instruments?${st}`), api<Row[]>(`events?${st}`), api<Row[]>(`data_requests?${st}`), api<Row[]>(`report-texts?${st}&period=${period}`), api<Row[]>(`report-texts?${st}&period=all`), ...rest.map((x) => api<Daily[]>(`stations/${x.id}/daily?from=${r.from}&to=${r.to}`))]);
+      if (live) setData({ period, ai, saved: Object.fromEntries([...own, ...perm].map((t) => [t.section, t.body])), input: { station: s, period, all, daily: all.filter((d) => d.day >= r.from), instruments, events: ev.filter((e) => e.date_from <= r.to && (e.date_to || e.date_from) >= r.from), requests: rq.filter((x) => x.date >= r.from && x.date <= r.to), others: rest.map((x, i) => ({ name: x.name, daily: oth[i] })) } });
     })().catch((e) => live && setErr(e.message)); return () => { live = false; }; }, [JSON.stringify(s), period, n]); // not on every refresh of the overview
   const ready = data?.period === period && data.input.daily.length > 0 ? data : null;
   const c = useMemo(() => (ready ? build(ready.input) : null), [ready]);
-  const ps = useMemo(() => (ready && c ? parts(ready.input, c, ready.saved, on) : []), [ready, c, on]), shown = ps.filter((p) => on.has(p.id));
-  const save = (id: string) => async (body: string) => { await api('report-texts', 'PUT', { station: s.id, period: PERMANENT.includes(id) ? 'all' : period, section: id, body }); setEdit(null); bump((x) => x + 1); };
+  const ps = useMemo(() => (ready && c ? parts(ready.input, c, ready.saved, on, ready.ai.drafts) : []), [ready, c, on]), shown = ps.filter((p) => on.has(p.id));
+  const save = (id: string, approve?: boolean) => async (body: string) => { await api('report-texts', 'PUT', { station: s.id, period: PERMANENT.includes(id) ? 'all' : period, section: id, body, approve }); setEdit(null); bump((x) => x + 1); };
+  /** The numbers of this report for the AI, without any names. */
+  const facts = (id: string) => { const i = ready!.input; return reportFacts(id, { label: c!.label, covered: c!.covered, from: i.daily[0].day, to: i.daily.at(-1)!.day, texts: c!.texts, monthly: c!.monthlyTable, ranges: c!.ranges, events: i.events as any, daily: dropBadSolar(i.daily), gauge: c!.gauge, hide: { station: [s.name, s.id], area: [s.protected_area], other: [s.office, s.location] } }); };
   const todo = shown.reduce((a, p) => a + p.items.filter((x) => !x.ok).length, 0);
   const word = async () => { setBusy(true); setErr(null); try {
     const { makeDocx } = await import('./docx.ts');
@@ -81,6 +86,6 @@ export function ReportPage({ s, stations }: { s: Row; stations: Row[] }) {
         {open === p.id && <ul>{p.items.map((x) => <li key={x.id} className={x.ok ? '' : 'todo-i'}><button className="link" disabled={!on.has(p.id)} onClick={() => show(x.id)}>{x.label}<br /><span className="soft">{x.status}</span></button>{x.edit && editable && <button className="pen" aria-label={`Edit ${x.label}`} title="Edit" onClick={() => setEdit(x)}><Icon n="edit" s={18} /></button>}</li>)}</ul>}</div>)}</aside>
       <div className="desk" tabIndex={0} role="region" aria-label="Report preview">{shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></div>}
     {edit && ready && c && <Modal title={edit.edit !== 'text' && edit.edit !== 'map' ? RECORD_TITLES[edit.edit as RecordKind] : edit.label} close={() => setEdit(null)}>
-      {edit.edit === 'text' ? <TextEdit value={ready.saved[edit.id] ?? c.texts[edit.id] ?? ''} auto={c.texts[edit.id] ?? ''} permanent={PERMANENT.includes(edit.id)} save={save(edit.id)} /> : edit.edit === 'map' ? <MapEdit has={!!ready.saved.map} save={save('map')} />
+      {edit.edit === 'text' ? (() => { const form = (ai?: ReactNode) => <TextEdit value={ready.saved[edit.id] ?? c.texts[edit.id] ?? ''} auto={c.texts[edit.id] ?? ''} permanent={PERMANENT.includes(edit.id)} save={save(edit.id)} ai={ai} />, d = ready.ai.drafts.find((x) => x.section === edit.id); return Object.hasOwn(AI_PARTS, edit.id) && (ready.ai.ready || d) ? <DraftBox station={s.id} period={period} section={edit.id} data={facts(edit.id)} ready={ready.ai.ready} first={d} approve={save(edit.id, true)} changed={() => bump((x) => x + 1)}>{form}</DraftBox> : form(); })() : edit.edit === 'map' ? <MapEdit has={!!ready.saved.map} save={save('map')} />
         : <>{edit.edit === 'instruments' && <p className="soft">Without its own location, an instrument uses the station location from <button type="button" className="tlink" onClick={() => openSettings("stations")}>Settings</button>.</p>}<p className="soft">{['disasters', 'programs', 'requests'].includes(edit.edit!) && `Only entries dated within ${r!.label} appear in this report.`}</p><RecordEditor kind={edit.edit as RecordKind} station={s.id} onChange={() => bump((x) => x + 1)} /></>}</Modal>}</>;
 }

@@ -6,7 +6,7 @@ export const ACTIONS: Record<string, string> = {
   import: 'imported readings into', sync: 'read new data from ZENTRA for', notify: 'notified the team about', gauge: 'marked the rain gauge as cleaned at',
   station_create: 'added the station', station_update: 'changed the station', station_delete: 'removed the station',
   pa_create: 'added the protected area', pa_update: 'renamed the protected area', pa_delete: 'removed the protected area',
-  zentra_key: 'saved the ZENTRA key', zentra_key_delete: 'removed the ZENTRA key', map: 'changed the map', report: 'edited the report', ai: 'asked the AI to write for', settings: 'changed the settings', roles: 'changed the role permissions',
+  zentra_key: 'saved the ZENTRA key', zentra_key_delete: 'removed the ZENTRA key', map: 'changed the map', report: 'edited the report', ai: 'asked the AI to write for', ai_approve: 'approved an AI text for the report of', settings: 'changed the settings', roles: 'changed the role permissions',
   backup: 'made a backup', backup_restore: 'restored from a backup', audit_clear: 'deleted the whole activity log',
 };
 export const TABLE_NAMES: Record<string, string> = {

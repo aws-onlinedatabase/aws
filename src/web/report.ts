@@ -1,4 +1,5 @@
 import { dropBadSolar, gaugeName } from '../shared/analysis.ts';
+import type { Draft } from '../shared/ai.ts';
 import { longDay, type Row } from './api.ts';
 import { pairs, scatterOption, trendOption, trendSpecs, type Make } from './charts.tsx';
 import type { Content, Input } from './content.ts';
@@ -22,13 +23,13 @@ export function cover(i: Input, c: Content): Block[] {
     { k: 'center', t: i.station.protected_area || i.station.name, bold: true, pt: 12 }, { k: 'center', t: c.label, pt: 12 },
   ];
 }
-export function parts(i: Input, c: Content, saved: Record<string, string>, include: Set<string>): Part[] {
+export function parts(i: Input, c: Content, saved: Record<string, string>, include: Set<string>, drafts: Draft[] = []): Part[] {
   const s = i.station, text = (k: string) => saved[k] ?? c.texts[k] ?? '';
   const dates = (e: Row) => longDay(e.date_from) + (e.date_to && e.date_to !== e.date_from ? ` – ${longDay(e.date_to)}` : '');
   const blank = (n: number) => [0, 1, 2].map(() => Array(n).fill(''));
   const T = (id: string, label: string, title: string | null, after: Block[] = []): Item => {
-    const t = text(id), todo = t.includes(FILL);
-    return { id, label, edit: 'text', ok: !todo, status: todo ? 'To fill in' : saved[id] ? 'Edited' : 'Drafted from data', blocks: [...(title ? [{ k: 'h2', t: title } as Block] : []), { k: 'p', t }, ...after] };
+    const t = text(id), todo = t.includes(FILL), a = drafts.find((x) => x.section === id);
+    return { id, label, edit: 'text', ok: !todo, status: a && !a.approved_at ? 'AI draft, not approved yet' : todo ? 'To fill in' : a && saved[id] ? `AI text, approved by ${a.approved_by}` : saved[id] ? 'Edited' : 'Drafted from data', blocks: [...(title ? [{ k: 'h2', t: title } as Block] : []), { k: 'p', t }, ...after] };
   };
   let fig = 0;
   const trend = (on: string, d: typeof i.daily, note: string): Block[] => trendSpecs.flatMap((sp) => { if (include.has(on)) fig++; return [{ k: 'chart', make: (t) => trendOption(sp, d, t, 14, true), title: sp.title, w: 900, h: 360 }, { k: 'cap', t: `Figure ${fig}. ${sp.title} (${sp.unit}), ${note}` }] as Block[]; });

@@ -6,6 +6,8 @@ export const PAID: readonly Service[] = ['cl', 'oa'];
 export interface AiService { id: Service; ready: boolean; /** last characters of the saved key */ hint: string | null; model: string; models: [id: string, name: string][]; /** drafts today */ n: number; fails: number; /** share of the free limit used today, only known for Cloudflare */ share: number | null }
 export interface AiSettings { auto: boolean; services: AiService[] }
 export interface Written { body: string; service: Service; by: string | null; at: number; /** numbers in the text that are not in the data */ odd: string[] }
+/** A draft of one part of the report. It goes into the report only when a person approves it. */
+export interface Draft { section: string; body: string; service: Service; made_by: string | null; made_at: number; approved_by: string | null; approved_at: number | null }
 /** A text, or the question whether a paid service may be used. */
 export type AiAnswer = { ready: boolean; text: Written | null } | { ask: Service; why: string };
 

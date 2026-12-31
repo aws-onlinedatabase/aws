@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { markOdd, PAID, SERVICE_NAME, type AiAnswer, type AiService, type AiSettings, type Service, type Written } from '../shared/ai.ts';
+import { useState, type ReactNode } from 'react';
+import { STYLES, type Style } from '../shared/report-facts.ts';
+import { markOdd, oddNumbers, PAID, SERVICE_NAME, type AiAnswer, type AiService, type AiSettings, type Draft, type Service, type Written } from '../shared/ai.ts';
 import { api, may, shortDay, useApi } from './api.ts';
 import { Icon } from './icons.tsx';
 import { Secret, useRun } from './settings.tsx';
@@ -22,6 +23,23 @@ export function ExplainMore({ station, from, to, x, y }: { station: string; from
   return <div className="aix">{w && <div className={busy ? 'aibox busy' : 'aibox'} aria-live="polite"><h3><Icon n="ai" s={17} />AI explanation</h3><div key={w.at} className="swap"><Marked w={w} /></div><OddNote n={w.odd.length} what={`Do not use ${w.odd.length === 1 ? 'it' : 'them'}.`} />
       <div className="aif"><small>Written by {SERVICE_NAME[w.service]} from the numbers of this page, {shortDay(new Date((w.at + 28800) * 1000).toISOString().slice(0, 10))}. Check it before using it in a report.</small>{can && <button className="text" disabled={busy} onClick={() => go({ again: true })}>{busy ? 'Writing…' : 'Write again'}</button>}</div></div>}
     {!w && <button className="aib" disabled={busy} onClick={() => go()}><Icon n="ai" s={17} />{busy ? 'Writing…' : 'Explain more with AI'}</button>}{note}</div>;
+}
+
+/** Kept while moving between the parts of a report. */
+let wish: { style: Style; more: string } = { style: 'formal', more: '' };
+const dayOf = (at: number) => shortDay(new Date((at + 28800) * 1000).toISOString().slice(0, 10));
+/** In the text window of a report part: write with AI, then check, change and approve. `children` is the normal text form. */
+export function DraftBox({ station, period, section, data, ready, first, approve, changed, children }: { station: string; period: string; section: string; data: string; ready: boolean; first?: Draft; approve: (body: string) => Promise<void>; changed: () => void; children: (ai: ReactNode) => ReactNode }) {
+  const at = { station, period, section }, [d, setD] = useState<Pick<Draft, 'body' | 'service'> | null>(first && !first.approved_at ? first : null), [v, setV] = useState(d?.body ?? ''), [w, setW] = useState(wish), [saved, setSaved] = useState(''), [err, setErr] = useState<string | null>(null);
+  const { busy, go, note } = useWriter('ai/report', { ...at, data, ...w }, (t) => { setD({ body: t.body, service: t.service }); setV(t.body); setSaved(''); changed(); }), odd = oddNumbers(v, data);
+  const set = (o: Partial<typeof wish>) => setW((wish = { ...w, ...o })), run = (f: () => Promise<void>) => { setErr(null); setSaved(''); f().catch((e) => setErr(`Not saved: ${e.message}`)); };
+  const how = <details className="aihow"><summary>Change instructions</summary><div><label><span>Style</span><select value={w.style} onChange={(e) => set({ style: e.target.value as Style })}>{Object.entries(STYLES).map(([k, [n]]) => <option key={k} value={k}>{n}</option>)}</select></label><label><span>Add your own instructions</span><textarea rows={3} maxLength={600} value={w.more} placeholder="For example: give more attention to the soil. Do not write names here." onChange={(e) => set({ more: e.target.value })} /></label></div></details>;
+  if (!d) return children(<div className="aiw">{first?.approved_at ? <p className="soft">AI text, approved by {first.approved_by}, {dayOf(first.approved_at)}.</p> : null}{ready && <><button className="aib" disabled={busy} onClick={() => go()}><Icon n="ai" s={17} />{busy ? 'Writing…' : 'Write with AI'}</button>{how}</>}{note}</div>);
+  return <><div className="aichip"><span><Icon n="ai" s={14} />AI draft</span><small>Not in the report until you approve it</small></div>
+    <div className={busy ? 'aied busy' : 'aied'}><div aria-hidden="true">{markOdd(v, odd).map((x, i) => (x.odd ? <mark key={i} className="odd">{x.t}</mark> : x.t))}{'\n '}</div><textarea aria-label="AI draft" value={v} disabled={busy} onChange={(e) => { setV(e.target.value); setSaved(''); }} /></div>
+    <OddNote n={odd.length} what={`Correct ${odd.length === 1 ? 'it or remove it' : 'them or remove them'} before you approve.`} />{ready && how}{note}<Err e={err} />{saved && <p role="status">{saved}</p>}
+    <div className="row aiact">{ready && <button disabled={busy} onClick={() => (v === d.body || confirm('Write a new draft? Your changes to this one are lost.')) && go({ again: true })}><Icon n="ai" s={16} />{busy ? 'Writing…' : 'Write again'}</button>}<span><button disabled={busy || !v.trim()} onClick={() => run(async () => { await api('ai/report', 'PUT', { ...at, body: v }); setD({ ...d, body: v }); setSaved('Draft saved'); changed(); })}>Save draft</button><button className="primary" disabled={busy || !v.trim()} onClick={() => (!odd.length || confirm(`${odd.length === 1 ? '1 number is' : `${odd.length} numbers are`} not in the data: ${odd.join(', ')}. Approve anyway?`)) && run(() => approve(v))}><Icon n="check" s={16} />Approve</button></span></div>
+    <div className="aiby"><span className="soft">Written by {SERVICE_NAME[d.service]}. Your name and the date are saved when you approve.</span><button className="text" disabled={busy} onClick={() => confirm('Remove this AI draft?') && run(async () => { await api('ai/report', 'PUT', { ...at, body: '' }); setD(null); changed(); })}>Remove draft</button></div></>;
 }
 
 const HELP: Record<Exclude<Service, 'cf'>, [string, string]> = {
