@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ago, api, longDay, manila, mayEdit, openSettings, today, useApi, addDays, type Row } from './api.ts';
 import { Chart, weatherOption, type Slot } from './charts.tsx';
 import { Icon, type IconName } from './icons.tsx';
@@ -53,30 +53,47 @@ function Site({ s, inst }: { s: Row; inst: Row[] }) {
   return !map && !rows.length ? null : <section className="others"><h2>Station details</h2><div className={map && rows.length ? 'site' : 'site solo'}>{map && <Suspense fallback={<div className="map" />}><StationMap lat={+lat} lon={+lon} /></Suspense>}{rows.length > 0 && <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}</div></section>;
 }
 
-/** Tells an item how far along the line it stands, so that it moves when the light passes. */
-const place = (el: HTMLElement | null) => { const line = el?.closest<HTMLElement>('.sline'); if (line) el!.style.setProperty('--x', (el!.offsetLeft / line.offsetWidth).toFixed(3)); };
-/** One item of the status line. Its details open under the line on hover, tap or keyboard focus. `at` is its place, for the light that passes along the line. */
+/** Keeps the light and every icon on one clock: each icon moves when the light is under it, also when the instruments arrive later than the rest. */
+function useLight() {
+  const line = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = line.current; if (!el) return;
+    const bits = [...el.querySelectorAll<HTMLElement>('.bit')];
+    const time = () => {
+      const left = el.getBoundingClientRect().left, wide = el.offsetWidth + 116;
+      // The light starts after 1.6 s and needs 2.8 s for the line (see "pass" in style.css); an icon is highest 0.315 s after it starts.
+      for (const b of bits) { const icon = b.firstElementChild!.getBoundingClientRect(); b.style.setProperty('--d', `${(1.285 + 2.8 * Math.max(0, icon.left + icon.width / 2 - left + 16) / wide).toFixed(3)}s`); }
+      const all = el.getAnimations({ subtree: true }).filter((a) => /^(pass|nod)$/.test((a as CSSAnimation).animationName)), start = all.find((a) => (a as CSSAnimation).animationName === 'pass')?.startTime ?? document.timeline.currentTime;
+      for (const a of all) if (a.startTime !== start) a.startTime = start;
+    };
+    time();
+    const seen = new ResizeObserver(time); [el, ...bits].forEach((x) => seen.observe(x));
+    return () => seen.disconnect();
+  });
+  return line;
+}
+/** One item of the status line. Its details open under the line on hover, tap or keyboard focus. `at` is its turn to appear. */
 function Bit({ at, cls = '', tip, children }: { at: number; cls?: string; tip: [string, string][]; children: ReactNode }) {
-  return <span className={`bit ${cls}`} tabIndex={0} ref={place} style={{ '--i': at } as CSSProperties}>{children}<span className="tip" role="note">{tip.filter(([, v]) => v).map(([k, v]) => <span key={k}><span className="soft">{k}</span><b>{v}</b></span>)}</span></span>;
+  return <span className={`bit ${cls}`} tabIndex={0} style={{ '--i': at } as CSSProperties}>{children}<span className="tip" role="note">{tip.filter(([, v]) => v).map(([k, v]) => <span key={k}><span className="soft">{k}</span><b>{v}</b></span>)}</span></span>;
 }
 const RANK: Record<string, number> = { critical: 0, warning: 1 };
 /** The state of the station in one line: a plain answer first, then what it rests on. It follows ZENTRA Cloud, so its website is not needed. */
 function Status({ s, problems, inst }: { s: Row; problems: Problem[]; inst: Row[] }) {
-  const st = state(s), live = st === 'online', off = !s.auto_check, now = latest(s), sig = level(now, 'signal'), batt = level(now, 'batt'), every = (list: readonly (readonly [number, string])[], n: number) => list.find(([x]) => x === n)?.[1] ?? '';
+  const line = useLight(), st = state(s), live = st === 'online', off = !s.auto_check, now = latest(s), sig = level(now, 'signal'), batt = level(now, 'batt'), every = (list: readonly (readonly [number, string])[], n: number) => list.find(([x]) => x === n)?.[1] ?? '';
   const top = [...problems].sort((a, b) => (RANK[a.severity] ?? 2) - (RANK[b.severity] ?? 2))[0], old = live || off ? '' : ', last known', set = mayEdit('zentra');
   const [tone, icon, word]: [Tone, IconName, string] = top ? [top.severity === 'critical' ? 'bad' : 'warn', 'bell', top.title] : off ? ['off', 'info', 'Status check is off'] : live ? ['ok', 'shield', 'All good'] : st === 'none' ? ['off', 'clock', 'Waiting for data'] : ['bad', 'signal', 'Offline'];
   const checked = s.last_check_error ? 'Failed, tries again' : s.last_check_at ? ago(s.last_check_at) : 'Not yet', saved = s.ts ? longDay(dayOf(s.ts)) : '';
   const synced = !s.auto_sync ? 'Off' : s.last_sync_error ? 'Failed, tries again' : s.behind ? `Up to ${saved.replace(/, \d+$/, '')}` : s.last_sync_at ? ago(s.last_sync_at) : 'Not yet';
   const fit = new Map(fittings(s, inst)), kit = inst.map((x) => { const { kind, problem: p } = check(x.name, problems), idle = x.status && x.status !== 'Operational' ? String(x.status) : ''; return { x, name: /^(atmos \d+( g\d)?|ecrn-?\d+|teros \d+|zl6)/i.exec(x.name)?.[0] ?? String(x.name), icon: KIT[kind] ?? ('gauge' as IconName), bad: p ? (p.severity === 'critical' ? 'bad' : 'warn') : idle ? 'warn' : '', word: p?.title ?? (idle || (live ? 'No problem found' : off ? x.status || 'No status' : 'No new data')) }; });
   const good = kit.filter((k) => !k.bad).length, when: [string, string][] = off ? [] : [['Status check', checked], ['Data sync', synced]];
-  return <section className={`status ${tone}`} aria-label="Station status"><div className="sline">
-    <Bit at={0} cls="pill" tip={[...problems.map((p) => [p.severity === 'critical' ? 'Critical' : 'Attention', p.title] as [string, string]), ['Logger', STATE[st]], ['Last data', now.ts ? ago(now.ts) : 'No data yet'], ...when]}><Icon n={icon} s={18} /><b className="long">{word}</b>{problems.length > 1 && <em className="long">+{problems.length - 1}</em>}<b className="short">{top ? `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}` : off ? 'Check is off' : word}</b></Bit>
+  return <section className={`status ${tone}`} aria-label="Station status"><div className="sline" ref={line}>
+    <Bit at={0} cls="pill" tip={[...problems.map((p) => [p.severity === 'critical' ? 'Critical' : 'Attention', p.title] as [string, string]), ['Logger', STATE[st]], ['Last data', now.ts ? ago(now.ts) : 'No data yet'], ...when]}><Icon n={icon} s={20} /><b className="long">{word}</b>{problems.length > 1 && <em className="long">+{problems.length - 1}</em>}<b className="short">{top ? `${problems.length} ${problems.length === 1 ? 'problem' : 'problems'}` : off ? 'Check is off' : word}</b></Bit>
     {!off && <><Bit at={1} cls={batt.tone} tip={[['Battery', now.batt == null ? 'No data' : `${num(now.batt, 'batt')}%, ${batt.word.toLowerCase()}${old}`]]}><i className="cellb" aria-hidden="true"><i style={{ width: `${now.batt ?? 0}%` }} /></i><span className="sr">Battery</span><b>{now.batt == null ? '–' : <Count>{`${num(now.batt, 'batt')}%`}</Count>}</b></Bit>
       <Bit at={2} cls={sig.tone} tip={[['Signal', now.signal == null ? 'No data' : `${num(now.signal, 'signal')}%, ${sig.word.toLowerCase()}${old}`]]}><i className="bars" aria-hidden="true">{[1, 25, 50, 75].map((x) => <i key={x} className={(now.signal ?? 0) >= x ? 'on' : ''} />)}</i><span className="sr">Signal</span><b>{now.signal == null ? '–' : <Count>{`${num(now.signal, 'signal')}%`}</Count>}</b></Bit>
-      <Bit at={3} cls={`when beat ${s.last_check_error ? 'warn' : ''}`} tip={[['Status check', checked], ['How often', every(CHECK_EVERY, s.check_every)]]}><Icon n="pulse" s={17} />Checked<b>{checked.replace(', tries again', '')}</b></Bit>
-      <Bit at={4} cls={`when ${s.auto_sync && s.last_sync_error ? 'warn' : ''}`} tip={[['Data sync', synced], ['How often', s.auto_sync ? every(SYNC_EVERY, s.sync_every) : 'New readings are not saved'], ['Saved up to', saved]]}><Icon n="cloud" s={17} />Synced<b>{synced.replace(', tries again', '')}</b></Bit></>}
+      <Bit at={3} cls={`when beat ${s.last_check_error ? 'warn' : ''}`} tip={[['Status check', checked], ['How often', every(CHECK_EVERY, s.check_every)]]}><Icon n="pulse" s={21} />Checked<b>{checked.replace(', tries again', '')}</b></Bit>
+      <Bit at={4} cls={`when ${s.auto_sync && s.last_sync_error ? 'warn' : ''}`} tip={[['Data sync', synced], ['How often', s.auto_sync ? every(SYNC_EVERY, s.sync_every) : 'New readings are not saved'], ['Saved up to', saved]]}><Icon n="cloud" s={21} />Synced<b>{synced.replace(', tries again', '')}</b></Bit></>}
     <span className="grow" />
-    {kit.length > 0 && <><ul className="kit" aria-label="Instruments">{kit.map((k, n) => <li key={k.x.id}><Bit at={n + 5} cls={k.bad} tip={[[k.x.name, k.word], ['Details', fit.get(k.x.name) ?? '']]}><Icon n={k.icon} s={17} /><span className="nm">{k.name}</span></Bit></li>)}</ul>
+    {kit.length > 0 && <><ul className="kit" aria-label="Instruments">{kit.map((k, n) => <li key={k.x.id}><Bit at={n + 5} cls={k.bad} tip={[[k.x.name, k.word], ['Details', fit.get(k.x.name) ?? '']]}><Icon n={k.icon} s={21} /><span className="nm">{k.name}</span></Bit></li>)}</ul>
       <Bit at={5} cls={`sum ${good < kit.length ? 'warn' : ''}`} tip={kit.map((k) => [k.name, k.word])}><span className="sr">Instruments without a problem</span><b>{good}/{kit.length}</b></Bit></>}
     {off && set && <button onClick={() => openSettings('zentra')}>Set up ZENTRA</button>}</div></section>;
 }
