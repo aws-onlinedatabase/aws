@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
-import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, MarkAreaComponent, MarkPointComponent, TooltipComponent, AriaComponent } from 'echarts/components';
+import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, AriaComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { accent, graph, isDark } from './look.ts';
 import { moving } from './motion.tsx';
 import type { IconName } from './icons.tsx';
 import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
-echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent, MarkAreaComponent, MarkPointComponent]);
+echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent]);
 
 /** Ink for the main line, blue for rain and the second series, orange for the third. */
 const LIGHT = { surface: '#ffffff', ink: '#0f2233', soft: '#56687a', grid: '#e1e8ef', s: ['#002a5c', '#1e91d5', '#e06c00'], ramp: ['#d3ecf8', '#8bd2ee', '#39a9e6', '#1079bd', '#015892', '#002a5c'], rain: '#7dc8ec', band: '#e9ebee', idle: '#dfe3e8', edge: '#c9cdd2', mid: '#8b929b', rim: '#015892' };
@@ -87,13 +87,14 @@ export function weatherOption(d: Slot[], t: Theme, every: (i: number) => boolean
 }
 export const corr = (p: ReturnType<typeof pairs>[number], d: Daily[]) => pearson(d.map((r) => r[p.x] as number | null), d.map((r) => r[p.y] as number | null));
 
-export function Chart({ make, height = 230, label, pick }: { make: (t: Theme) => echarts.EChartsCoreOption; height?: number; label: string; /** a click anywhere above a point of the time axis */ pick?: (index: number) => void }) {
-  const el = useRef<HTMLDivElement>(null), chosen = useRef(pick);
-  chosen.current = pick;
+export function Chart({ make, height = 230, label, pick, point }: { /** follows the finger or mouse along the time axis; `marks` is drawn on top, without drawing the lines again */ point?: { move: (index: number) => void; marks: (t: Theme) => echarts.EChartsCoreOption }; make: (t: Theme) => echarts.EChartsCoreOption; height?: number; label: string; /** a click anywhere above a point of the time axis */ pick?: (index: number) => void }) {
+  const el = useRef<HTMLDivElement>(null), chosen = useRef(pick), pointed = useRef(point);
+  chosen.current = pick; pointed.current = point;
   const chart = useRef<echarts.ECharts | null>(null), draw = useRef<(() => void) | null>(null), shown = useRef(false);
   useEffect(() => {
     const c = (chart.current = echarts.init(el.current!)); let live = true, font = false, near = false, t = 0;
     c.getZr().on('click', (e: any) => { if (chosen.current && shown.current) chosen.current(c.convertFromPixel({ seriesIndex: 0 }, [e.offsetX, e.offsetY])[0]); });
+    const follow = (e: any) => { if (pointed.current && shown.current) { const i = Math.round(c.convertFromPixel({ xAxisIndex: 0 }, e.offsetX) as unknown as number); if (Number.isFinite(i)) pointed.current.move(i); } }; c.getZr().on('mousemove', follow); c.getZr().on('click', follow);
     // Wait while the sidebar slides, then fit once. Fitting ends an animation, so skip it when the size is the same.
     const o = new ResizeObserver(() => { clearTimeout(t); t = window.setTimeout(() => { const b = el.current; if (b && (b.clientWidth !== c.getWidth() || b.clientHeight !== c.getHeight())) c.resize(); }, 120); }); o.observe(el.current!);
     // Draw when the graph scrolls into view, so its animation is seen. Canvas text needs the font first.
@@ -104,11 +105,12 @@ export function Chart({ make, height = 230, label, pick }: { make: (t: Theme) =>
     return () => { live = false; shown.current = false; clearTimeout(t); o.disconnect(); v.disconnect(); removeEventListener('beforeprint', print); c.dispose(); chart.current = null; };
   }, []);
   useEffect(() => {
-    draw.current = () => { const c = chart.current!, again = !!chosen.current; if (!again) c.clear(); c.setOption({ ...make(chosenTheme()), animation: moving(), animationDuration: 900, animationEasing: 'cubicOut', animationDelay: (i: number) => Math.min(i * 5, 450), animationDurationUpdate: 350, animationDelayUpdate: 0 }); };
+    draw.current = () => { const c = chart.current!, again = !!chosen.current; if (!again) c.clear(); c.setOption({ ...make(chosenTheme()), animation: moving(), animationDuration: 900, animationEasing: 'cubicOut', animationDelay: (i: number) => Math.min(i * 5, 450), animationDurationUpdate: 350, animationDelayUpdate: 0 }); if (pointed.current) c.setOption(pointed.current.marks(chosenTheme())); };
     // A graph with days to select only recolors them; the others start again with their new data.
     if (shown.current) draw.current();
     const look = () => { if (shown.current) { chart.current!.clear(); draw.current?.(); } }; addEventListener('look', look); return () => removeEventListener('look', look);
   }, [make]);
+  useEffect(() => { if (shown.current && point) chart.current!.setOption(point.marks(chosenTheme())); }, [point?.marks]);
   return <div ref={el} role="img" aria-label={label} style={{ height, cursor: pick && 'pointer' }} />;
 }
 /** Render a chart off screen for the report, always in the standard light colours, so every copy looks the same. */

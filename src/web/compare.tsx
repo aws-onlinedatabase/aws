@@ -6,7 +6,7 @@ import { addDays, longDay, session, type Row } from './api.ts';
 import { Chart, type Theme } from './charts.tsx';
 import { Icon } from './icons.tsx';
 import { clock, Head, short, tip, useWeek, words, type Values } from './measure.tsx';
-import { RAMP, savePicture } from './picture.ts';
+import { HIGH, RAMP, savePicture } from './picture.ts';
 import { Err } from './ui.tsx';
 
 const num = (v: number, u: Var) => `${v.toLocaleString('en-US', { minimumFractionDigits: u.dp, maximumFractionDigits: u.dp })}${u.unit === '%' ? '' : ' '}${u.unit}`;
@@ -33,18 +33,26 @@ const groups = (r: Rain, size = 12) => (t: Theme) => {
     series: [...rows.map(([name, p, y, , color]) => ({ type: 'scatter', name, data: p.map((q, i) => [q.y, y + (((i * 37) % 25) - 12) / 60, q.day, q.x]), symbolSize: 9, itemStyle: { color, opacity: 0.5, borderColor: t.surface, borderWidth: 1 } })),
       ...rows.map(([name, , y, m], i) => { const right = m >= rows[1 - i][3]; return { type: 'line', name, data: [[m, y - 0.36], { value: [m, y + 0.36], label: { show: true, position: right ? 'right' : 'left', distance: 6, formatter: num(m, Y), ...words(t), color: t.ink, fontWeight: 600, fontSize: size + 1, textBorderColor: t.surface, textBorderWidth: 4 } }], symbol: 'circle', symbolSize: 1, showSymbol: true, z: 5, lineStyle: { color: t.ink, width: 2.5 }, itemStyle: { color: t.ink } }; })] };
 };
+const H = 310, LINE_END = H - 26;
 /** The same week for both: one above the other, or on one graph with a scale on each side. */
 const together = (v: Values, list: string[], pair: [Var, Var], g: Gauge, one: boolean, size = 12) => (t: Theme) => {
   const n = list.length * 96, cat = Array.from({ length: n }, (_, i) => i), col = (u: Var) => v[u.id === 'rain' ? g : u.col], label = { ...words(t), fontSize: size, hideOverlap: true, interval: (i: number) => i % 96 === 48 && (size > 12 || innerWidth > 480 || Math.floor(i / 96) % 2 === 0), formatter: (i: string) => short(list[Math.floor(+i / 96)]) };
   const x = (gridIndex: number, show: boolean) => ({ type: 'category', gridIndex, data: cat, axisLine: { onZero: false, lineStyle: { color: t.edge } }, axisTick: { show: false }, axisLabel: { ...label, show } });
   const side = (i: number) => axisOf(t, `${pair[i].name}, ${pair[i].unit}`, size, { gridIndex: one ? 0 : i, scale: pair[i].id !== 'rain' && pair[i].id !== 'solar', splitNumber: one ? 4 : 3, alignTicks: one, position: one && i ? 'right' : 'left', nameTextStyle: { ...words(t), fontSize: size, align: one && i ? 'right' : 'left' } });
-  return { animation: false, aria: { enabled: true }, axisPointer: { link: [{ xAxisIndex: 'all' }], lineStyle: { color: t.mid } },
+  return { animation: false, aria: { enabled: true }, axisPointer: one ? { lineStyle: { color: t.mid } } : undefined,
     legend: one ? { left: 0, top: 0, itemWidth: 12, itemHeight: 4, icon: 'roundRect', textStyle: { ...words(t), fontSize: size } } : undefined,
-    grid: one ? { left: 4, right: 4, top: 58, bottom: 4, containLabel: true } : [{ left: 44, right: 12, top: 28, height: '32%' }, { left: 44, right: 12, bottom: 26, height: '32%' }],
-    tooltip: { ...tip(t), formatter: (q: any) => { const i = (Array.isArray(q) ? q[0] : q).dataIndex; return `<b>${short(list[Math.floor(i / 96)])}, ${clock(i)}</b>` + pair.map((u) => { const y = col(u)[i]; return `<br>${u.name}: ${y == null ? 'no data' : num(y, u)}`; }).join(''); } },
+    grid: one ? { left: 4, right: 4, top: 58, bottom: 4, containLabel: true } : [{ top: size + 18 }, { bottom: 26 }].map((o) => ({ left: size * 3.7, right: 12, height: '32%', outerBoundsMode: 'none', ...o })),
+    tooltip: !one ? undefined : { ...tip(t), formatter: (q: any) => { const i = (Array.isArray(q) ? q[0] : q).dataIndex; return `<b>${short(list[Math.floor(i / 96)])}, ${clock(i)}</b>` + pair.map((u) => { const y = col(u)[i]; return `<br>${u.name}: ${y == null ? 'no data' : num(y, u)}`; }).join(''); } },
     xAxis: one ? x(0, true) : [x(0, false), x(1, true)], yAxis: [side(0), side(1)],
     series: pair.map((u, i) => ({ name: u.name, type: u.id === 'rain' ? 'bar' : 'line', xAxisIndex: one ? 0 : i, yAxisIndex: i, data: col(u), showSymbol: false, color: t.s[i], lineStyle: { width: 1.9 }, barMinWidth: 2 })) };
 };
+
+/** The same moment on both graphs: a line through both, with the value written on each. */
+const flags = (v: Values, pair: [Var, Var], g: Gauge, at: number, size = 12, end = LINE_END) => (t: Theme) => ({ series: pair.map((u, k) => {
+  const y = v[u.id === 'rain' ? g : u.col][at], label = { show: true, position: at > v.temp.length * 0.62 ? 'left' : 'right', distance: 9, formatter: y == null ? 'No data' : num(y, u), ...words(t), color: t.ink, fontWeight: 600, fontSize: size + 1, backgroundColor: t.surface, borderColor: t.edge, borderWidth: 1, borderRadius: 8, padding: [6, 9] };
+  return { markPoint: { animation: false, silent: true, symbol: 'circle', symbolSize: y == null ? 0 : 11, itemStyle: { color: t.s[k], borderColor: t.surface, borderWidth: 2 }, label, data: [y == null ? { xAxis: at, y: k ? '75%' : '25%' } : { coord: [at, y] }] },
+    ...(k ? {} : { markLine: { animation: false, silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: t.mid, type: 'dashed', width: 1.2 }, data: [[{ xAxis: at, y: size + 14 }, { xAxis: at, y: end }]] } }) };
+}) });
 
 /** The two stay chosen while moving between pages. */
 let kept: [VarId, VarId] = ['solar', 'temp'], keptOne = false;
@@ -78,11 +86,15 @@ function Together({ s, d, g, X, Y, names, source }: { s: Row; d: Daily[]; g: Gau
   // Start at the week of the highest value of the first, or of rain, where there is something to see.
   const [at, go] = useState(() => { const k = Y.id === 'rain' ? 'rain' : X.id, top = d.reduce((b, r) => ((valueOf(r, k, g) ?? -Infinity) > (valueOf(b, k, g) ?? -Infinity) ? r : b), d[0]); return Math.max(0, weeks.findIndex((w) => w.includes(top.day))); }), [one, setOne] = useState(keptOne);
   const i = Math.min(at, weeks.length - 1), w = weeks[i], { v, error } = useWeek(s, w), has = v && [X, Y].every((u) => v[u.id === 'rain' ? g : u.col].some((q) => q != null));
+  // The moment that is pointed at. It starts at the highest value of the week, so there is always something to read.
+  const [on, setOn] = useState({ w: '', i: 0 }), top = useMemo(() => { const a = v?.[Y.id === 'rain' ? g : X.id === 'rain' ? g : X.col] ?? []; let k = 0; a.forEach((q, j) => { if (q != null && q > (a[k] ?? -Infinity)) k = j; }); return k; }, [v, X, Y, g]);
+  const now = Math.min(on.w === w[0] ? on.i : top, w.length * 96 - 1), marks = useMemo(() => (v ? flags(v, [X, Y], g, now) : null), [v, X, Y, g, now]);
+  const move = (k: number) => { const q = Math.max(0, Math.min(k, w.length * 96 - 1)); if (q !== now) setOn({ w: w[0], i: q }); };
   const make = useMemo(() => (v ? together(v, w, [X, Y], g, one) : null), [v, w, X, Y, g, one]), site = s.protected_area || s.name;
-  const save = useCallback(() => savePicture({ file: `${names}, one week, ${site}, ${w[0]}`, title: `${names}, one week`, sub: `${site} · ${longDay(w[0])} to ${longDay(w.at(-1)!)}, every 15 minutes`, say: ['When it happened', 'Same time on both'], graph: together(v!, w, [X, Y], g, one, 14), note: one ? 'Each has its own scale, one on each side. Where the lines cross has no meaning. This graph is good for timing, not for how strong the relationship is.' : 'Each has its own scale, on the same time. This graph is good for timing, not for how strong the relationship is.', source }), [v, w, X, Y, g, one, names, site, source]);
+  const save = useCallback(() => savePicture({ file: `${names}, one week, ${site}, ${w[0]}`, title: `${names}, one week`, sub: `${site} · ${longDay(w[0])} to ${longDay(w.at(-1)!)}, every 15 minutes`, say: one ? ['When it happened', 'Same time on both'] : [`${short(w[Math.floor(now / 96)])}, ${clock(now)}`, 'The marked time'], graph: one ? together(v!, w, [X, Y], g, one, 14) : (t) => { const a: any = together(v!, w, [X, Y], g, one, 14)(t), f = flags(v!, [X, Y], g, now, 14, HIGH - 26)(t); return { ...a, series: a.series.map((q: object, k: number) => ({ ...q, ...f.series[k] })) }; }, note: one ? 'Each has its own scale, one on each side. Where the lines cross has no meaning. This graph is good for timing, not for how strong the relationship is.' : 'Each has its own scale, on the same time. This graph is good for timing, not for how strong the relationship is.', source }), [v, w, X, Y, g, one, now, names, site, source]);
   const pick = (o: boolean) => { keptOne = o; setOne(o); };
-  return <section className="msec">{has ? <Head t="When it happened" save={save} /> : <h2>When it happened</h2>}<p className="soft">{one ? 'Each has its own scale. Good for timing, not for how strong the relationship is.' : 'Touch a graph to see the same time on both.'}</p>
+  return <section className="msec">{has ? <Head t="When it happened" save={save} /> : <h2>When it happened</h2>}<p className="soft">{one ? 'Each has its own scale. Good for timing, not for how strong the relationship is.' : <>{has && <b className="cnow">{longDay(w[Math.floor(now / 96)]).replace(/, \d{4}$/, '')}, {clock(now)}.</b>} Touch a graph to see the same time on both.</>}</p>
     <div className="seg cseg" role="group" aria-label="How to show it"><button aria-pressed={!one} onClick={() => pick(false)}>Two graphs</button><button aria-pressed={one} onClick={() => pick(true)}>One graph, like ZENTRA</button></div>
-    <Err e={error} />{!v && !error && <p className="soft load">Loading…</p>}{v && !has && <p className="soft">One of the two has no readings in this week.</p>}{has && <Chart make={make!} height={310} label={`${names} in one week, every 15 minutes`} />}
+    <Err e={error} />{!v && !error && <p className="soft load">Loading…</p>}{v && !has && <p className="soft">One of the two has no readings in this week.</p>}{has && <Chart make={make!} point={one ? undefined : { move, marks: marks! }} height={H} label={`${names} in one week, every 15 minutes`} />}
     <div className="tools cweek"><button disabled={!i} aria-label="Previous week" onClick={() => go(i - 1)}>Previous</button><select aria-label="Week" value={i} onChange={(e) => go(+e.target.value)}>{weeks.map((q, k) => <option key={k} value={k}>{short(q[0])} to {short(q.at(-1)!)}</option>)}</select><button disabled={i === weeks.length - 1} aria-label="Next week" onClick={() => go(i + 1)}>Next</button></div></section>;
 }

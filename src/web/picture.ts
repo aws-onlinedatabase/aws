@@ -10,7 +10,7 @@ export interface Picture { file: string; title: string; sub: string; /** the ans
 /** The step of a range on the light to dark scale. */
 export const step = (m: Measure, i: number) => (m.classes.length < 5 ? i + 1 : i);
 export const RAMP = ['#d3ecf8', '#8bd2ee', '#39a9e6', '#1079bd', '#015892', '#002a5c'], TINT = ['#f1f9fd', '#e2f2fb', '#cfe8f7', '#b9dbf0', '#a4cde7', '#93bedb'];
-const INK = '#0f2233', SOFT = '#56687a', LINE = '#dfe6ee', QUIET = '#f2f7fb', FONT = "'Inter Variable', system-ui, sans-serif", W = 1200, PAD = 40, IN = W - 2 * PAD, HIGH = 400;
+export const INK = '#0f2233', SOFT = '#56687a', LINE = '#dfe6ee', QUIET = '#f2f7fb', FONT = "'Inter Variable', system-ui, sans-serif", W = 1200, PAD = 40, IN = W - 2 * PAD, HIGH = 400;
 const word = (size = 14, bold = false, color = SOFT) => ({ color, fontSize: size, fontWeight: bold ? 600 : 400, fontFamily: FONT });
 const clean = (v: number) => +v.toFixed(6);
 
