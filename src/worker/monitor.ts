@@ -8,7 +8,7 @@ import { pushArea } from './push.ts';
 import { fetchDevice, fetchPage, fetchRecent, toRows, type Page, type Device } from './zentra.ts';
 
 /** `behind`: 1 while older readings are being caught up, 2 when someone stopped that. */
-export interface Station { id: string; name: string; limits: string; auto_sync: number; sync_every: number; behind: number; auto_check: number; check_every: number; last_check_at: number | null; live: string | null; device: string | null; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null }
+export interface Station { id: string; name: string; limits: string; auto_sync: number; sync_every: number; sync_at: number; behind: number; auto_check: number; check_every: number; last_check_at: number | null; live: string | null; device: string | null; subscription_ends: string | null; gauge_cleaned_on: string | null; next_reading_id: string | null; installed_on: string | null; last_sync_at: number | null; last_sync_error: string | null }
 interface Contact { station_id: string | null; channel: string; address: string; critical_only: number }
 
 export async function send(env: Env, c: Pick<Contact, 'channel' | 'address'>, subject: string, text: string): Promise<void> {
@@ -134,7 +134,12 @@ export async function checkStation(env: PaEnv, s: Station, now: number, faults: 
 
 export interface Jobs { check: boolean; sync: boolean }
 /** What a station needs now. The timer is not exact to the second, so a minute early is on time. */
-const jobs = (s: Station, now: number): Jobs => { const due = (at: number | null, every: number) => (at ?? 0) <= now - every * 60 + 60; return { check: !!s.auto_check && due(s.last_check_at, s.check_every), sync: !!s.auto_sync && s.behind !== 2 && due(s.last_sync_at, s.behind ? 5 : s.sync_every) }; };
+export const jobs = (s: Station, now: number): Jobs => {
+  const due = (at: number | null, every: number) => (at ?? 0) <= now - every * 60 + 60;
+  // Once a day: due when the chosen time has passed since the last sync. After a failure it tries again every hour.
+  const start = s.sync_at * 60 - TZ_SECONDS, daily = () => (s.last_sync_at ?? 0) < Math.floor((now + 60 - start) / DAY) * DAY + start - 60 || (!!s.last_sync_error && due(s.last_sync_at, 60));
+  return { check: !!s.auto_check && due(s.last_check_at, s.check_every), sync: !!s.auto_sync && s.behind !== 2 && (s.behind ? due(s.last_sync_at, 5) : s.sync_every === 1440 ? daily() : due(s.last_sync_at, s.sync_every)) };
+};
 
 /** Runs every 5 minutes, for the stations that are due, or by turns when there are more than PER_RUN: the free plan allows 50 database calls and little processing time in one run. */
 const PER_RUN = 3;

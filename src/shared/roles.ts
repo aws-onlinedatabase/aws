@@ -22,7 +22,7 @@ export const seesAll = (u: { role: Role; all_pa?: number | boolean | null }) => 
 /** Station fields that each Settings tab may change. */
 export const STATION_FIELDS: Record<string, Perm[]> = {
   name: ['st_station'], office: ['st_station'], location: ['st_station'], elevation_m: ['st_station'], installed_on: ['st_station'], background: ['st_station'],
-  lat: ['st_map', 'st_station'], lon: ['st_map', 'st_station'], limits: ['st_alerts'], subscription_ends: ['st_zentra'], auto_sync: ['st_zentra'], sync_every: ['st_zentra'], auto_check: ['st_zentra'], check_every: ['st_zentra'],
+  lat: ['st_map', 'st_station'], lon: ['st_map', 'st_station'], limits: ['st_alerts'], subscription_ends: ['st_zentra'], auto_sync: ['st_zentra'], sync_every: ['st_zentra'], sync_at: ['st_zentra'], auto_check: ['st_zentra'], check_every: ['st_zentra'],
 };
 /** The permissions of which any one is enough. [] = everyone signed in, null = administrators only. */
 export function needs(method: string, resource: string, sub?: string): Perm[] | null {

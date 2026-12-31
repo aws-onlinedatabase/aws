@@ -7,7 +7,7 @@ import worker from '../src/worker/index.ts';
 import { inPa, type Env } from '../src/worker/env.ts';
 import { zentraKey } from '../src/worker/zentra-settings.ts';
 import { DAY_SQL } from '../src/worker/db.ts';
-import { applyFindings, runAll, runNow } from '../src/worker/monitor.ts';
+import { applyFindings, jobs, runAll, runNow } from '../src/worker/monitor.ts';
 import { KINDS } from '../src/shared/notices.ts';
 import { KEYS } from '../src/shared/params.ts';
 
@@ -444,7 +444,7 @@ describe('protected areas', () => {
   it('checks the state without saving readings, and syncs on its own schedule', async () => {
     const now = Math.floor(Date.now() / 1000 / 900) * 900, area = inPa(env, 'SPL')!, id = 'z6-999', st = async () => (await call('admin', 'overview')).body.stations.find((s: any) => s.id === id);
     await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Two', auto_check: 1, check_every: 5, sync_every: 60, instruments: ['TEROS 12 Soil Sensor'] });
-    for (const b of [{ check_every: 1 }, { sync_every: 5 }]) expect((await call('admin', `stations/${id}?pa=SPL`, 'PUT', b)).status).toBe(400);
+    for (const b of [{ check_every: 1 }, { sync_every: 5 }, { sync_at: 1440 }, { sync_at: 7 }, { sync_at: '' }]) expect((await call('admin', `stations/${id}?pa=SPL`, 'PUT', b)).status).toBe(400);
     expect((await call('lbpl', 'stations/z6-111', 'PUT', { auto_check: 0 })).status).toBe(403);
     const real = globalThis.fetch, asked: string[] = [], M: [string, string, number | null][] = [['Battery', 'Battery Percent', 97], ['ZL6', 'Signal Strength', 80], ['TEROS 12', 'Water Content', null]];
     globalThis.fetch = (async (u: string) => { const q = new URL(u).searchParams; asked.push(+q.get('end_timestamp')! - +q.get('start_timestamp')! === 10800 ? 'check' : 'sync'); return new Response(JSON.stringify({ values: Array.from({ length: 12 }, (_, i) => M.map(([sensor_name, measurement, value]) => ({ timestamp: now - (11 - i) * 900, sensor_name, measurement, unit: '%', value, error_code: 0, reading_id: i + 1 }))).flat() })); }) as any;
@@ -464,6 +464,21 @@ describe('protected areas', () => {
       await runAll(env, now + 3660); expect(await at()).toEqual([3660, 3660]);
       await runAll(env, now + 3700); expect(await at()).toEqual([3660, 3660]);
     } finally { globalThis.fetch = real; }
+  });
+  it('syncs once a day at the chosen time in Manila', async () => {
+    const t = (d: string) => Date.parse(`${d}:00+08:00`) / 1000, sync = (last: string | null, now: string, more = {}) => jobs({ auto_sync: 1, sync_every: 1440, sync_at: 360, behind: 0, last_sync_at: last ? t(last) : null, last_sync_error: null, ...more } as any, t(now)).sync;
+    expect(sync(null, '2026-12-31T05:00')).toBe(true); // never synced
+    expect(sync('2026-12-31T06:00', '2027-01-01T05:55')).toBe(false); expect(sync('2026-12-31T06:00', '2027-01-01T06:00')).toBe(true);
+    expect(sync('2026-12-31T06:00', '2027-01-01T05:59')).toBe(true); expect(sync('2027-01-01T05:59', '2027-01-01T06:05')).toBe(false); // a minute early counts, once
+    expect(sync('2026-12-31T16:56', '2027-01-01T06:00')).toBe(true); expect(sync('2027-01-01T06:00', '2027-01-01T23:55')).toBe(false); // Sync now does not move the time
+    expect(sync('2026-12-31T16:56', '2026-12-31T19:55', { sync_at: 1200 })).toBe(false); expect(sync('2026-12-31T16:56', '2026-12-31T20:00', { sync_at: 1200 })).toBe(true);
+    expect(sync('2026-12-31T00:00', '2026-12-31T23:55', { sync_at: 0 })).toBe(false); expect(sync('2026-12-31T00:00', '2027-01-01T00:00', { sync_at: 0 })).toBe(true);
+    const last_sync_error = 'ZENTRA did not answer'; expect(sync('2027-01-01T06:00', '2027-01-01T06:50', { last_sync_error })).toBe(false); expect(sync('2027-01-01T06:00', '2027-01-01T07:00', { last_sync_error })).toBe(true); // tries again every hour
+    expect(sync('2027-01-01T06:00', '2027-01-01T06:05', { behind: 1 })).toBe(true); expect(sync('2027-01-01T06:00', '2027-01-02T06:00', { auto_sync: 0 })).toBe(false);
+    const id = 'z6-997'; await call('admin', 'stations?pa=SPL', 'POST', { id, name: 'Time' });
+    const at = async () => (await call('admin', 'overview')).body.stations.find((s: any) => s.id === id).sync_at;
+    expect(await at()).toBe(360); expect((await call('admin', `stations/${id}?pa=SPL`, 'PUT', { sync_at: 0 })).status).toBe(200); expect(await at()).toBe(0);
+    await call('admin', `stations/${id}?pa=SPL`, 'DELETE');
   });
   it('keeps what ZENTRA knows about the logger, without the SIM number, and asks once a day', async () => {
     const now = Math.floor(Date.now() / 1000), area = inPa(env, 'SPL')!, id = 'z6-779', real = globalThis.fetch; let lists = 0, down = true;

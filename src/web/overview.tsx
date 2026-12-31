@@ -8,7 +8,7 @@ import { Count } from './motion.tsx';
 import { modelOf } from '../shared/instruments.ts';
 import { compass, heatBand, heatIndex, rhBand, vwcBand, windBand } from '../shared/classify.ts';
 import type { Gauge } from '../shared/analysis.ts';
-import { CHECK_EVERY, PARAMS, SYNC_EVERY, type Key } from '../shared/params.ts';
+import { CHECK_EVERY, PARAMS, SYNC_AT, SYNC_EVERY, type Key } from '../shared/params.ts';
 
 const NO_ROWS: Row[] = [];
 const StationMap = lazy(() => import('./map.tsx'));
@@ -100,7 +100,7 @@ function Status({ s, problems, inst }: { s: Row; problems: Problem[]; inst: Row[
       <Bit at={2} cls={sig.tone} tip={[['Signal', now.signal == null ? 'No data' : `${num(now.signal, 'signal')}%, ${sig.word.toLowerCase()}${old}`]]}><i className="bars" aria-hidden="true">{[1, 25, 50, 75].map((x) => <i key={x} className={(now.signal ?? 0) >= x ? 'on' : ''} />)}</i><span className="sr">Signal</span><b>{now.signal == null ? '–' : <Count>{`${num(now.signal, 'signal')}%`}</Count>}</b></Bit>
       <i className="brk" />
       <Bit at={3} cls={`when beat ${s.last_check_error ? 'warn' : ''}`} tip={[['Status check', checked], ['How often', every(CHECK_EVERY, s.check_every)]]}><Icon n="pulse" s={17} /><span className="full">Checked</span><Brief v={checked.replace(', tries again', '')} s={brief(checked)} /></Bit>
-      <Bit at={4} cls={`when ${s.auto_sync && s.last_sync_error ? 'warn' : ''}`} tip={[['Data sync', synced], ['How often', s.auto_sync ? every(SYNC_EVERY, s.sync_every) : 'New readings are not saved'], ['Saved up to', saved]]}><Icon n="cloud" s={17} /><span className="full">Synced</span><Brief v={synced.replace(', tries again', '')} s={brief(synced)} /></Bit>
+      <Bit at={4} cls={`when ${s.auto_sync && s.last_sync_error ? 'warn' : ''}`} tip={[['Data sync', synced], ['How often', s.auto_sync ? `${every(SYNC_EVERY, s.sync_every)}${s.sync_every === 1440 ? ` at ${every(SYNC_AT, s.sync_at)}` : ''}` : 'New readings are not saved'], ['Saved up to', saved]]}><Icon n="cloud" s={17} /><span className="full">Synced</span><Brief v={synced.replace(', tries again', '')} s={brief(synced)} /></Bit>
       {plan && <Bit at={5} cls={`when plan ${plan.tone}`} tip={[['ZENTRA plan', plan.name || (plan.over ? 'Ended' : 'Active')], [plan.over ? 'Ended' : 'Ends', longDay(plan.ends)]]}><Icon n="calendar" s={17} /><span className="full">{plan.name && <span className="name">{plan.name}</span>}<span className={plan.name ? 'any' : ''}>Plan</span> {plan.over ? 'ended' : 'until'}</span><Brief v={shortDay(plan.ends)} s={shortDay(plan.ends).replace(/ \d+,/, '')} /></Bit>}</>}
     <span className="grow" />
     {off && kit.length > 0 && <i className="brk" />}

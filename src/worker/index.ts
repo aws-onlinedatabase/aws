@@ -10,11 +10,11 @@ import { videoEdit, videoFile } from './video.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS, seesAll } from '../shared/roles.ts';
 import { addInstruments, daily, dayStart, readingPage, saveRows, week } from './db.ts';
-import { CHECK_EVERY, KEYS, SYNC_EVERY, TZ_SECONDS } from '../shared/params.ts';
+import { CHECK_EVERY, KEYS, SYNC_AT, SYNC_EVERY, TZ_SECONDS } from '../shared/params.ts';
 import { notifyTeam, runAll, caughtUp, runNow, send, type Station } from './monitor.ts';
 
 const TABLES: Record<string, string[]> = {
-  stations: ['id', 'name', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync', 'sync_every', 'auto_check', 'check_every'],
+  stations: ['id', 'name', 'office', 'location', 'lat', 'lon', 'elevation_m', 'installed_on', 'background', 'subscription_ends', 'limits', 'auto_sync', 'sync_every', 'sync_at', 'auto_check', 'check_every'],
   instruments: ['station_id', 'name', 'purpose', 'location', 'installed_on', 'status'],
   events: ['station_id', 'kind', 'name', 'description', 'date_from', 'date_to', 'location', 'affected', 'cost', 'organizer', 'status'],
   data_requests: ['station_id', 'date', 'requester', 'data', 'purpose'],
@@ -146,7 +146,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     if (a === 'stations' && m === 'PUT' && !use.every((c) => allow(me, ...(STATION_FIELDS[c] ?? [])))) throw new Bad('Your account cannot change this part of the station.', 403);
     const val = use.map((c) => (b[c] === '' || b[c] === undefined ? null : b[c]));
     if (!use.length) throw new Bad('Nothing to save.');
-    if (a === 'stations') for (const [k, ok] of [['check_every', CHECK_EVERY], ['sync_every', SYNC_EVERY]] as const) if (k in b && !ok.some(([n]) => n === b[k])) throw new Bad('Choose one of the listed times.');
+    if (a === 'stations') for (const [k, ok] of [['check_every', CHECK_EVERY], ['sync_every', SYNC_EVERY], ['sync_at', SYNC_AT]] as const) if (k in b && !ok.some(([n]) => n === b[k])) throw new Bad('Choose one of the listed times.');
     if (a !== 'stations' && b.station_id && !(await db.prepare('SELECT 1 FROM stations WHERE id=?').bind(b.station_id).first())) throw new Bad('Unknown station.');
     try {
       if (m === 'POST' && a === 'stations') {

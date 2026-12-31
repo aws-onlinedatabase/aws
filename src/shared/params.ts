@@ -20,6 +20,8 @@ export const KEYS = Object.keys(PARAMS) as Key[];
 /** Minutes between two status checks and between two data syncs. */
 export const CHECK_EVERY = [[5, 'Every 5 minutes'], [15, 'Every 15 minutes'], [30, 'Every 30 minutes'], [60, 'Every hour']] as const;
 export const SYNC_EVERY = [[15, 'Every 15 minutes'], [60, 'Every hour'], [360, 'Every 6 hours'], [1440, 'Once a day']] as const;
+/** Times to choose from for the daily sync, in minutes after midnight in Manila. */
+export const SYNC_AT = Array.from({ length: 48 }, (_, i): [number, string] => [i * 30, `${(i >> 1) % 12 || 12}:${i % 2 ? '30' : '00'} ${i < 24 ? 'AM' : 'PM'}`]);
 export const TZ_SECONDS = 8 * 3600; // Asia/Manila, no daylight saving
 
 /** Map a sensor + measurement name (CSV header, workbook header or API) to a column. */
