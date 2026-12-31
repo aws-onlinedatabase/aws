@@ -63,6 +63,11 @@ export async function authRoute(req: Request, env: Env, action: string, ctx?: Pi
     // The landing page lists the protected areas by name, and nothing else about them.
     areas: !look.land.areas ? [] : (await env.DB.prepare('SELECT name FROM protected_areas ORDER BY name').all<{ name: string }>()).results.map((r) => r.name),
   }, { headers: { 'Cache-Control': 'no-store' } });
+  // The logo as a picture of its own, for emails. Mail programs do not draw SVG, so that one falls back to the built-in logo.
+  if (action === 'logo' && req.method === 'GET') {
+    const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/s.exec((await site(env)).logo);
+    return m ? new Response(Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { headers: { 'Content-Type': m[1], 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' } }) : Response.redirect(new URL('/logo.png', req.url).href, 302);
+  }
   if (req.method !== 'POST') throw new Bad('Not found', 404);
   const b = await req.json<Record<string, unknown>>();
   if (action === 'setup') {
@@ -97,9 +102,9 @@ export async function authRoute(req: Request, env: Env, action: string, ctx?: Pi
     const work = (async () => {
       const u = await env.DB.prepare('SELECT id, username, name, pa FROM users WHERE email=? COLLATE NOCASE AND disabled=0').bind(email).first<User>();
       if (!u) return;
-      const t = rand(32);
+      const t = rand(32), origin = new URL(req.url).origin;
       await env.DB.prepare('INSERT INTO password_resets (user_id,id,expires_at) VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET id=excluded.id, expires_at=excluded.expires_at').bind(u.id, await sha(t), now() + LINK).run();
-      await sendMail(env, letter(email, 'Reset your password', [`Hello ${u.name || u.username}. Select the button to choose a new password. Your username is ${u.username}.`, 'The link works once, for 30 minutes.', 'If you did not ask for this, ignore this email. Your password stays the same.'], { label: 'Choose a new password', url: `${new URL(req.url).origin}/#/reset=${t}` }));
+      await sendMail(env, letter({ to: email, origin, subject: 'Reset your password', intro: `Hello ${u.name || u.username}. Choose a new password to get back into your account.`, fact: ['Username', u.username], button: { label: 'Choose a new password', url: `${origin}/#/reset=${t}` }, notes: ['The link works once, for 30 minutes.', 'If you did not ask for this, ignore this email. Your password stays the same.'] }));
       await log(env, { action: 'password_ask', who: u.name || u.username, pa: u.pa });
     })().catch((e) => logError(env, 'POST', '/api/auth/forgot', e));
     // The answer does not wait: its timing would tell which addresses have an account.

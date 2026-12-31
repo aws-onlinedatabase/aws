@@ -275,6 +275,7 @@ describe('protected areas', () => {
     expect(got[1]).toContain('To: <forget@example.com>');
     const link = (m: string) => /https:\/\/x\/#\/reset=([\w-]+)/.exec(read(m)[0])![1], t = link(got[1]);
     expect(read(got[1])[1]).toContain(t);
+    expect(read(got[1])[1]).toMatch(/https:\/\/x\/email\/banner\.jpg[^]*\/api\/auth\/logo[^]*Username/); expect(read(got[1])[1]).not.toMatch(/\{\{|undefined/);
     expect((await env.DB.prepare('SELECT id FROM password_resets').first<{ id: string }>())!.id).not.toBe(t);
     await post('forgot', { email: 'forget@example.com' }); // a newer link replaces the older one
     expect((await post('reset', { token: t, password: NEW })).status).toBe(400);
