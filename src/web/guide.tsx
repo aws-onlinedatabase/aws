@@ -31,7 +31,7 @@ export const GUIDE: Part[] = [
     ['Connect the logger', <><b>Settings</b>, <b>ZENTRA</b>. Type the logger serial and the ZENTRA Cloud API key, then <b>Connect</b>. The status check and the data sync have their own schedule.</>],
     ['Set the alerts', <><b>Settings</b>, <b>Alerts</b>. Choose when a battery, signal or tilt becomes a problem, and who receives the message.</>],
     ['Add the boundary', <><b>Settings</b>, <b>Map</b>. Upload the GeoJSON or KML file of the protected area.</>],
-    ['Add the users', <><b>Settings</b>, <b>Users</b>. Give each one an account type and a protected area. <b>Role Manager</b> sets what each type can do.</>],
+    ['Add the users', <><b>Settings</b>, <b>Users</b>. Give each one an account type and a protected area, then send the invitation link. They open it and set their own password. The link works once, for 7 days. <b>Role Manager</b> sets what each type can do.</>],
     ['Keep a backup', <><b>Settings</b>, <b>Backup & Restore</b>. Download a copy of each protected area, best after every quarterly report.</>],
     ['Watch the free limits', <><b>Settings</b>, <b>Usage</b> shows how much of the free daily limit is used.</>],
   ] },

@@ -7,7 +7,7 @@ import { isEmail, letter, mailReady, sendMail } from './mail.ts';
 import { cleanRoles, MIN_PASSWORD, ROLE_NAME, seesAll, type Perms, type Role } from '../shared/roles.ts';
 
 export interface User { id: number; username: string; name: string | null; role: Role; must_change: number; pa: string | null; all_pa?: number; email?: string | null; sid: string; perm?: Perms }
-const COOKIE = 'aws_session', DAYS = 30, WINDOW = 900, LINK = 1800, enc = new TextEncoder();
+const COOKIE = 'aws_session', DAYS = 30, WINDOW = 900, LINK = 1800, INVITE = 7 * 86400, enc = new TextEncoder();
 const now = () => Math.floor(Date.now() / 1000);
 const b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const rand = (n: number) => b64(crypto.getRandomValues(new Uint8Array(n)));
@@ -113,14 +113,20 @@ export async function authRoute(req: Request, env: Env, action: string, ctx?: Pi
     if (ctx?.waitUntil) ctx.waitUntil(work); else await work;
     return Response.json({ ok: true });
   }
-  if (action === 'reset') {
-    const password = checkPassword(b.password), id = await sha(str(b.token)), gone = 'This link has expired or was already used. Ask for a new one.';
-    const r = await env.DB.prepare('DELETE FROM password_resets WHERE id=? AND expires_at>? RETURNING user_id').bind(id, now()).first<{ user_id: number }>();
+  if (action === 'invite') {
+    const u = await env.DB.prepare('SELECT u.username, u.name, u.email FROM invites i JOIN users u ON u.id=i.user_id WHERE i.id=? AND i.expires_at>? AND u.disabled=0').bind(await sha(str(b.token)), now()).first();
+    if (!u) throw new Bad(NO_INVITE);
+    return Response.json(u, { headers: { 'Cache-Control': 'no-store' } });
+  }
+  // The same step for both links: the secret is used up, and the person is signed in with the password of their choice.
+  if (action === 'reset' || action === 'join') {
+    const join = action === 'join', password = checkPassword(b.password), id = await sha(str(b.token)), gone = join ? NO_INVITE : 'This link has expired or was already used. Ask for a new one.';
+    const r = await env.DB.prepare(`DELETE FROM ${join ? 'invites' : 'password_resets'} WHERE id=? AND expires_at>? RETURNING user_id`).bind(id, now()).first<{ user_id: number }>();
     if (!r) throw new Bad(gone);
     const salt = rand(16), u = await env.DB.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=0 WHERE id=? AND disabled=0 RETURNING *').bind(await hash(password, salt), salt, r.user_id).first<User>();
     if (!u) throw new Bad(gone);
-    await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id).run();
-    return signIn(env, u, 'password_email');
+    await env.DB.batch(['sessions', 'invites', 'password_resets'].map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE user_id=?`).bind(u.id)));
+    return signIn(env, u, join ? 'join' : 'password_email');
   }
   if (action === 'email') {
     if (!user) throw new Bad('Please sign in.', 401);
@@ -148,17 +154,38 @@ export async function authRoute(req: Request, env: Env, action: string, ctx?: Pi
   throw new Bad('Not found', 404);
 }
 
+const NO_INVITE = 'This invitation has expired or was already used. Ask your administrator for a new link.';
+/** A new invitation link replaces the older one of that account. Returns the secret part, which is not kept. */
+async function invite(env: Env, id: number | string) {
+  const t = rand(32);
+  await env.DB.prepare('INSERT INTO invites (user_id,id,expires_at) VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET id=excluded.id, expires_at=excluded.expires_at').bind(id, await sha(t), now() + INVITE).run();
+  return t;
+}
 /** /api/users : administrators manage accounts, their own too. Nobody can remove, disable or demote their own account, so one admin always remains. */
-export async function users(req: Request, env: Env, me: User, id: string | undefined, note: Note) {
+export async function users(req: Request, env: Env, me: User, id: string | undefined, note: Note, sub?: string) {
   const db = env.DB;
-  if (req.method === 'GET') return (await db.prepare("SELECT id, username, name, email, role, pa, all_pa, must_change, disabled, last_login FROM users ORDER BY INSTR('admin chief pasu user viewer', role), username").all()).results;
+  if (req.method === 'GET') return (await db.prepare("SELECT id, username, name, email, role, pa, all_pa, must_change, disabled, last_login, (SELECT expires_at FROM invites WHERE user_id=users.id) invited FROM users ORDER BY INSTR('admin chief pasu user viewer', role), username").all()).results;
   const own = Number(id) === me.id;
   if (own && req.method === 'DELETE') throw new Bad('You cannot delete your own account.');
-  const target = id ? await db.prepare('SELECT username, pa FROM users WHERE id=?').bind(id).first<{ username: string; pa: string | null }>() : null;
+  const target = id ? await db.prepare('SELECT u.username, u.name, u.email, u.pa, u.disabled, i.id invite, i.expires_at FROM users u LEFT JOIN invites i ON i.user_id=u.id WHERE u.id=?').bind(id).first<{ username: string; name: string | null; email: string | null; pa: string | null; disabled: number; invite: string | null; expires_at: number }>() : null;
   if (id && !target) throw new Bad('Unknown account.', 404);
   note.record = id; note.detail = target?.username; note.pa = target?.pa;
   if (req.method === 'DELETE') { note.action = 'user_delete'; await db.batch([db.prepare('DELETE FROM sessions WHERE user_id=?').bind(id), db.prepare('DELETE FROM users WHERE id=?').bind(id)]); return { ok: true }; }
   const b = await req.json<Record<string, unknown>>();
+  // /api/users/:id/invite : a new link, or an email with the link that was just made.
+  if (id && req.method === 'POST') {
+    if (sub !== 'invite') return undefined;
+    const u = target!;
+    if (!u.invite) throw new Bad('This person has already set a password. Use Reset password instead.');
+    if (u.disabled) throw new Bad('This account is disabled. Enable it first.');
+    if (b.token === undefined) { note.action = 'invite'; return { token: await invite(env, id) }; }
+    if (!u.email) throw new Bad('This account has no email yet.');
+    if (!same(await sha(str(b.token)), u.invite) || u.expires_at <= now()) throw new Bad('This link was replaced or has expired. Make a new one.');
+    const origin = new URL(req.url).origin;
+    await sendMail(env, letter({ to: u.email, origin, subject: 'You are invited', intro: `Hello ${u.name || u.username}. An account was made for you. Set your password to start.`, fact: ['Username', u.username], button: { label: 'Set your password', url: `${origin}/#/invite=${b.token}` }, notes: ['The link works once, for 7 days.', 'If you do not know this system, ignore this email.'] }))
+      .catch((e) => { throw e instanceof Bad ? e : new Bad('The email could not be sent. Copy the link instead.'); });
+    note.action = 'invite_mail'; return { ok: true };
+  }
   const role = Object.hasOwn(ROLE_NAME, str(b.role)) ? (b.role as Role) : null;
   // '*' is every protected area, for a Chief only.
   const all = b.pa === '*', pa = all ? null : str(b.pa) || null;
@@ -167,18 +194,20 @@ export async function users(req: Request, env: Env, me: User, id: string | undef
   if (pa && !(await db.prepare('SELECT 1 FROM protected_areas WHERE code=?').bind(pa).first())) throw new Bad('Unknown protected area.');
   const needPa = () => { throw new Bad('Choose the protected area of this account.'); };
   if (req.method === 'POST') {
-    const username = checkUsername(b.username), password = checkPassword(b.password), salt = rand(16);
+    // Without a password the person gets an invitation link. Until it is used, nobody knows the password of the account.
+    const username = checkUsername(b.username), byLink = b.password === undefined, password = byLink ? rand(32) : checkPassword(b.password), salt = rand(16);
     if (role && role !== 'admin' && !pa && !all) needPa();
     if (!role) throw new Bad('Choose an account type.');
     const r = await db.prepare('INSERT INTO users (username,name,role,pa,pass_hash,pass_salt,created_at,email,all_pa) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT (username) DO NOTHING').bind(username, str(b.name).trim().slice(0, 120) || null, role, role === 'admin' ? null : pa, await hash(password, salt), salt, now(), checkEmail(b.email), all ? 1 : 0).run().catch(taken);
     if (!r.meta.changes) throw new Bad('That username is already used.');
     Object.assign(note, { action: 'user_create', detail: `${username}, ${ROLE_NAME[role]}`, pa: role === 'admin' ? null : pa });
-    return { ok: true };
+    if (!byLink) return { ok: true };
+    return { id: r.meta.last_row_id, token: await invite(env, r.meta.last_row_id) };
   }
   if (b.password !== undefined) { const salt = rand(16); await db.prepare('UPDATE users SET pass_hash=?, pass_salt=?, must_change=1 WHERE id=?').bind(await hash(checkPassword(b.password), salt), salt, id).run(); }
   else if (role) {
     if (b.name !== undefined) await db.prepare('UPDATE users SET name=? WHERE id=?').bind(str(b.name).trim().slice(0, 120) || null, id).run();
-    if (b.email !== undefined) { const email = checkEmail(b.email); await db.batch([db.prepare('DELETE FROM password_resets WHERE user_id=?1 AND ?2 IS NOT (SELECT email FROM users WHERE id=?1)').bind(id, email), db.prepare('UPDATE users SET email=? WHERE id=?').bind(email, id)]).catch(taken); }
+    if (b.email !== undefined) { const email = checkEmail(b.email); await db.batch([db.prepare('UPDATE invites SET expires_at=0 WHERE user_id=?1 AND ?2 IS NOT (SELECT email FROM users WHERE id=?1)').bind(id, email), db.prepare('DELETE FROM password_resets WHERE user_id=?1 AND ?2 IS NOT (SELECT email FROM users WHERE id=?1)').bind(id, email), db.prepare('UPDATE users SET email=? WHERE id=?').bind(email, id)]).catch(taken); }
     // Administrators and Chiefs of all areas have no area of their own; everyone else belongs to exactly one.
     const r = role === 'admin' || all ? await db.prepare('UPDATE users SET role=?, all_pa=?, pa=NULL WHERE id=?').bind(role, all ? 1 : 0, id).run() : await db.prepare('UPDATE users SET role=?1, all_pa=0, pa=COALESCE(?2, pa) WHERE id=?3 AND COALESCE(?2, pa) IS NOT NULL').bind(role, pa, id).run();
     if (!r.meta.changes) needPa();
@@ -188,6 +217,7 @@ export async function users(req: Request, env: Env, me: User, id: string | undef
   note.action = b.password !== undefined ? 'password_reset' : 'user_update';
   if (b.password === undefined) note.detail = `${target!.username}, ${role ? ROLE_NAME[role] : b.disabled ? 'turned off' : 'turned on'}`;
   // After resetting the own password this page stays open, so the new one can still be copied. Everything else already asks for it.
+  if (b.password !== undefined) await db.prepare('DELETE FROM invites WHERE user_id=?').bind(id).run();
   if (b.password !== undefined || b.disabled) await db.batch([db.prepare('DELETE FROM sessions WHERE user_id=? AND id<>?').bind(id, own ? me.sid : ''), db.prepare('DELETE FROM password_resets WHERE user_id=?').bind(id)]);
   return { ok: true };
 }

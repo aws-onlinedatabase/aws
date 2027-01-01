@@ -29,7 +29,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
   const [, , a, id, sub] = url.pathname.split('/').map(decodeURIComponent);
   const m = req.method, q = url.searchParams;
   if (!can(me, m, a, sub)) throw new Bad('Your account cannot do this. Ask an administrator to allow it in Role Manager.', 403);
-  if (a === 'users') return users(req, env, me, id, note);
+  if (a === 'users') return users(req, env, me, id, note, sub);
   if (['site', 'roles', 'storage', 'area-name', 'zentra-add'].includes(a)) return adminRoute(req, env, a, id, note);
   if (a === 'video') return videoEdit(req, env, id, note);
   if (a === 'mail') return mailRoute(req, env, note);

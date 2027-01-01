@@ -104,6 +104,19 @@ export function NewPassword({ token, done, back }: { token: string; done: (u: Me
     <Input icon="lock" label="New password" name="password" type="password" auto="new-password" /><Input icon="lock" label="Repeat new password" name="repeat" type="password" auto="new-password" />
     {f.err && <p className="err" role="alert">{f.err}</p>}<button className="primary big" disabled={f.busy}>{f.busy ? 'Saving…' : 'Save and sign in'}</button><button type="button" className="tlink" onClick={back}>Back to sign in</button></form></Stage>;
 }
+/** Opened by the invitation link. It shows whose account it is, and saving the password signs the person in. */
+export function Join({ token, done, back }: { token: string; done: (u: Me) => void; back: () => void }) {
+  const [who, setWho] = useState<{ username: string; name: string | null; email: string | null } | null>(null), [bad, setBad] = useState('');
+  useEffect(() => { let on = true; api('auth/invite', 'POST', { token }).then((x) => on && setWho(x), (x) => on && setBad(x.message)); return () => { on = false; }; }, [token]);
+  // Sign in and Forgot password start with this name on this device.
+  const f = usePost((v) => api('auth/join', 'POST', { token, password: v.password }), (u) => { localStorage.setItem('username', u.username); done(u); }, twice);
+  if (bad) return <Stage><div className="lform mid"><h1>Link expired</h1><p className="sub" role="alert">{bad}</p><button type="button" className="tlink" onClick={back}>Go to sign in</button></div></Stage>;
+  if (!who) return <Stage><div className="lform mid"><p className="sub" role="status">Opening your invitation…</p></div></Stage>;
+  return <Stage><form className="lform mid" onSubmit={f.submit} noValidate><h1>Set your password</h1><p className="sub">Welcome, {who.name || who.username}. Choose a password to start. Use at least {MIN_PASSWORD} characters.</p>
+    <dl className="whois"><div><dt>Username</dt><dd>{who.username}</dd></div>{who.email && <div><dt>Email</dt><dd>{who.email}</dd></div>}</dl><input type="text" name="username" autoComplete="username" value={who.username} readOnly hidden />
+    <Input icon="lock" label="Password" name="password" type="password" auto="new-password" /><Input icon="lock" label="Repeat password" name="repeat" type="password" auto="new-password" />
+    {f.err && <p className="err" role="alert">{f.err}</p>}<button className="primary big" disabled={f.busy}>{f.busy ? 'Saving…' : 'Set password and sign in'}</button><p className="pv">You sign in with this username. If you forget the password, use the username or the email.</p></form></Stage>;
+}
 export function Login({ setup, done }: { setup: boolean; done: (u: Me) => void }) {
   const saved = localStorage.getItem('username') ?? '', [forgot, setForgot] = useState(false), [privacy, setPrivacy] = useState(false), [steps, setSteps] = useState(false);
   const code = useRef(/^#setup=([\w-]+)/.exec(location.hash)?.[1] ?? '');

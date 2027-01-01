@@ -377,6 +377,33 @@ describe('protected areas', () => {
     await call('admin', `users/${id}`, 'DELETE'); await call('admin', 'mail', 'DELETE'); delete (env as any).MAIL_PIPE;
     await env.DB.prepare('DELETE FROM login_failures').run();
   });
+  it('invites a new person with a link', async () => {
+    const post = (path: string, b: object, who = 'nobody') => call(who, `auth/${path}`, 'POST', b), NEW = 'my very own password';
+    const made = (await call('admin', 'users', 'POST', { username: 'invited', name: 'New Person', role: 'viewer', pa: 'LBPL', email: 'in@example.com' })).body, row = async () => (await call('admin', 'users')).body.find((u: any) => u.username === 'invited');
+    expect(made.token.length).toBeGreaterThan(40); expect((await row()).invited).toBeGreaterThan(Date.now() / 1000 + 6 * 86400);
+    expect((await env.DB.prepare('SELECT id FROM invites').first<{ id: string }>())!.id).not.toBe(made.token);
+    expect((await post('invite', { token: made.token })).body).toEqual({ username: 'invited', name: 'New Person', email: 'in@example.com' });
+    expect((await post('invite', { token: 'x'.repeat(43) })).status).toBe(400);
+    // an invitation is not a reset link; a reset request leaves it working
+    expect((await post('reset', { token: made.token, password: NEW })).status).toBe(400);
+    // only administrators make links; a new one replaces the older one
+    expect((await call('look', `users/${made.id}/invite`, 'POST', {})).status).toBe(403);
+    const t2 = (await call('admin', `users/${made.id}/invite`, 'POST', {})).body.token;
+    expect((await post('join', { token: made.token, password: NEW })).status).toBe(400);
+    expect((await call('admin', `users/${made.id}/invite`, 'POST', { token: made.token })).body.error).toMatch(/replaced/);
+    // a corrected email, a disabled account and an old link do not work
+    await call('admin', `users/${made.id}`, 'PUT', { role: 'viewer', pa: 'LBPL', email: 'in@example.com' }); expect((await post('invite', { token: t2 })).status).toBe(200);
+    await call('admin', `users/${made.id}`, 'PUT', { role: 'viewer', pa: 'LBPL', email: 'right@example.com' }); expect((await post('invite', { token: t2 })).status).toBe(400); expect((await row()).invited).toBe(0);
+    const t3 = (await call('admin', `users/${made.id}/invite`, 'POST', {})).body.token;
+    await call('admin', `users/${made.id}`, 'PUT', { disabled: true }); expect((await post('invite', { token: t3 })).status).toBe(400); await call('admin', `users/${made.id}`, 'PUT', { disabled: false });
+    expect((await post('join', { token: t3, password: 'short' })).status).toBe(400);
+    const done = await post('join', { token: t3, password: NEW }, 'invited');
+    expect(done.status).toBe(200); expect(done.body.user).toMatchObject({ username: 'invited', must_change: false, pa: 'LBPL' }); expect((await call('invited', 'overview')).status).toBe(200);
+    expect((await post('join', { token: t3, password: NEW + 1 })).status).toBe(400); expect((await row()).invited).toBeNull();
+    expect((await call('admin', `users/${made.id}/invite`, 'POST', {})).body.error).toMatch(/already set a password/);
+    expect((await post('login', { username: 'invited', password: NEW }, 'invited2')).status).toBe(200);
+    await call('admin', `users/${made.id}`, 'DELETE');
+  });
   it('reads the daily summaries instead of every reading', async () => {
     const db = (env as any).PA_TPPL as D1Database, T0 = Date.parse('2025-01-01T00:00:00Z') / 1000 - 28800, N = 96 * 365;
     expect((await call('admin', 'stations?pa=TPPL', 'POST', { id: 'z6-334', name: 'Tirad' })).status).toBe(200);
