@@ -11,7 +11,7 @@ import { dueIn } from '../shared/care.ts';
 import { daysLeft } from './all-areas.tsx';
 import { loadReport, type Loaded } from './report-load.ts';
 import { AI_PARTS, reportFacts } from '../shared/report-facts.ts';
-import { Kinds } from './monthly.tsx';
+import { ReportShell, type Section } from './report-ui.tsx';
 import { usePeriod } from './period.tsx';
 import { Err, Modal, RECORD_TITLES, RecordEditor, type RecordKind } from './ui.tsx';
 
@@ -53,9 +53,9 @@ function MapEdit({ has, save }: { has: boolean; save: (v: string) => Promise<voi
 
 const ALL = ['I', 'II', 'III', 'IV', 'V'];
 export function ReportPage({ s, stations, start, all }: { s: Row; stations: Row[]; /** the quarter to open */ start: string; /** the way to the reports of all areas */ all: boolean }) {
-  const f = usePeriod(s, start), period = f.key, r = f.ok ? periodRange(period) : null;
+  const f = usePeriod(s, start, 'CY '), period = f.key, r = f.ok ? periodRange(period) : null;
   const [data, setData] = useState<Loaded | null>(null), [n, bump] = useState(0), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const [on, setOn] = useState(new Set(ALL)), [open, setOpen] = useState(''), [edit, setEdit] = useState<Item | null>(null);
+  const [on, setOn] = useState(new Set(ALL)), [edit, setEdit] = useState<Item | null>(null);
   useEffect(() => { let live = true; setErr(null); if (!r) return;
     loadReport(s, stations, period).then((x) => live && setData(x), (e) => live && setErr(e.message)); return () => { live = false; }; }, [JSON.stringify(s), period, n]); // not on every refresh of the overview
   const ready = data?.period === period && data.input.daily.length > 0 ? data : null;
@@ -74,22 +74,13 @@ export function ReportPage({ s, stations, start, all }: { s: Row; stations: Row[
     const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${s.name}_AWS-Report_${period}.docx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
     if (qr && editable) await api('report-state', 'PUT', { station: s.id, period, downloaded: true, left: all5 }).then(st.reload, () => {});
   } catch (e: any) { setErr(`The Word file could not be created: ${e.message}`); } setBusy(false); };
-  const flip = (id: string) => { const x = new Set(on); x.has(id) ? x.delete(id) : x.add(id); setOn(x); };
-
   const show = (id: string) => document.getElementById(`r-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  return <><Kinds at="quarterly" /><div className="head"><div><h1>{f.own ? 'Report for chosen dates' : /Q/.test(period) ? 'Quarterly report' : 'Annual report'}</h1><p className="soft">{s.protected_area || s.name}. DENR Region 1 format.{ready ? (todo ? ` ${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : ' Ready to download.') : ''}</p></div>
-      <div className="tools">{f.bar}
-        <button className="primary" disabled={!ready || busy || !shown.length} onClick={word}><Icon n="down" s={18} />{busy ? 'Creating…' : 'Download Word'}</button></div></div>
-    {f.dates}
-    {qr && (st.data || all) && <p className="dueline">{st.data && <><Icon n={finished(st.data) ? 'check' : 'calendar'} s={17} /><span>{st.data.submitted ? `Submitted on ${at(st.data.submitted.at)} by ${st.data.submitted.by}` : <>Due {longDay(due)}{period < quarterOf(today()) && !finished(st.data) && <>, <b className={left < 0 ? 'late' : ''}>{daysLeft(left).toLowerCase()}</b></>}{st.data.downloaded && `. Downloaded on ${at(st.data.downloaded.at)}`}</>}</span>{editable && ready && <button className="tlink" onClick={() => submit(!st.data!.submitted)}>{st.data.submitted ? 'Undo' : 'Mark as submitted'}</button>}</>}{all && <a className="tlink" href="#/areas/reports">Reports of all areas</a>}</p>}
-    <Err e={err} />{!r && <p className="soft">Choose both dates.</p>}{r && data?.period !== period && !err && <p className="soft">Loading…</p>}
-    {r && data?.period === period && !ready && <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/database/zentra">import data</a></> : ''}.</p></section>}
-    {ready && c && <div className="report"><aside>
-      {todo > 0 && <><h2>To fill in</h2><div className="todo">{shown.flatMap((p) => p.items.filter((x) => !x.ok)).map((x) => <button key={x.id} onClick={() => { show(x.id); if (editable && x.edit) setEdit(x); }}><span><b>{x.label}</b><br /><span className="soft">{x.status}</span></span><Icon n="arrow" s={18} /></button>)}</div></>}
-      <h2>Parts</h2><p className="soft">Untick a part to leave it out. Open it to see or edit what is inside.</p>
-      {ps.map((p) => <div className="part" key={p.id}><div className="row"><label><input type="checkbox" checked={on.has(p.id)} onChange={() => flip(p.id)} />{p.title.replace(/^\d+\. /, '')}</label><button className="text" aria-expanded={open === p.id} aria-label={`${open === p.id ? 'Close' : 'Open'} ${p.title}`} onClick={() => setOpen(open === p.id ? '' : p.id)}>{open === p.id ? 'Close' : 'Open'}</button></div>
-        {open === p.id && <ul>{p.items.map((x) => <li key={x.id} className={x.ok ? '' : 'todo-i'}><button className="link" disabled={!on.has(p.id)} onClick={() => show(x.id)}>{x.label}<br /><span className="soft">{x.status}</span></button>{x.edit && editable && <button className="pen" aria-label={`Edit ${x.label}`} title="Edit" onClick={() => setEdit(x)}><Icon n="edit" s={18} /></button>}</li>)}</ul>}</div>)}</aside>
-      <div className="desk" tabIndex={0} role="region" aria-label="Report preview">{shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></div>}
+  const lines = (p: (typeof ps)[0]): Section => ({ id: p.id, label: p.title.replace(/^\d+\. /, ''), fold: true, lines: p.items.map((x) => ({ id: x.id, label: x.label, note: x.status, todo: !x.ok, show: () => show(x.id), ...(x.edit && editable ? { edit: () => setEdit(x) } : {}) })) });
+  const empty = !r ? <p className="soft">Choose both dates.</p> : data?.period !== period ? (err ? <></> : <p className="soft">Loading…</p>) : !ready ? <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/database/zentra">import data</a></> : ''}.</p></section> : undefined;
+  return <><ReportShell at="quarterly" title={f.own ? 'Report for chosen dates' : /Q/.test(period) ? 'Quarterly report' : 'Annual report'} about={ready ? (todo ? `${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : 'Ready to download.') : 'Choose the period, then the parts to include.'} s={s} period={f.bar} busy={busy} word={ready && shown.length ? word : null}
+    sections={ps.map(lines)} on={on} setOn={setOn} label={c?.label ?? ''} badge="DENR Region 1 format" empty={empty} under={<>{f.dates}
+    {qr && (st.data || all) && <p className="dueline">{st.data && <><Icon n={finished(st.data) ? 'check' : 'calendar'} s={17} /><span>{st.data.submitted ? `Submitted on ${at(st.data.submitted.at)} by ${st.data.submitted.by}` : <>Due {longDay(due)}{period < quarterOf(today()) && !finished(st.data) && <>, <b className={left < 0 ? 'late' : ''}>{daysLeft(left).toLowerCase()}</b></>}{st.data.downloaded && `. Downloaded on ${at(st.data.downloaded.at)}`}</>}</span>{editable && ready && <button className="tlink" onClick={() => submit(!st.data!.submitted)}>{st.data.submitted ? 'Undo' : 'Mark as submitted'}</button>}</>}{all && <a className="tlink" href="#/areas/reports">Reports of all areas</a>}</p>}<Err e={err} /></>}>
+      <div className="desk" tabIndex={0} role="region" aria-label="Report preview">{ready && c && shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></ReportShell>
     {edit && ready && c && <Modal title={edit.edit !== 'text' && edit.edit !== 'map' ? RECORD_TITLES[edit.edit as RecordKind] : edit.label} close={() => setEdit(null)}>
       {edit.edit === 'text' ? (() => { const form = (ai?: ReactNode) => <TextEdit value={ready.saved[edit.id] ?? c.texts[edit.id] ?? ''} auto={c.texts[edit.id] ?? ''} permanent={PERMANENT.includes(edit.id)} save={save(edit.id)} ai={ai} />, d = ready.ai.drafts.find((x) => x.section === edit.id); return Object.hasOwn(AI_PARTS, edit.id) && (ready.ai.ready || d) ? <DraftBox station={s.id} period={period} section={edit.id} data={facts(edit.id)} ready={ready.ai.ready} first={d} approve={save(edit.id, true)} changed={() => bump((x) => x + 1)}>{form}</DraftBox> : form(); })() : edit.edit === 'map' ? <MapEdit has={!!ready.saved.map} save={save('map')} />
         : <>{edit.edit === 'instruments' && <p className="soft">Without its own location, an instrument uses the station location from <button type="button" className="tlink" onClick={() => openSettings("stations")}>Settings</button>.</p>}<p className="soft">{['disasters', 'programs', 'requests'].includes(edit.edit!) && `Only entries dated within ${r!.label} appear in this report.`}</p><RecordEditor kind={edit.edit as RecordKind} station={s.id} onChange={() => bump((x) => x + 1)} /></>}</Modal>}</>;

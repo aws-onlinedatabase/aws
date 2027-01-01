@@ -35,6 +35,8 @@ export const startOf = (visits: Visit[], m: string) => { const a = `${moveMonth(
 
 export const battText = (v: number | null) => (v == null ? '–' : `${Math.round(v)}%`), tiltText = (v: number | null) => (v == null ? '–' : `${v.toFixed(1)}°`);
 export const LOW_SIGNAL = 50;
+/** The pages of the chosen parts: the maintenance, the instruments and the weather share one. */
+export const pagesOf = (on: Set<string>) => [on.has('memo') && 'memo', ['care', 'tools', 'weather'].some((x) => on.has(x)) && 'report', on.has('photos') && 'photos'].filter((x): x is string => !!x);
 
 export function report(i: MonthIn): Report {
   const m = i.month, name = only(m), mine = i.visits.filter(inMonth(m)).sort((a, b) => a.date.localeCompare(b.date)), dates = [...new Set(mine.map((v) => v.date))], by = new Map(i.days.map((d) => [d.day, d]));
