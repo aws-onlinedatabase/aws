@@ -8,14 +8,14 @@ export interface Trouble { title: string; opened: string; resolved: string | nul
 export interface Tool { name: string; what: string; status: string; ok: boolean }
 export interface MonthIn {
   month: string; area: string; place: string; /** of the weather month, the month before it and every visit day */ days: Daily[]; gauge: Gauge;
-  /** every visit, newest first */ visits: Visit[]; tools: Tool[]; troubles: Trouble[]; today: string; form: Form; say?: string; memo?: string;
+  /** every visit, newest first */ visits: Visit[]; tools: Tool[]; troubles: Trouble[]; today: string; form: Form; say?: string;
 }
 /** What stays the same from month to month. Kept for each station. */
-export interface Form { to: string; toPlace: string; from: string; fromPlace: string; signer: string; by: string; byRole: string; reviewed: string; reviewedRole: string; noted: string; notedRole: string; address: string; email: string }
-export const FORM: Form = { to: 'The PENR Officer', toPlace: 'Ilocos Sur', from: '', fromPlace: '', signer: '', by: '', byRole: '', reviewed: '', reviewedRole: '', noted: '', notedRole: '', address: '', email: '' };
+export interface Form { by: string; byRole: string; reviewed: string; reviewedRole: string; noted: string; notedRole: string; address: string; email: string }
+export const FORM: Form = { by: '', byRole: '', reviewed: '', reviewedRole: '', noted: '', notedRole: '', address: '', email: '' };
 export interface Check { day: string; batt: number | null; tilt: number | null; signal: number | null }
 export interface Report {
-  month: string; weather: string; area: string; place: string; date: string; subject: string; form: Form; memo: string[]; say: string; auto: { say: string; memo: string };
+  month: string; weather: string; area: string; place: string; form: Form; say: string; /** the summary as the system writes it */ auto: string;
   days: string; done: string[]; people: string; notes: string; checks: Check[]; tools: Tool[]; photos: Photo[];
 }
 
@@ -37,7 +37,7 @@ export const startOf = (visits: Visit[], m: string) => { const a = `${moveMonth(
 export const battText = (v: number | null) => (v == null ? '–' : `${Math.round(v)}%`), tiltText = (v: number | null) => (v == null ? '–' : `${v.toFixed(1)}°`);
 export const LOW_SIGNAL = 50;
 /** The pages of the chosen parts: the maintenance, the instruments and the weather share one. Each page has six photos. */
-export const pagesOf = (on: Set<string>, photos = 0) => [on.has('memo') && 'memo', ['care', 'tools', 'weather'].some((x) => on.has(x)) && 'report', ...(on.has('photos') ? Array.from({ length: Math.max(1, Math.ceil(photos / ON_PAGE)) }, (_, i) => `photos${i || ''}`) : [])].filter((x): x is string => !!x);
+export const pagesOf = (on: Set<string>, photos = 0) => [['care', 'tools', 'weather'].some((x) => on.has(x)) && 'report', ...(on.has('photos') ? Array.from({ length: Math.max(1, Math.ceil(photos / ON_PAGE)) }, (_, i) => `photos${i || ''}`) : [])].filter((x): x is string => !!x);
 
 export function report(i: MonthIn): Report {
   const m = i.month, name = only(m), mine = i.visits.filter(inMonth(m)).sort((a, b) => a.date.localeCompare(b.date)), dates = [...new Set(mine.map((v) => v.date))], by = new Map(i.days.map((d) => [d.day, d]));
@@ -47,15 +47,9 @@ export function report(i: MonthIn): Report {
   const say = [dates.length ? `The station was visited for maintenance on ${days}.` : `No maintenance visit is recorded in ${name}.`];
   if (seen.length) say.push(`${seen.length === 1 ? 'One problem was' : `${seen.length} problems were`} detected by the system: ${seen.map((t) => `${low(t.title)} (${t.resolved ? 'solved' : 'still open'})`).join(', ')}.`); else say.push(`The system detected no problem in ${name}.`);
   if (now?.signal != null && before?.signal != null && Math.abs(now.signal - before.signal) >= 10) say.push(`The signal went ${now.signal < before.signal ? 'down' : 'up'} from ${battText(before.signal)} on ${shortDay(before.day)} to ${battText(now.signal)} on ${shortDay(now.day)}.`);
-  const facts = now ? [now.batt != null && `the battery was at ${battText(now.batt)}`, now.tilt != null && `the tilt reading was ${tiltText(now.tilt)}`, now.signal != null && `the signal was at ${battText(now.signal)}`].filter((x): x is string => !!x) : [];
-  const memo = [`Respectfully submitting the maintenance report of the installed Automated Weather Station (AWS) for the month of ${monthName(m)}.`,
-    [dates.length ? `The station was inspected and maintained on ${days}, ${m.slice(0, 4)}. The following were done: ${and(done.map(low))}.` : `The station was inspected and maintained on ${FILL}.`, facts.length ? `On ${shortDay(now!.day)}, ${and(facts)}.` : '',
-      !i.tools.length ? '' : off.length ? `For attention: ${off.map((t) => `${t.name} (${low(t.status)})`).join(', ')}. The other instruments are operational.` : 'All installed instruments are operational.'].filter(Boolean).join(' '),
-    `The weather recorded by the station in ${monthName(weatherMonth(m))} and the photo documentation are attached.`, 'For information and reference.'];
-  if (off.length && off.length === i.tools.length) memo[1] = memo[1].replace(' The other instruments are operational.', '');
-  const auto = { say: say.join(' '), memo: memo.join('\n') };
-  return { month: m, weather: weatherMonth(m), area: i.area, place: i.place, date: fmt(i.today, { day: 'numeric' }) + ' ' + monthName(i.today.slice(0, 7)), subject: `Submission of Monthly Maintenance Report of the Installed Automated Weather Station (AWS) in ${i.area}`.toUpperCase(), form: i.form, auto,
-    memo: (i.memo ?? auto.memo).split('\n').map((x) => x.trim()).filter(Boolean), say: i.say ?? auto.say, days, done, people: [...new Set(mine.map((v) => v.people || v.by_name || '').filter(Boolean))].join('; '), notes: mine.map((v) => v.note).filter(Boolean).join(' '), checks, tools: i.tools, photos: mine.flatMap((v) => v.photos ?? []) };
+  const auto = say.join(' ');
+  return { month: m, weather: weatherMonth(m), area: i.area, place: i.place, form: i.form, auto,
+    say: i.say ?? auto, days, done, people: [...new Set(mine.map((v) => v.people || v.by_name || '').filter(Boolean))].join('; '), notes: mine.map((v) => v.note).filter(Boolean).join(' '), checks, tools: i.tools, photos: mine.flatMap((v) => v.photos ?? []) };
 }
 
 const nums = (d: Daily[], k: keyof Daily) => d.flatMap((r) => (r[k] == null ? [] : [r[k] as number]));

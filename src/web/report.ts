@@ -13,7 +13,7 @@ export type Block =
 export interface Item { id: string; label: string; edit?: 'text' | 'map' | RecordKind; ok: boolean; status: string; blocks: Block[] }
 export interface Part { id: string; title: string; items: Item[] }
 export const FILL = '[TO FILL IN]';
-/** Kept from one report to the next, as the memorandum asks for permanent sections. */
+/** Kept from one report to the next, as the prescribed format asks for permanent sections. */
 export const PERMANENT = ['introduction', 'profile', 'map'];
 
 export function cover(i: Input, c: Content): Block[] {
