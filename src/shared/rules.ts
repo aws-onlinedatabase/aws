@@ -1,5 +1,5 @@
 import { gaugeFaults, gaugeName, solarFaults, type Daily } from './analysis.ts';
-import { heatBand, heatIndex, rainWarning } from './classify.ts';
+import { heatBand, heatIndex, rainName, rainWarning } from './classify.ts';
 import type { Key } from './params.ts';
 
 export type Severity = 'warning' | 'critical';
@@ -68,4 +68,23 @@ export function evaluate(recent: Reading[], daily: Daily[], now: number, lim: Li
     if (d <= 60) add('subscription', d < 7 ? 'critical' : 'warning', 'ZENTRA subscription ending', d < 0 ? `Expired on ${subscriptionEnds}.` : `Ends on ${subscriptionEnds}, in ${d} days.`);
   }
   return out;
+}
+
+/** Dry for this long ends a rain. */
+const DRY = 3 * 3600, clock = (ts: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' }).format(ts * 1000).replace(/\u202f/g, ' ');
+/**
+ * The rain that is falling or has just stopped, told once. It is weather and not a problem, so it opens no alert.
+ * `told`: the last wet reading of the rain already told. `mark` takes its place. Less than 0.2 mm is dew or a shake of the gauge, and rain older than 2 hours is no news.
+ */
+export function rainStart(recent: Reading[], now: number, told: number | null): { mark: number | null; say: { title: string; body: string } | null } {
+  const wet = recent.filter((r) => r.ts <= now + 900 && ((r.rain_atmos ?? 0) > 0 || (r.rain_ecrn ?? 0) > 0)), last = wet.at(-1);
+  if (!last) return { mark: told, say: null };
+  let i = wet.length - 1;
+  while (i > 0 && wet[i].ts - wet[i - 1].ts < DRY) i--;
+  const sum = (a: Reading[]) => Math.max(a.reduce((s, r) => s + (r.rain_atmos ?? 0), 0), a.reduce((s, r) => s + (r.rain_ecrn ?? 0), 0));
+  const rain = wet.slice(i), mm = sum(rain), same = told !== null && rain[0].ts - told < DRY;
+  if (same) return { mark: Math.max(told, last.ts), say: null };
+  if (mm < 0.2 || now - last.ts > 7200) return { mark: told, say: null };
+  const hour = sum(rain.filter((r) => r.ts > last.ts - 3600));
+  return { mark: last.ts, say: { title: rainName(hour), body: `Rain started at about ${clock(rain[0].ts)}. ${mm.toFixed(1)} mm measured up to ${clock(last.ts)}.` } };
 }

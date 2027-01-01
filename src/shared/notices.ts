@@ -9,6 +9,7 @@ export const KINDS: { id: string; group: 'Logger' | 'Instruments' | 'Weather' | 
   { id: 'solar', group: 'Instruments', name: 'Sunlight sensor', note: 'It records no sunlight at midday.', match: /^solar$/ },
   { id: 'sensor', group: 'Instruments', name: 'Sensor fault', note: 'A sensor stopped sending, or ZENTRA reports an error.', match: /^(missing|zentra)_/ },
   { id: 'value', group: 'Instruments', name: 'Wrong or stuck values', note: 'A reading is impossible, or stays the same for 12 hours.', match: /^(range|stuck)_/ },
+  { id: 'wet', group: 'Weather', name: 'Rain started', note: 'Once for each rain, after the logger sends its data.', match: /^rain_start$/ },
   { id: 'rain', group: 'Weather', name: 'Heavy rain', note: 'The last hour reached a PAGASA rainfall warning level.', match: /^heavy_rain$/ },
   { id: 'heat', group: 'Weather', name: 'Dangerous heat', note: 'The heat index is 42 °C or more.', match: /^heat$/ },
   { id: 'care', group: 'Reminders', name: 'Maintenance', note: 'Something at the station is due to be cleaned or checked.', match: /^care$/ },

@@ -1,4 +1,4 @@
-import { dataFaults, DEFAULT_LIMITS, evaluate, type Finding, type Reading } from '../shared/rules.ts';
+import { dataFaults, DEFAULT_LIMITS, evaluate, rainStart, type Finding, type Reading } from '../shared/rules.ts';
 import { KEYS, TZ_SECONDS } from '../shared/params.ts';
 import { inPa, usedCodes, type Env, type PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
@@ -130,7 +130,7 @@ export async function notifyTeam(env: PaEnv, s: Station): Promise<{ sent: number
 export async function checkStation(env: PaEnv, s: Station, now: number, faults: Finding[] | null, fresh: Reading[] = [], err: string | null = null) {
   const saved = (await env.DB.prepare('SELECT * FROM readings WHERE station_id=? AND ts>? ORDER BY ts').bind(s.id, now - 86400).all<Reading>()).results;
   const recent = [...new Map([...saved, ...fresh].map((r) => [r.ts, r])).values()].sort((a, b) => a.ts - b.ts);
-  const old = s.live ? (JSON.parse(s.live) as { ts: number }) : null;
+  const old = s.live ? (JSON.parse(s.live) as { ts: number; rain?: number | null }) : null;
   const last = recent.at(-1)?.ts ?? (Math.max((await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? 0, old?.ts ?? 0) || null);
   const d = await daily(env.DB, s.id, localDay(now - 13 * 86400), localDay(now));
   const listed = (await env.DB.prepare("SELECT name FROM instruments WHERE station_id=? AND status='Operational'").bind(s.id).all<{ name: string }>()).results.map((x) => x.name).join(' ');
@@ -138,9 +138,12 @@ export async function checkStation(env: PaEnv, s: Station, now: number, faults: 
   // Without an answer from ZENTRA the logger itself may be fine.
   if (off && err) { off.title = 'No connection to ZENTRA'; off.detail = `${err}. The last data is older than the limit, and the station cannot be checked until this is solved.`; }
   const seen = (k: 'batt' | 'signal') => recent.filter((r) => r[k] != null).at(-1)?.[k] ?? null;
-  await env.DB.prepare('UPDATE stations SET last_check_at=?, last_check_error=?, live=COALESCE(?,live) WHERE id=?').bind(now, err, recent.length ? JSON.stringify({ ts: last, batt: seen('batt'), signal: seen('signal') }) : null, s.id).run();
+  const rain = rainStart(recent, now, old?.rain ?? null);
+  await env.DB.prepare('UPDATE stations SET last_check_at=?, last_check_error=?, live=COALESCE(?,live) WHERE id=?').bind(now, err, recent.length ? JSON.stringify({ ts: last, batt: seen('batt'), signal: seen('signal'), rain: rain.mark ?? undefined }) : null, s.id).run();
   // When ZENTRA did not answer, the state of its own fault list is unknown: leave those alerts as they are.
   await applyFindings(env, s, [...(faults ?? []), ...found], now, (rule) => faults === null && rule.startsWith('zentra_'));
+  // Heavy rain sends its own alert: one message is enough.
+  if (rain.say && !found.some((f) => f.rule === 'heavy_rain')) await tellTeam(env, s, { rule: 'rain_start', title: `${s.name}: ${rain.say.title}`, body: rain.say.body, page: '' });
 }
 
 export interface Jobs { check: boolean; sync: boolean }

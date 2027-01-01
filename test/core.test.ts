@@ -6,7 +6,7 @@ import { parseCsv, toTs } from '../src/shared/csv.ts';
 import { KEYS, convert } from '../src/shared/params.ts';
 import { compass, heatBand, heatIndex, tempBand } from '../src/shared/classify.ts';
 import { gaugeFaults, pearson, periodRange, pickGauge, windMean, type Daily } from '../src/shared/analysis.ts';
-import { dataFaults, DEFAULT_LIMITS, evaluate, type Reading } from '../src/shared/rules.ts';
+import { dataFaults, DEFAULT_LIMITS, evaluate, rainStart, type Reading } from '../src/shared/rules.ts';
 import { toRows } from '../src/worker/zentra.ts';
 
 const at = (row: (number | null)[], k: (typeof KEYS)[number]) => row[KEYS.indexOf(k) + 1];
@@ -133,5 +133,20 @@ describe('account types', () => {
     expect([state(s({ ts: 5, live })), latest(s({ ts: 5, live })).batt, latest(s({ live: '{"ts":5,"batt":1}' })).batt]).toEqual(['online', 40, 100]);
     const p = [{ rule: 'missing_teros', severity: 'warning', title: 'TEROS 12: no readings', detail: '' }];
     expect(['ATMOS 41 G2 All-in-one Weather Station', 'ECRN-100 Rain Gauge', 'TEROS 12 Soil Sensor'].map((n) => check(n, p).problem?.rule)).toEqual([undefined, undefined, 'missing_teros']);
+  });
+});
+describe('rain started', () => {
+  const T = Date.UTC(2026, 9, 5, 6) / 1000, at = (...x: [number, number, number?][]) => x.map(([m, e, a]) => ({ ts: T + m * 60, rain_ecrn: e, rain_atmos: a ?? null })) as Reading[];
+  it('is told once for each rain', () => {
+    const one = rainStart(at([-60, 0], [-45, 0.4, 0.5], [-30, 1, 1.1], [0, 0]), T, null);
+    expect(one).toEqual({ mark: T - 1800, say: { title: 'Light rain', body: 'Rain started at about 1:15 PM. 1.6 mm measured up to 1:30 PM.' } });
+    expect(rainStart(at([-45, 0.4], [-30, 1], [10, 2]), T + 900, one.mark)).toEqual({ mark: T + 600, say: null }); // the same rain goes on
+    expect(rainStart(at([-30, 1]), T + 3600, T + 600)).toEqual({ mark: T + 600, say: null });
+    expect(rainStart(at([10, 2], [200, 9]), T + 200 * 60, T + 600).say?.title).toBe('Heavy rain'); // dry for over 3 hours, then rain again
+  });
+  it('stays quiet without rain, for dew and for old rain', () => {
+    expect(rainStart(at([0, 0]), T, null)).toEqual({ mark: null, say: null });
+    expect(rainStart(at([0, 0, 0.05]), T, null).say).toBeNull(); expect(rainStart(at([0, 0.2]), T, null).say).not.toBeNull();
+    expect(rainStart(at([0, 5]), T + 7201, null)).toEqual({ mark: null, say: null });
   });
 });

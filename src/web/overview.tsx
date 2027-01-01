@@ -6,7 +6,7 @@ import { check, dayOf, latest, level, state, STATE, type Tone, type Problem } fr
 import { Err } from './ui.tsx';
 import { Count } from './motion.tsx';
 import { modelOf } from '../shared/instruments.ts';
-import { compass, heatBand, heatIndex, rhBand, vwcBand, windBand } from '../shared/classify.ts';
+import { rainName, compass, heatBand, heatIndex, rhBand, vwcBand, windBand } from '../shared/classify.ts';
 import type { Daily, Gauge } from '../shared/analysis.ts';
 import { clock, fieldTime, type Hour, type Safe } from '../shared/field.ts';
 import { rainText } from '../shared/month.ts';
@@ -16,7 +16,6 @@ const NO_ROWS: Row[] = [];
 const StationMap = lazy(() => import('./map.tsx'));
 const num = (v: any, k: Key) => (v == null ? '–' : Number(v).toFixed(PARAMS[k][2]));
 /** PAGASA intensity classes for the rain of one hour. */
-const rainName = (mm: number) => (mm > 30 ? 'Torrential rain' : mm >= 15 ? 'Intense rain' : mm >= 7.5 ? 'Heavy rain' : mm >= 2.5 ? 'Moderate rain' : mm > 0 ? 'Light rain' : 'No rain');
 const Cell = ({ i, n, v, u, s, line }: { i: IconName; n: string; v: string; u: string; s?: string; line?: (number | null)[] }) => <div className="cell"><span className="soft lab"><Icon n={i} s={18} />{n}</span><span className="cv"><strong><Count>{v}</Count><small> {u}</small></strong>{line && <Spark v={line} />}</span><span className="soft">{s || '\u00a0'}</span></div>;
 /** The last 24 hours as a small line. An hour without data is a gap. */
 function Spark({ v }: { v: (number | null)[] }) {

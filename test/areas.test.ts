@@ -7,7 +7,7 @@ import worker from '../src/worker/index.ts';
 import { inPa, type Env } from '../src/worker/env.ts';
 import { zentraKey } from '../src/worker/zentra-settings.ts';
 import { DAY_SQL } from '../src/worker/db.ts';
-import { applyFindings, jobs, runAll, runNow } from '../src/worker/monitor.ts';
+import { applyFindings, checkStation, jobs, runAll, runNow } from '../src/worker/monitor.ts';
 import { KINDS } from '../src/shared/notices.ts';
 import { addMonths, USUAL } from '../src/shared/care.ts';
 import { finished } from '../src/shared/quarter.ts';
@@ -660,6 +660,11 @@ describe('protected areas', () => {
       await applyFindings(area, st, three, now); expect(by()).toEqual({ bessang: ['z6-222: Weak signal', 'Weak signal.', false], admin: ['z6-222: Fault', 'Fault.\nAlso: Weak signal', true] }); got.length = 0;
       await applyFindings(area, st, three.slice(1), now); expect(got).toEqual([]); // tilt was solved, nobody asked for it
       await applyFindings(area, st, [], now); expect(by().bessang[0]).toBe('z6-222: Solved: Weak signal'); expect(got.length).toBe(2);
+      // Rain is told once, to those who want it, and opens no alert.
+      got.length = 0; const wet = (...x: [number, number][]) => x.map(([m, mm]) => ({ ts: now + m * 60, rain_ecrn: mm, batt: 90, signal: 90 })) as any, look = async (m: number, r: any) => checkStation(area, (await area.DB.prepare('SELECT * FROM stations WHERE id=?').bind(id).first<any>())!, now + m * 60, [], r);
+      await look(0, wet([-30, 0], [-15, 1.2], [0, 2])); expect(got.filter((x) => x[1].tag === `${id}-rain_start`).map((x) => [x[0], x[1].title, x[1].url, x[1].critical])).toEqual([['admin', 'z6-222: Moderate rain', '/?pa=BPNML&station=z6-222#/', false]]);
+      expect((await area.DB.prepare("SELECT COUNT(*) n FROM alerts WHERE rule='rain_start'").first<any>()).n).toBe(0);
+      got.length = 0; await look(15, wet([-15, 1.2], [0, 2], [15, 0.4])); expect(got.filter((x) => x[1].tag.endsWith('rain_start'))).toEqual([]); await look(20, []); expect(JSON.parse((await area.DB.prepare('SELECT live FROM stations WHERE id=?').bind(id).first<any>()).live).rain).toBe(now + 900);
       expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.lbpl.body.endpoint })).status).toBe(200);
       status = 410; expect((await call('lbpl', 'push/test', 'POST', { endpoint: dev.lbpl.body.endpoint })).status).toBe(400); expect((await call('lbpl', 'push/state', 'POST', { endpoint: dev.lbpl.body.endpoint })).body.on).toBe(false);
     } finally { globalThis.fetch = real; await env.DB.prepare('DELETE FROM push_subs').run(); }

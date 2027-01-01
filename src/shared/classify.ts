@@ -9,6 +9,8 @@ export const vwcBand = (v: number) => pick(v, [[9.99, 'Very dry'], [20, 'Dry'], 
 export const ecBand = (v: number) => pick(v, [[1.99, 'Non-saline'], [4, 'Slightly saline'], [8, 'Moderately saline'], [16, 'Strongly saline'], [I, 'Very strongly saline']]);
 export const windBand = (v: number) => pick(v, [[5, 'Calm to light air'], [19, 'Light to gentle breeze'], [38, 'Moderate to fresh breeze'], [61, 'Strong breeze to near gale'], [88, 'Gale'], [117, 'Storm'], [I, 'Hurricane force']]);
 /** PAGASA color-coded rainfall warning, on a one-hour total. */
+/** Words for the rain of one hour */
+export const rainName = (mm: number) => (mm > 30 ? 'Torrential rain' : mm >= 15 ? 'Intense rain' : mm >= 7.5 ? 'Heavy rain' : mm >= 2.5 ? 'Moderate rain' : mm > 0 ? 'Light rain' : 'No rain');
 export const rainWarning = (mm1h: number) => (mm1h >= 30 ? 'Red' : mm1h >= 15 ? 'Orange' : mm1h >= 7.5 ? 'Yellow' : null);
 /** PAGASA heat index classes. */
 export const heatBand = (v: number) => pick(v, [[26.99, 'Not hazardous'], [32.99, 'Caution'], [41.99, 'Extreme caution'], [51.99, 'Danger'], [I, 'Extreme danger']]);
