@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { gaugeFaults, gaugeName, type Daily, type Gauge } from '../shared/analysis.ts';
 import { compass, heatIndex } from '../shared/classify.ts';
 import { KEYS, type Key } from '../shared/params.ts';
@@ -26,7 +26,7 @@ function calendar(d: Daily[]) {
   return out;
 }
 /** Mounted again for each measurement and period, so it starts at the highest range and the week of the peak. `d` is the chosen period, `past` also holds the days before it, for the normal pressure. */
-export function MeasurePage({ s, m, d, past, g, period }: { s: Row; m: Measure | null; d: Daily[]; past: Daily[]; g: Gauge; period: string }) {
+export function MeasurePage({ s, m, d, past, g, period, check }: { /** the unusual readings of this measurement */ check?: ReactNode; s: Row; m: Measure | null; d: Daily[]; past: Daily[]; g: Gauge; period: string }) {
   const cal = useMemo(() => calendar(d), [d]), usual = useMemo(() => normalPressure(past), [past]);
   /** The value that decides the class, and the value drawn */
   const judge = useCallback((r?: Daily) => (r && m ? judgeDay(m, r, g, usual) : null), [m, g, usual]);
@@ -60,7 +60,8 @@ export function MeasurePage({ s, m, d, past, g, period }: { s: Row; m: Measure |
   return <>
     {o && <p className="note"><Icon n="rain" /><span>The {gaugeName(o.low)} rain gauge caught less than half of the other gauge on {days(odd.length)} of heavy rain. Last: {longDay(o.day)}, {n1(o.low === 'rain_atmos' ? o.atmos : o.ecrn)} mm against {n1(o.low === 'rain_atmos' ? o.ecrn : o.atmos)} mm. Check it for clogging.</span></p>}
     {m && !measured && <p className="soft">{m.id === 'press' && d.some((r) => r.pmin != null) ? 'The normal pressure of this station needs at least 10 days of readings.' : `No ${m.name.toLowerCase()} readings in this period.`}</p>}
-    {m && c && measured > 0 && <><p className="basis"><b>Basis for ranges: {m.by}.</b> <span className="soft">{m.source}</span></p><div className="mtop"><div className="steps" role="group" aria-label={`${m.name}: ranges`}>{m.classes.map((x, i) => <button key={x[1]} aria-pressed={i === sel} onClick={() => setSel(i)}><i style={{ background: tone(m, i) }} /><b>{x[1]}</b><small>{x[2]}</small><span className={count(i) ? '' : 'soft'}><Count>{days(count(i))}</Count></span></button>)}</div>
+    {m && c && measured > 0 && <p className="basis"><b>Basis for ranges: {m.by}.</b> <span className="soft">{m.source}</span></p>}{check}
+    {m && c && measured > 0 && <><div className="mtop"><div className="steps" role="group" aria-label={`${m.name}: ranges`}>{m.classes.map((x, i) => <button key={x[1]} aria-pressed={i === sel} onClick={() => setSel(i)}><i style={{ background: tone(m, i) }} /><b>{x[1]}</b><small>{x[2]}</small><span className={count(i) ? '' : 'soft'}><Count>{days(count(i))}</Count></span></button>)}</div>
       <div className="mcard" aria-live="polite"><div key={sel} className="swap"><p className="mline"><b>{c[1]}</b>{hit.length ? `${sel === high ? 'Highest range reached' : 'Selected range'}, ${days(hit.length)}.` : 'Not reached in this period.'} {best >= 0 ? `Peak: ${n1(judge(cal[best].r)!, m!.dp)} ${m.peak} on ${monthDay(cal[best].day)}.${hit.length > 1 && hit.length < 7 ? ` Days: ${hit.map((x) => short(x.day)).join(', ')}.` : ''}` : ''}{dry > 0 ? ` No rain on ${days(dry)}.` : ''}</p>
         <div className="mean">{([['Community', c[3]], ...(c[4] === c[5] ? [['Protected area and farms', c[4]]] : [['Protected area', c[4]], ['Farms', c[5]]]), ['Suggested action', c[6]]] as [string, string][]).map(([h, t]) => <div key={h}><h3>{h}</h3><p>{t}</p></div>)}</div></div></div></div>
       <section className="msec"><Head t={m.graph} save={save} /><p className="soft">{m.id === 'press' ? m.basis.replace('station.', `station, ${n1(usual!)} hPa.`) : m.basis} Days of the selected range are in color. Select a day to open its week.</p><Chart make={make} height={270} label={m.graph} pick={(i) => i >= 0 && i < cal.length && setWk(weekOf(i))} /></section></>}

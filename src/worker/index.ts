@@ -10,6 +10,7 @@ import { aiRoute, aiSettings } from './ai.ts';
 import { videoEdit, videoFile } from './video.ts';
 import { driveRoute } from './photos.ts';
 import { careRoute, gaugeCleaned, remind, reportState } from './care.ts';
+import { checksRoute } from './checks.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS, seesAll } from '../shared/roles.ts';
 import { addInstruments, daily, dayStart, readingPage, saveRows, week, hours } from './db.ts';
@@ -82,6 +83,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     if (!isDay(from) || !isDay(to)) throw new Bad('from and to must be dates.');
     return daily(db, id, from, to);
   }
+  if (a === 'stations' && sub === 'checks') return checksRoute(req, db, id!, by, note);
   if (a === 'stations' && sub === 'hours' && m === 'GET') return hours(db, id!, Math.floor(Number(q.get('at'))) || 0);
   if (a === 'stations' && sub === 'week' && m === 'GET') {
     const from = q.get('from');
@@ -142,7 +144,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
         // Only a station added by mistake can go: one that holds nothing yet.
         const n = await db.prepare('SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM readings WHERE station_id=?1 LIMIT 1)) + (SELECT COUNT(*) FROM events WHERE station_id=?1) + (SELECT COUNT(*) FROM data_requests WHERE station_id=?1) + (SELECT COUNT(*) FROM report_texts WHERE station_id=?1) + (SELECT COUNT(*) FROM care_visits WHERE station_id=?1) n').bind(id).first<{ n: number }>();
         if (n!.n) throw new Bad('This station already holds readings, records or report texts, so it cannot be removed.');
-        await db.batch(['instruments', 'alerts', 'contacts', 'ai_texts', 'care_tasks', 'care_photos'].map((t) => db.prepare(`DELETE FROM ${t} WHERE station_id=?`).bind(id)).concat(db.prepare('DELETE FROM stations WHERE id=?').bind(id)));
+        await db.batch(['instruments', 'alerts', 'contacts', 'ai_texts', 'care_tasks', 'care_photos', 'checks'].map((t) => db.prepare(`DELETE FROM ${t} WHERE station_id=?`).bind(id)).concat(db.prepare('DELETE FROM stations WHERE id=?').bind(id)));
         note.action = 'station_delete'; note.record = id;
         return { ok: true };
       }

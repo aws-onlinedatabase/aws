@@ -11,7 +11,7 @@ export const USUAL: readonly { name: string; months: number; bring: string }[] =
 ];
 export const EVERY: readonly [months: number, label: string][] = [[1, 'Every month'], [2, 'Every 2 months'], [3, 'Every 3 months'], [6, 'Every 6 months'], [12, 'Every year']];
 export interface Task { id: number; name: string; months: number; next_on: string }
-export interface Visit { id: number; date: string; done: string[]; note: string | null; by_name: string | null; /** everyone who joined */ people?: string | null; photos?: Photo[] }
+export interface Visit { id: number; date: string; done: string[]; note: string | null; by_name: string | null; /** everyone who joined */ people?: string | null; /** start and end of the work, as 08:30 */ t_from?: string | null; t_to?: string | null; photos?: Photo[] }
 /** Cleaning the gauge also closes the "may be clogged" warning. */
 export const isGauge = (name: string) => /gauge/i.test(name) && /clean/i.test(name);
 /** The same day some months later. The 31st becomes the last day of a shorter month. */

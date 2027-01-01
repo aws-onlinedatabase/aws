@@ -19,7 +19,7 @@ export type Row = Record<string, any>;
  */
 const kept = new Map<string, { at: number; got: Promise<any> }>(), KEEP = 30 * 60e3;
 let newest = '';
-export const keeps = (path: string) => /^stations\/[^/]+\/(daily|week|readings|table|hours)\?/.test(path) && !/[?&]size=2000(&|$)/.test(path);
+export const keeps = (path: string) => /^stations\/[^/]+\/((daily|week|readings|table|hours)\?|checks$)/.test(path) && !/[?&]size=2000(&|$)/.test(path);
 export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   if (method !== 'GET') { kept.clear(); return ask<T>(path, method, body).finally(() => kept.clear()); }
   if (path === 'overview') {

@@ -13,6 +13,7 @@ import { addMonths, USUAL } from '../src/shared/care.ts';
 import { finished } from '../src/shared/quarter.ts';
 import { remind } from '../src/worker/care.ts';
 import { KEYS } from '../src/shared/params.ts';
+import { saveRows } from '../src/worker/db.ts';
 import { generateKeyPairSync } from 'node:crypto';
 import { google, ROOT } from './google.ts';
 
@@ -407,7 +408,7 @@ describe('protected areas', () => {
   it('reads the daily summaries instead of every reading', async () => {
     const db = (env as any).PA_TPPL as D1Database, T0 = Date.parse('2025-01-01T00:00:00Z') / 1000 - 28800, N = 96 * 365;
     expect((await call('admin', 'stations?pa=TPPL', 'POST', { id: 'z6-334', name: 'Tirad' })).status).toBe(200);
-    const make = (i: number) => [T0 + i * 900, ...KEYS.map((k, j) => (k === 'wdir' ? (i * 7) % 360 : k === 'rh' ? 60 + (i % 40) : k === 'temp' ? 20 + (i % 13) : j % 5 ? (i % 11) / 4 : null))];
+    const make = (i: number) => [T0 + i * 900, ...KEYS.map((k, j) => (k === 'wdir' ? (i * 7) % 360 : k === 'rh' ? 60 + (i % 40) : k === 'temp' ? 20 + (i % 13) : k === 'press' ? 990 : j % 5 ? (i % 11) / 4 : null))];
     for (let i = 0; i < N; i += 2000) expect((await call('admin', 'stations/z6-334/readings?pa=TPPL', 'POST', Array.from({ length: Math.min(2000, N - i) }, (_, k) => make(i + k)))).status).toBe(200);
     // the same numbers as working them out from the readings
     const days = (await call('admin', 'stations/z6-334/daily?pa=TPPL&from=2025-01-01&to=2025-12-31')).body;
@@ -774,5 +775,56 @@ describe('photos of visits in Google Drive', () => {
     expect((await call('lbpl', `care/${visit}/visit`, 'DELETE')).status).toBe(200);
     expect((await inPa(env, 'LBPL')!.DB.prepare('SELECT COUNT(*) n FROM care_photos').first<any>()).n).toBe(0); expect([...g.files.values()].filter((f) => f.bytes && !f.trashed).map((f) => f.id).sort()).toEqual(['old-2-aaaaaaaa', 'old-3-aaaaaaaa', 'old-4-aaaaaaaa']);
     expect((await call('admin', 'drive', 'DELETE')).status).toBe(200); expect((await call('lbpl', `care?station=${st}`)).body.drive).toBe(false);
+  });
+});
+
+describe('data check', () => {
+  const B = 1793757600, full = (ts: number, o: Record<string, number> = {}) => { const v: Record<string, number> = { wspd: 8, gust: 15, temp: 28, rh: 75, press: 990, rain_atmos: 0, rain_ecrn: 0, vpd: 0.9, dew: 23, ...o }; return [ts, ...KEYS.map((k) => v[k] ?? null)]; };
+  const day = new Date((B + 28800) * 1000).toISOString().slice(0, 10), path = 'stations/z6-111/checks', send = (rows: unknown, who = 'lbpl') => call(who, 'stations/z6-111/readings', 'POST', rows), list = async () => (await call('lbpl', path)).body as any[], put = (i: number, k: string, state: string, who = 'lbpl') => call(who, path, 'POST', { ts: B + i * 900, k, state });
+  const sum = async () => (await call('lbpl', `stations/z6-111/daily?from=${day}&to=${day}`)).body[0], rows = Array.from({ length: 20 }, (_, i) => full(B + i * 900, i === 9 ? { gust: 194.2 } : i === 12 ? { rain_ecrn: 7, rate_ecrn: 40 } : {}));
+  it('finds unusual readings while they are saved, also across two parts', async () => {
+    expect((await send(rows.slice(0, 11))).status).toBe(200); expect(await list()).toEqual([]);
+    await send(rows.slice(11)); expect((await list()).map((c) => [(c.ts - B) / 900, c.k, c.why, c.state])).toEqual([[12, 'rain_ecrn', 'gauge', 'check'], [9, 'gust', 'calm', 'check']]);
+    expect(await sum()).toMatchObject({ gust: 194.2, rain_ecrn: 7 });
+  });
+  it('leaves a value out everywhere, and the same file does not bring it back', async () => {
+    expect((await put(9, 'gust', 'out')).status).toBe(200); expect(await sum()).toMatchObject({ gust: 15, rain_ecrn: 7, n: 20 });
+    expect((await put(12, 'rain_ecrn', 'out')).status).toBe(200); expect(await sum()).toMatchObject({ gust: 15, rain_ecrn: 0 });
+    await send(rows); expect(await sum()).toMatchObject({ gust: 15, rain_ecrn: 0, n: 20 }); expect((await list()).map((c) => [c.state, c.v])).toEqual([['out', 7], ['out', 194.2]]);
+    expect((await call('lbpl', `stations/z6-111/readings?from=${day}&to=${day}`)).body.find((r: any) => r.ts === B + 12 * 900)).toMatchObject({ rain_ecrn: null, rate_ecrn: null, temp: 28 });
+    expect(JSON.stringify((await call('admin', 'activity')).body)).toContain('check_out');
+  });
+  it('puts the value back as it was, and keeps a decision', async () => {
+    await put(12, 'rain_ecrn', 'check'); expect(await sum()).toMatchObject({ rain_ecrn: 7 }); await put(9, 'gust', 'real'); expect(await sum()).toMatchObject({ gust: 194.2 });
+    await send(rows); expect((await list()).map((c) => c.state)).toEqual(['check', 'real']);
+    expect((await call('lbpl', `stations/z6-111/readings?from=${day}&to=${day}`)).body.find((r: any) => r.ts === B + 12 * 900).rate_ecrn).toBe(40);
+  });
+  it('handles two measurements that share a column', async () => {
+    const two = rows.map((r, i) => (i === 6 ? full(B + 6 * 900, { temp: 40, rh: 30, vpd: 5 }) : r)), at = async () => (await call('lbpl', `stations/z6-111/readings?from=${day}&to=${day}`)).body.find((r: any) => r.ts === B + 6 * 900);
+    await send(two); await put(6, 'temp', 'out'); await put(6, 'rh', 'out'); expect(await at()).toMatchObject({ temp: null, rh: null, vpd: null });
+    await put(6, 'temp', 'real'); expect(await at()).toMatchObject({ temp: 40, rh: null, vpd: null }); await put(6, 'rh', 'real'); expect(await at()).toMatchObject({ temp: 40, rh: 30, vpd: 5, dew: 23 });
+  });
+  it('only lets the right people decide, and only on the list', async () => {
+    expect((await call('look', path)).status).toBe(200); expect((await put(9, 'gust', 'out', 'look')).status).toBe(403); expect((await put(3, 'gust', 'out')).status).toBe(404);
+    for (const b of [{ ts: B, k: 'batt', state: 'out' }, { ts: B + 8100, k: 'gust', state: 'x' }, { ts: 'x', k: 'gust', state: 'out' }]) expect((await call('lbpl', path, 'POST', b)).status).toBe(400);
+  });
+  it('keeps a left-out value out when a backup comes back', async () => {
+    await put(9, 'gust', 'out'); const old = { station_id: 'z6-111', ts: B + 8100, gust: 194.2, temp: 28 };
+    expect((await call('admin', 'backup?pa=LBPL', 'POST', { pa: 'LBPL', table: 'readings', rows: [old] })).status).toBe(200); expect(await sum()).toMatchObject({ gust: 15 });
+    const saved = (await call('admin', 'backup?pa=LBPL&table=checks&n=0')).body; expect(saved).toHaveLength(4); expect((await call('admin', 'backup?pa=LBPL', 'POST', { pa: 'LBPL', table: 'checks', rows: saved })).body.restored).toBe(4);
+  });
+  it('marks rain counted during a visit, whichever is saved first', async () => {
+    const d = day, noon = Date.parse(d + 'T12:00:00Z') / 1000 - 28800, wet = (o: number) => Array.from({ length: 12 }, (_, i) => full(noon + o + i * 900, i === 5 ? { rain_ecrn: 0.6 } : {}));
+    const visit = (t_from: string, t_to: string) => call('lbpl', 'care/visit', 'POST', { station: 'z6-111', date: d, other: 'Cleaned the gauge', t_from, t_to }), why = async () => (await list()).filter((c) => c.why === 'visit').map((c) => c.ts);
+    expect((await visit('10:00', '')).status).toBe(400); expect((await visit('10:00', '09:00')).status).toBe(400);
+    const real = Date.now; Date.now = () => (B + 10 * 86400) * 1000;
+    try {
+      const db = inPa(env, 'LBPL')!.DB; await saveRows(db, 'z6-111', wet(0)); expect(await why()).toEqual([]);
+      const first = await db.prepare("SELECT MAX(id) i FROM care_visits").first<{ i: number | null }>();
+      const { careRoute } = await import('../src/worker/care.ts'), post = (f: string, t: string) => careRoute(new Request('https://x', { method: 'POST', body: JSON.stringify({ station: 'z6-111', date: d, other: 'Cleaned', t_from: f, t_to: t }) }), inPa(env, 'LBPL')!, 'visit', undefined, new URLSearchParams(), 'Ana', {});
+      const a = (await post('13:00', '13:30')) as any; expect(a.id).toBeGreaterThan(first?.i ?? 0); expect(await why()).toEqual([noon + 4500]);
+      await post('17:00', '17:30'); await saveRows(db, 'z6-111', wet(4 * 3600)); expect((await why()).sort()).toEqual([noon + 4500, noon + 4 * 3600 + 4500]);
+      await careRoute(new Request('https://x', { method: 'DELETE' }), inPa(env, 'LBPL')!, String(a.id), 'visit', new URLSearchParams(), 'Ana', {}); expect(await why()).toEqual([noon + 4 * 3600 + 4500]);
+    } finally { Date.now = real; }
   });
 });

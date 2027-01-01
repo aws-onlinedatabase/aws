@@ -28,6 +28,7 @@ const PATHS = {
   bell: 'M6 17v-6a6 6 0 0 1 12 0v6zM4 17h16M10 20.500h4',
   arrow: 'M5 12h14M13 6l6 6-6 6',
   down: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+  alert: 'M12 4l9 16H3zM12 10v4M12 17v.010',
   check: 'M5 12.500l4.500 4.500L19 7.500',
   gear: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',

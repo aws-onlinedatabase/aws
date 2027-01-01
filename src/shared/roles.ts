@@ -30,7 +30,7 @@ export function needs(method: string, resource: string, sub?: string): Perm[] | 
   switch (resource) {
     case 'overview': case 'alerts': return get ? [] : null;
     case 'push': return [];
-    case 'stations': if (get) return []; if (method === 'POST' && sub === 'readings') return ['import']; if (method === 'POST' && (sub === 'notify' || sub === 'gauge-cleaned')) return ['fix']; return method === 'PUT' && !sub ? ['st_station', 'st_map', 'st_alerts', 'st_zentra'] : null;
+    case 'stations': if (get) return []; if (method === 'POST' && sub === 'readings') return ['import']; if (method === 'POST' && (sub === 'notify' || sub === 'gauge-cleaned' || sub === 'checks')) return ['fix']; return method === 'PUT' && !sub ? ['st_station', 'st_map', 'st_alerts', 'st_zentra'] : null;
     case 'instruments': return get ? [] : ['st_station'];
     case 'events': case 'data_requests': return get ? ['records', 'reports'] : method === 'DELETE' ? ['delete'] : ['add'];
     case 'care': return get ? [] : ['fix'];

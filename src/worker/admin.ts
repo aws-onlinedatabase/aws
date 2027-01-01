@@ -1,6 +1,7 @@
 import { inPa, paCodes, paDb, usedCodes, type Env, type PaEnv } from './env.ts';
 import { Bad } from './errors.ts';
 import { addInstruments, summarise } from './db.ts';
+import { maskStored } from './checks.ts';
 import { checkKey, saveKey, tryLogger, zentraKey } from './zentra-settings.ts';
 import type { Note } from './audit.ts';
 import { DUE_DAYS } from '../shared/quarter.ts';
@@ -104,7 +105,7 @@ export async function adminRoute(req: Request, env: Env, a: string, id: string |
 
 // ---- recycle bin and backup of one protected area ----
 /** Tables in a backup, parents first, with their key. The sealed ZENTRA key is never included. */
-const TABLES: Record<string, string[]> = { stations: ['id'], instruments: ['id'], events: ['id'], data_requests: ['id'], contacts: ['id'], alerts: ['id'], care_tasks: ['id'], care_visits: ['id'], care_photos: ['uid'], report_texts: ['station_id', 'period', 'section'], ai_texts: ['station_id', 'period', 'section'], readings: ['station_id', 'ts'] };
+const TABLES: Record<string, string[]> = { stations: ['id'], instruments: ['id'], events: ['id'], data_requests: ['id'], contacts: ['id'], alerts: ['id'], care_tasks: ['id'], care_visits: ['id'], care_photos: ['uid'], checks: ['station_id', 'ts', 'k'], report_texts: ['station_id', 'period', 'section'], ai_texts: ['station_id', 'period', 'section'], readings: ['station_id', 'ts'] };
 const BIN = ['events', 'data_requests', 'instruments', 'contacts'], PAGE: Record<string, number> = { readings: 2000, report_texts: 4 };
 const colsOf = async (db: D1Database, t: string) => (await db.prepare('SELECT name FROM pragma_table_info(?)').bind(t).all<{ name: string }>()).results.map((c) => c.name);
 /** Counting reads every row, so the readings are added up from their daily counts. */
@@ -160,7 +161,7 @@ export async function backupRoute(req: Request, env: PaEnv, q: URLSearchParams, 
   const rest = cols.filter((c) => !key.includes(c)), sql = `INSERT ${t === 'alerts' ? 'OR IGNORE ' : ''}INTO ${t} (${cols.join(',')}) SELECT ${cols.map((_, i) => `json_extract(value,'$[${i}]')`).join(',')} FROM json_each(?) WHERE true${t === 'alerts' ? '' : ` ON CONFLICT (${key.join(',')}) DO UPDATE SET ${rest.map((c) => `${c}=excluded.${c}`).join(',')}`}`;
   const st: D1PreparedStatement[] = [], step = t === 'report_texts' ? 1 : 250;
   for (let i = 0; i < b.rows.length; i += step) st.push(db.prepare(sql).bind(JSON.stringify(b.rows.slice(i, i + step).map((r) => cols.map((c) => r[c] ?? null)))));
-  if (t === 'readings') { const by = new Map<string, number[]>(); for (const r of b.rows) { const k = String(r.station_id); if (!Number.isInteger(r.ts)) throw new Bad('The backup file is not in the expected layout.'); if (!by.has(k)) by.set(k, []); by.get(k)!.push(r.ts as number); } for (const [k, ts] of by) st.push(...summarise(db, k, ts)); }
+  if (t === 'readings') { const by = new Map<string, number[]>(); for (const r of b.rows) { const k = String(r.station_id); if (!Number.isInteger(r.ts)) throw new Bad('The backup file is not in the expected layout.'); if (!by.has(k)) by.set(k, []); by.get(k)!.push(r.ts as number); } for (const [k, ts] of by) st.push(...(await maskStored(db, k, ts)), ...summarise(db, k, ts)); }
   try { await db.batch(st); } catch (e) { if (/constraint/i.test(String(e))) throw new Bad('The backup file has records that do not fit together. Nothing of this part was restored.'); throw e; }
   note.action = 'backup_restore'; note.n = b.rows.length;
   return { restored: b.rows.length };

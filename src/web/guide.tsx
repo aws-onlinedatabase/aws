@@ -13,6 +13,7 @@ export const GUIDE: Part[] = [
     ['Get alerts on your phone', <><b>Settings</b>, <b>Notifications</b>. Turn on alerts for this device and choose the kinds you want. Do this on each phone or computer.</>],
     ['Study the data', <><b>Analysis</b>. Choose the period, then a measurement. Each graph says what the values mean. The download icon saves it as a picture.</>],
     ['See the month at a glance', <>Open <b>Calendar</b>. On a phone it is under <b>More</b>. Each day shows its rain and its highest and lowest temperature. Marks show a dangerous heat index or a strong wind. Tap a day for the rest.</>],
+    ['Check unusual readings', <><b>Analysis</b>. An amber dot marks a measurement with a reading that looks wrong. <b>Leave out</b> takes it out of the graphs and the report, and <b>It is real</b> keeps it. You can undo both. The value is never deleted.</>],
     ['Compare two measurements', <><b>Analysis</b>, <b>Compare</b>. It shows how strongly the two move together, when it happened and what it means.</>],
     ['Install the app', <>Tap your initials at the top, then <b>Install app</b>. It opens from your home screen like other apps.</>],
   ] },

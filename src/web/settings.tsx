@@ -235,7 +235,7 @@ function MapSet({ c }: { c: Ctx }) {
 const MATRIX: [group: string, icon: IconName, rows: [Perm, string][]][] = [
   ['Database', 'db', [['records', 'See disasters, programs and data requests'], ['add', 'Add and edit records'], ['delete', 'Remove records'], ['import', 'Import readings from a CSV file']]],
   ['Report', 'file', [['reports', 'Open and download reports'], ['genreport', 'Edit report text and images']]],
-  ['Station', 'rain', [['fix', 'Mark a gauge as cleaned and notify the team'], ['st_station', 'Settings: station and instruments'], ['st_zentra', 'Settings: ZENTRA'], ['st_alerts', 'Settings: alerts'], ['st_map', 'Settings: map']]],
+  ['Station', 'rain', [['fix', 'Maintenance, data check, and notify the team'], ['st_station', 'Settings: station and instruments'], ['st_zentra', 'Settings: ZENTRA'], ['st_alerts', 'Settings: alerts'], ['st_map', 'Settings: map']]],
 ];
 function RoleManager() {
   const { data, error } = useApi<Roles>('roles'), [mine, setMine] = useState<Roles | null>(null), v = mine ?? data, { err, msg, busy, run } = useRun();

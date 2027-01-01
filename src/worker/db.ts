@@ -1,4 +1,5 @@
 import type { Daily } from '../shared/analysis.ts';
+import { checkRows } from './checks.ts';
 import { MODELS } from '../shared/instruments.ts';
 import { KEYS, TZ_SECONDS } from '../shared/params.ts';
 
@@ -9,11 +10,12 @@ const UPSERT = `INSERT INTO readings (station_id, ts, ${COLS})
  ON CONFLICT (station_id, ts) DO UPDATE SET ${KEYS.map((k) => `${k} = COALESCE(excluded.${k}, ${k})`).join(', ')}
  WHERE ${KEYS.map((k) => `(excluded.${k} IS NOT NULL AND excluded.${k} IS NOT readings.${k})`).join(' OR ')}`;
 
-export async function saveRows(db: D1Database, station: string, rows: (number | null)[][]) {
+export async function saveRows(db: D1Database, station: string, given: (number | null)[][]) {
+  const { rows, save } = await checkRows(db, station, given);
   const st = db.prepare(UPSERT), batch: D1PreparedStatement[] = [];
   for (let i = 0; i < rows.length; i += 250) batch.push(st.bind(station, JSON.stringify(rows.slice(i, i + 250))));
   // One transaction, so the daily summaries always match the readings.
-  if (batch.length) await db.batch([...batch, ...summarise(db, station, rows.map((r) => r[0]!))]);
+  if (batch.length) await db.batch([...batch, ...summarise(db, station, rows.map((r) => r[0]!)), ...save]);
 }
 /** Local calendar day -> unix seconds at 00:00 Manila */
 export const dayStart = (d: string) => Date.parse(d + 'T00:00:00Z') / 1000 - TZ_SECONDS;

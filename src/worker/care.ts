@@ -4,6 +4,7 @@ import type { Note } from './audit.ts';
 import { tellTeam } from './monitor.ts';
 import { site } from './admin.ts';
 import { TZ_SECONDS } from '../shared/params.ts';
+import { checkVisit, forgetVisit, spanOf } from './checks.ts';
 import { driveReady, dropVisit, photoRoute } from './photos.ts';
 import { addMonths, dueIn, EVERY, isGauge, USUAL, type Task } from '../shared/care.ts';
 import { dueDay, finished, isQuarter, lastQuarter, quarterName, type ReportState } from '../shared/quarter.ts';
@@ -16,9 +17,9 @@ const often = (v: unknown) => { if (!EVERY.some(([n]) => n === v)) throw new Bad
 const station = async (db: D1Database, id: unknown) => { const s = await db.prepare('SELECT id, name FROM stations WHERE id=?').bind(String(id ?? '')).first<{ id: string; name: string }>(); if (!s) throw new Bad('Unknown station.'); return s; };
 
 /** Everything that changes when tasks were done on a day: the visit, the next dates and, for the rain gauge, its warning. */
-export async function recordVisit(db: D1Database, st: string, date: string, tasks: Task[], extra: string[], note: string | null, by: string, people: string | null = null) {
+export async function recordVisit(db: D1Database, st: string, date: string, tasks: Task[], extra: string[], note: string | null, by: string, people: string | null = null, time: [string, string] | null = null) {
   const later = (t: Task) => { const n = addMonths(date, t.months); return n > t.next_on || date >= addMonths(t.next_on, -t.months) ? n : t.next_on; };
-  const out = [db.prepare('INSERT INTO care_visits (station_id, date, done, note, by_name, people) VALUES (?,?,?,?,?,?)').bind(st, date, JSON.stringify([...tasks.map((t) => t.name), ...extra]), note, by, people), ...tasks.map((t) => db.prepare('UPDATE care_tasks SET next_on=?, told=NULL WHERE id=?').bind(later(t), t.id))];
+  const out = [db.prepare('INSERT INTO care_visits (station_id, date, done, note, by_name, people, t_from, t_to) VALUES (?,?,?,?,?,?,?,?)').bind(st, date, JSON.stringify([...tasks.map((t) => t.name), ...extra]), note, by, people, time?.[0] ?? null, time?.[1] ?? null), ...tasks.map((t) => db.prepare('UPDATE care_tasks SET next_on=?, told=NULL WHERE id=?').bind(later(t), t.id))];
   if ([...tasks.map((t) => t.name), ...extra].some(isGauge)) out.push(db.prepare("UPDATE stations SET gauge_cleaned_on=MAX(COALESCE(gauge_cleaned_on,''),?) WHERE id=?").bind(date, st), db.prepare("UPDATE alerts SET resolved_at=? WHERE station_id=? AND rule='rain_gauge' AND resolved_at IS NULL AND date(opened_at+28800,'unixepoch')<=?").bind(now(), st, date));
   return (await db.batch(out))[0].meta.last_row_id;
 }
@@ -31,12 +32,13 @@ export async function careRoute(req: Request, env: PaEnv, id: string | undefined
   const db = env.DB, m = req.method;
   if (sub === 'photo' && id) return photoRoute(req, env, id, q, by, note);
   if (m === 'GET') {
-    const [[t, v, ph], drive] = await Promise.all([db.batch<Record<string, unknown>>([db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=? ORDER BY next_on, id').bind(q.get('station')), db.prepare('SELECT id, date, done, note, by_name, people FROM care_visits WHERE station_id=? ORDER BY date DESC, id DESC LIMIT 50').bind(q.get('station')), db.prepare('SELECT uid, visit_id, caption FROM care_photos WHERE station_id=? ORDER BY visit_id, n').bind(q.get('station'))]), driveReady(env.central)]);
+    const [[t, v, ph], drive] = await Promise.all([db.batch<Record<string, unknown>>([db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=? ORDER BY next_on, id').bind(q.get('station')), db.prepare('SELECT id, date, done, note, by_name, people, t_from, t_to FROM care_visits WHERE station_id=? ORDER BY date DESC, id DESC LIMIT 50').bind(q.get('station')), db.prepare('SELECT uid, visit_id, caption FROM care_photos WHERE station_id=? ORDER BY visit_id, n').bind(q.get('station'))]), driveReady(env.central)]);
     return { tasks: t.results, visits: v.results.map((x) => ({ ...x, done: JSON.parse(String(x.done)), photos: ph.results.filter((p) => p.visit_id === x.id) })), drive };
   }
   if (m === 'DELETE') {
     if (sub === 'visit' && id) await dropVisit(env, id);
-    const x = sub === 'visit' ? await db.prepare('DELETE FROM care_visits WHERE id=? RETURNING station_id, date detail').bind(id).first<{ station_id: string; detail: string }>() : await db.prepare('DELETE FROM care_tasks WHERE id=? RETURNING station_id, name detail').bind(id).first<{ station_id: string; detail: string }>();
+    const x = sub === 'visit' ? await db.prepare('DELETE FROM care_visits WHERE id=? RETURNING station_id, date detail, t_from, t_to').bind(id).first<{ station_id: string; detail: string; t_from?: string | null; t_to?: string | null }>() : await db.prepare('DELETE FROM care_tasks WHERE id=? RETURNING station_id, name detail').bind(id).first<{ station_id: string; detail: string; t_from?: string | null; t_to?: string | null }>();
+    if (x?.t_from && x.t_to) await forgetVisit(db, x.station_id, spanOf({ date: x.detail, t_from: x.t_from, t_to: x.t_to }));
     if (x) Object.assign(note, { action: sub === 'visit' ? 'visit_delete' : 'care', record: x.station_id, detail: x.detail });
     return { ok: true };
   }
@@ -59,9 +61,12 @@ export async function careRoute(req: Request, env: PaEnv, id: string | undefined
     const ids = Array.isArray(b.tasks) ? b.tasks : [], other = String(b.other ?? '').trim().slice(0, 120), text = String(b.note ?? '').trim(), people = String(b.people ?? '').trim();
     if (people.length > 500) throw new Bad('The list of names is too long.');
     if (text.length > 1000) throw new Bad('The note is too long.');
+    const [from, to] = [b.t_from, b.t_to].map((x) => String(x ?? '')), time: [string, string] | null = from || to ? [from, to] : null;
+    if (time && (!time.every((x) => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)) || from >= to)) throw new Bad('Write both the start and the end of the work. The end must be later.');
     const t = (await db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=?').bind(s.id).all<Task>()).results.filter((x) => ids.includes(x.id));
     if (!t.length && !other) throw new Bad('Tick what was done, or write it.');
-    const visit = await recordVisit(db, s.id, date, t, other ? [other] : [], text || null, by, people || null);
+    const visit = await recordVisit(db, s.id, date, t, other ? [other] : [], text || null, by, people || null, time);
+    if (time) await checkVisit(db, s.id, spanOf({ date, t_from: from, t_to: to }));
     note.action = 'visit'; return { ok: true, id: visit };
   }
   if (id) return undefined;
