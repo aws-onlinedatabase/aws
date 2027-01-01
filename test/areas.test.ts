@@ -673,13 +673,10 @@ describe('station care, report tracker and all areas', () => {
     expect(finished((await put('lbpl', { downloaded: true, left: 2 })).body)).toBe(false); expect(finished((await put('lbpl', { downloaded: true, left: 0 })).body)).toBe(true);
     await put('lbpl', { downloaded: true, left: 2 }); expect(finished((await put('lbpl', { submitted: true })).body)).toBe(true); expect((await put('lbpl', { submitted: false })).body.submitted).toBeUndefined();
     expect((await call('lbpl', 'report-state', 'PUT', { station: st, period: '2025', submitted: true })).status).toBe(400);
-    expect((await call('lbpl', 'report-state/remind', 'POST', { station: st, period: '2025-Q4', left: 1 })).status).toBe(400); // nobody is set to receive it
     expect((await call('admin', 'site', 'PUT', { due: 0 })).status).toBe(400); expect((await call('admin', 'site', 'PUT', { due: 20 })).body.due).toBe(20); expect((await call('lbpl', 'site', 'PUT', { due: 5 })).status).toBe(403);
     await call('admin', 'site', 'PUT', { due: 15 });
   });
-  it('compares the areas for those who see all of them, and gives the usual heat of each hour', async () => {
-    expect((await call('lbpl', 'all-areas?from=2025-11-01&to=2025-11-30')).status).toBe(403); expect((await call('admin', 'all-areas?from=2025-01-01&to=2025-12-31')).status).toBe(400);
-    const a = (await call('admin', 'all-areas?from=2025-11-01&to=2025-11-30')).body; expect(a.find((x: any) => x.pa === 'LBPL').days.some((d: any) => d.station_id === st)).toBe(true);
+  it('gives the usual heat of each hour', async () => {
     expect((await call('lbpl', `stations/${st}/hours?at=${T}`)).body).toEqual([{ h: ((T + 28800) / 3600) % 24 | 0, hi: 25, n: 1 }]);
   });
 });

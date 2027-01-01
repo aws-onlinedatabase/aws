@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dropBadSolar, periodRange } from '../shared/analysis.ts';
-import { api, longDay, manila, mayEdit, openSettings, session, today, useApi, type Row } from './api.ts';
+import { api, longDay, manila, mayEdit, openSettings, session, today, useApi, type Row, type Site } from './api.ts';
 import { toDataUrl } from './charts.tsx';
 import { Icon } from './icons.tsx';
 import { build } from './content.ts';
@@ -8,7 +8,6 @@ import { cover, FILL, parts, PERMANENT, type Block, type Item } from './report.t
 import { DraftBox } from './ai.tsx';
 import { dueDay, finished, isQuarter, quarterOf, type ReportState } from '../shared/quarter.ts';
 import { dueIn } from '../shared/care.ts';
-import { daysLeft } from './all-areas.tsx';
 import { loadReport, type Loaded } from './report-load.ts';
 import { AI_PARTS, reportFacts } from '../shared/report-facts.ts';
 import { ReportShell, type Section } from './report-ui.tsx';
@@ -52,10 +51,11 @@ function MapEdit({ has, save }: { has: boolean; save: (v: string) => Promise<voi
 }
 
 const ALL = ['I', 'II', 'III', 'IV', 'V'];
-export function ReportPage({ s, stations, start, all }: { s: Row; stations: Row[]; /** the quarter to open */ start: string; /** the way to the reports of all areas */ all: boolean }) {
+const daysLeft = (n: number) => (n < 0 ? `${-n} ${n === -1 ? 'day' : 'days'} late` : n === 0 ? 'Due today' : `${n} ${n === 1 ? 'day' : 'days'} left`);
+export function ReportPage({ s, stations, start, setSite }: { s: Row; stations: Row[]; /** the quarter to open */ start: string; setSite: (x: Site) => void }) {
   const f = usePeriod(s, start, 'CY '), period = f.key, r = f.ok ? periodRange(period) : null;
   const [data, setData] = useState<Loaded | null>(null), [n, bump] = useState(0), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const [on, setOn] = useState(new Set(ALL)), [edit, setEdit] = useState<Item | null>(null);
+  const [on, setOn] = useState(new Set(ALL)), [edit, setEdit] = useState<Item | null>(null), [days, setDays] = useState<string | null>(null);
   useEffect(() => { let live = true; setErr(null); if (!r) return;
     loadReport(s, stations, period).then((x) => live && setData(x), (e) => live && setErr(e.message)); return () => { live = false; }; }, [JSON.stringify(s), period, n]); // not on every refresh of the overview
   const ready = data?.period === period && data.input.daily.length > 0 ? data : null;
@@ -79,7 +79,8 @@ export function ReportPage({ s, stations, start, all }: { s: Row; stations: Row[
   const empty = !r ? <p className="soft">Choose both dates.</p> : data?.period !== period ? (err ? <></> : <p className="soft">Loading…</p>) : !ready ? <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/database/zentra">import data</a></> : ''}.</p></section> : undefined;
   return <><ReportShell at="quarterly" title={f.own ? 'Report for chosen dates' : /Q/.test(period) ? 'Quarterly report' : 'Annual report'} about={ready ? (todo ? `${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : 'Ready to download.') : 'Choose the period, then the parts to include.'} s={s} period={f.bar} busy={busy} word={ready && shown.length ? word : null}
     sections={ps.map(lines)} on={on} setOn={setOn} label={c?.label ?? ''} badge="DENR Region 1 format" empty={empty} under={<>{f.dates}
-    {qr && (st.data || all) && <p className="dueline">{st.data && <><Icon n={finished(st.data) ? 'check' : 'calendar'} s={17} /><span>{st.data.submitted ? `Submitted on ${at(st.data.submitted.at)} by ${st.data.submitted.by}` : <>Due {longDay(due)}{period < quarterOf(today()) && !finished(st.data) && <>, <b className={left < 0 ? 'late' : ''}>{daysLeft(left).toLowerCase()}</b></>}{st.data.downloaded && `. Downloaded on ${at(st.data.downloaded.at)}`}</>}</span>{editable && ready && <button className="tlink" onClick={() => submit(!st.data!.submitted)}>{st.data.submitted ? 'Undo' : 'Mark as submitted'}</button>}</>}{all && <a className="tlink" href="#/areas/reports">Reports of all areas</a>}</p>}<Err e={err} /></>}>
+    {qr && st.data && <div className="dueline"><Icon n={finished(st.data) ? 'check' : 'calendar'} s={17} /><span>{st.data.submitted ? `Submitted on ${at(st.data.submitted.at)} by ${st.data.submitted.by}` : <>Due {longDay(due)}{period < quarterOf(today()) && !finished(st.data) && <>, <b className={left < 0 ? 'late' : ''}>{daysLeft(left).toLowerCase()}</b></>}{st.data.downloaded && `. Downloaded on ${at(st.data.downloaded.at)}`}</>}</span>{editable && ready && <button className="tlink" onClick={() => submit(!st.data!.submitted)}>{st.data.submitted ? 'Undo' : 'Mark as submitted'}</button>}{session.me?.role === 'admin' && !st.data.submitted && days === null && <button className="tlink" onClick={() => setDays(String(session.site.due))}>Change due date</button>}</div>}
+    {qr && days !== null && <form className="dform" onSubmit={(e) => { e.preventDefault(); api<Site>('site', 'PUT', { due: Math.floor(Number(days)) }).then((x) => { setSite(x); setDays(null); }, (x) => setErr(x.message)); }}><label>Days after the quarter ends <input type="number" min={1} max={90} required value={days} onChange={(e) => setDays(e.target.value)} /></label><button className="primary">Save</button><button type="button" onClick={() => setDays(null)}>Cancel</button><small className="soft">For the reports of all protected areas.</small></form>}<Err e={err} /></>}>
       <div className="desk" tabIndex={0} role="region" aria-label="Report preview">{ready && c && shown.length ? shown.map((p, i) => <article className="paper" key={p.id}>{i === 0 && cover(ready.input, c).map((b, j) => <Draw key={j} b={b} />)}<Draw b={{ k: 'h1', t: p.title.toUpperCase() }} />{p.items.map((x) => <section id={`r-${x.id}`} key={x.id}>{x.blocks.map((b, j) => <Draw key={j} b={b} />)}</section>)}</article>) : <p className="soft">Select at least one part.</p>}</div></ReportShell>
     {edit && ready && c && <Modal title={edit.edit !== 'text' && edit.edit !== 'map' ? RECORD_TITLES[edit.edit as RecordKind] : edit.label} close={() => setEdit(null)}>
       {edit.edit === 'text' ? (() => { const form = (ai?: ReactNode) => <TextEdit value={ready.saved[edit.id] ?? c.texts[edit.id] ?? ''} auto={c.texts[edit.id] ?? ''} permanent={PERMANENT.includes(edit.id)} save={save(edit.id)} ai={ai} />, d = ready.ai.drafts.find((x) => x.section === edit.id); return Object.hasOwn(AI_PARTS, edit.id) && (ready.ai.ready || d) ? <DraftBox station={s.id} period={period} section={edit.id} data={facts(edit.id)} ready={ready.ai.ready} first={d} approve={save(edit.id, true)} changed={() => bump((x) => x + 1)}>{form}</DraftBox> : form(); })() : edit.edit === 'map' ? <MapEdit has={!!ready.saved.map} save={save('map')} />

@@ -1,4 +1,4 @@
-import { inPa, paCodes, paDb, usedCodes, type Env } from './env.ts';
+import { inPa, paCodes, paDb, type Env } from './env.ts';
 import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
 import { Bad } from './errors.ts';
 import { adminRoute, backupRoute, binRoute, emptyBins, nameOf, toBin } from './admin.ts';
@@ -51,13 +51,6 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     return { spare: me.role === 'admin' ? paCodes(env).filter((c) => !all.some((p) => p.code === c)).length : 0, usage: me.role === 'admin' ? await usageWarn(env) : [], areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
   }
   // Everything below works inside the database of one protected area.
-  if (a === 'all-areas' && m === 'GET') {
-    // The daily summaries of every area, for comparing them. Two months at most.
-    const from = String(q.get('from')), to = String(q.get('to')), len = (Date.parse(to) - Date.parse(from)) / 864e5;
-    if (!seesAll(me)) throw new Bad('Your account sees one protected area.', 403);
-    if (!(len >= 0 && len < 62)) throw new Bad('Choose a month.');
-    return Promise.all((await usedCodes(env)).map(async (c) => ({ pa: c, days: (await paDb(env, c)!.prepare('SELECT station_id, day, n, temp, tmax, rain_atmos, rain_ecrn, hi, gust FROM days WHERE day>=? AND day<=? AND station_id IN (SELECT id FROM stations) ORDER BY station_id, day').bind(from, to).all()).results })));
-  }
   const asked = q.get('pa'), all = seesAll(me), code = all ? asked : me.pa;
   if (!code) throw new Bad(all ? 'Choose a protected area first.' : 'Your account has no protected area yet. Ask an administrator.', all ? 400 : 403);
   if (asked && asked !== code) throw new Bad('Your account cannot open another protected area.', 403);

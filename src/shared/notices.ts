@@ -12,6 +12,6 @@ export const KINDS: { id: string; group: 'Logger' | 'Instruments' | 'Weather' | 
   { id: 'rain', group: 'Weather', name: 'Heavy rain', note: 'The last hour reached a PAGASA rainfall warning level.', match: /^heavy_rain$/ },
   { id: 'heat', group: 'Weather', name: 'Dangerous heat', note: 'The heat index is 42 °C or more.', match: /^heat$/ },
   { id: 'care', group: 'Reminders', name: 'Station care', note: 'Something at the station is due to be cleaned or checked.', match: /^care$/ },
-  { id: 'report', group: 'Reminders', name: 'Quarterly report', note: 'The report is due soon, or someone sent a reminder.', match: /^report$/ },
+  { id: 'report', group: 'Reminders', name: 'Quarterly report', note: 'The report is due soon.', match: /^report$/ },
 ];
 export const kindOf = (rule: string) => KINDS.find((k) => k.match.test(rule))?.id;

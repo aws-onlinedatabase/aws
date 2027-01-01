@@ -19,7 +19,7 @@ export type Row = Record<string, any>;
  */
 const kept = new Map<string, { at: number; got: Promise<any> }>(), KEEP = 30 * 60e3;
 let newest = '';
-export const keeps = (path: string) => /^stations\/[^/]+\/(daily|week|readings|table|hours)\?|^all-areas\?/.test(path) && !/[?&]size=2000(&|$)/.test(path);
+export const keeps = (path: string) => /^stations\/[^/]+\/(daily|week|readings|table|hours)\?/.test(path) && !/[?&]size=2000(&|$)/.test(path);
 export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
   if (method !== 'GET') { kept.clear(); return ask<T>(path, method, body).finally(() => kept.clear()); }
   if (path === 'overview') {
@@ -38,7 +38,7 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
 }
 async function ask<T>(path: string, method: string, body?: unknown): Promise<T> {
   // The server gives non-administrators their own protected area whatever is sent here.
-  if (session.pa && !/[?&]pa=/.test(path) && !/^(auth\/|users|overview|site|video|roles|storage|usage|activity|area-name|all-areas|zentra-add|mail|ai-settings|drive)/.test(path)) path += `${path.includes('?') ? '&' : '?'}pa=${session.pa}`;
+  if (session.pa && !/[?&]pa=/.test(path) && !/^(auth\/|users|overview|site|video|roles|storage|usage|activity|area-name|zentra-add|mail|ai-settings|drive)/.test(path)) path += `${path.includes('?') ? '&' : '?'}pa=${session.pa}`;
   const r = await fetch('/api/' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: `The server answered HTTP ${r.status}.` })) as any;
   if (r.status === 401 && !path.startsWith('auth/')) dispatchEvent(new Event('signed-out'));

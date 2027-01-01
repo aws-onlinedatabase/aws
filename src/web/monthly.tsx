@@ -6,7 +6,6 @@ import { lastDay, monthName, moveMonth } from '../shared/month.ts';
 import { api, mayEdit, today, useApi, type Row } from './api.ts';
 import { MonthBar } from './calendar.tsx';
 import type { Care } from './care.tsx';
-import { Icon } from './icons.tsx';
 import { weatherPicture, type Shot } from './sheet.ts';
 import { check, dayOf, type Problem } from './station.ts';
 import { photoUrl } from './photos.tsx';

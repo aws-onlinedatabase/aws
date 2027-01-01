@@ -42,7 +42,7 @@ export const pagesOf = (on: Set<string>, photos = 0) => [['care', 'tools', 'weat
 export function report(i: MonthIn): Report {
   const m = i.month, name = only(m), mine = i.visits.filter(inMonth(m)).sort((a, b) => a.date.localeCompare(b.date)), dates = [...new Set(mine.map((v) => v.date))], by = new Map(i.days.map((d) => [d.day, d]));
   const checks = checkDays(i.visits, m).map((day): Check => { const d = by.get(day); return { day, batt: d?.batt ?? null, tilt: d?.tilt ?? null, signal: d?.signal ?? null }; });
-  const days = dates.length ? `${name} ${and(dates.map((d) => String(+d.slice(8))))}` : '', done = [...new Set(mine.flatMap((v) => v.done))], off = i.tools.filter((t) => !t.ok);
+  const days = dates.length ? `${name} ${and(dates.map((d) => String(+d.slice(8))))}` : '', done = [...new Set(mine.flatMap((v) => v.done))];
   const seen = i.troubles.filter((t) => t.opened <= lastDay(m) && (!t.resolved || t.resolved >= `${m}-01`)), now = dates.length ? checks.at(-1)! : null, before = now && checks.at(-2);
   const say = [dates.length ? `The station was visited for maintenance on ${days}.` : `No maintenance visit is recorded in ${name}.`];
   if (seen.length) say.push(`${seen.length === 1 ? 'One problem was' : `${seen.length} problems were`} detected by the system: ${seen.map((t) => `${low(t.title)} (${t.resolved ? 'solved' : 'still open'})`).join(', ')}.`); else say.push(`The system detected no problem in ${name}.`);

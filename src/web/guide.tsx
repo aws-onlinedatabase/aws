@@ -27,7 +27,7 @@ export const GUIDE: Part[] = [
   ] },
   { id: 'admin', name: 'Admin', ok: admin, steps: [
     ['Choose the protected area', <>Choose it when the app opens. To change it, use the list at the top on a computer, or the <b>Area</b> button on a phone.</>],
-    ['Look at all areas', <>On the page with all protected areas, <b>Compare</b> puts their weather side by side, and <b>Reports</b> shows how far each quarterly report is. There you can set the due date and remind the teams.</>],
+    ['Change the protected area', <>For accounts that see all of them. On a phone, tap <b>More</b>, then the name at the top. On a computer, use the list at the top of the page. The app opens the last one you used.</>],
     ['Connect the logger', <><b>Settings</b>, <b>ZENTRA</b>. Type the logger serial and the ZENTRA Cloud API key, then <b>Connect</b>. The status check and the data sync have their own schedule.</>],
     ['Set the alerts', <><b>Settings</b>, <b>Alerts</b>. Choose when a battery, signal or tilt becomes a problem, and who receives the message.</>],
     ['Add the boundary', <><b>Settings</b>, <b>Map</b>. Upload the GeoJSON or KML file of the protected area.</>],

@@ -78,12 +78,6 @@ export async function reportState(req: Request, env: PaEnv, id: string | undefin
   const b = await req.json<Record<string, unknown>>(), p = String(b.period ?? ''), s = await station(db, b.station);
   if (!isQuarter(p)) throw new Bad('Choose a quarter.');
   Object.assign(note, { record: `${s.id} ${p}` });
-  if (req.method === 'POST' && id === 'remind') {
-    const left = Math.max(0, Math.floor(Number(b.left)) || 0), due = dueDay(p, (await site({ ...env, DB: env.central })).due);
-    const r = await tellTeam(env, s, { rule: 'report', title: `${s.name}: report for the ${quarterName(p)}`, body: `Due ${long(due)}. ${left ? `${left} ${left === 1 ? 'detail is' : 'details are'} left to fill in.` : 'It is ready to be submitted.'}`, page: 'report' });
-    if (!r.sent) throw new Bad(r.failed ? 'The reminder was not sent. Try again later.' : 'No one is set to receive this yet. Each person can turn on alerts in Settings, Notifications.');
-    note.action = 'report_remind'; return r;
-  }
   if (req.method !== 'PUT') return undefined;
   const v = await stateOf(db, s.id, p), at = { at: now(), by };
   if (b.downloaded) v.downloaded = { ...at, left: Math.max(0, Math.floor(Number(b.left)) || 0) };
@@ -91,7 +85,6 @@ export async function reportState(req: Request, env: PaEnv, id: string | undefin
   await db.prepare('INSERT INTO area_settings VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value').bind(keyOf(s.id, p), JSON.stringify(v)).run();
   return v;
 }
-const long = (d: string) => new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
 
 /** Every morning: tasks that are due, once for each due date, and the quarterly report 7 days and 1 day before its date. */
 export async function remind(env: Env, today = dayOf(now())) {
