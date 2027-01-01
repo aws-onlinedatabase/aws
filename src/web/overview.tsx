@@ -10,7 +10,6 @@ import { compass, heatBand, heatIndex, rhBand, vwcBand, windBand } from '../shar
 import type { Daily, Gauge } from '../shared/analysis.ts';
 import { clock, fieldTime, type Hour, type Safe } from '../shared/field.ts';
 import { rainText } from '../shared/month.ts';
-import { CareLink } from './care.tsx';
 import { CHECK_EVERY, PARAMS, SYNC_AT, SYNC_EVERY, type Key } from '../shared/params.ts';
 
 const NO_ROWS: Row[] = [];
@@ -170,7 +169,6 @@ export function Overview({ s, problems, gauge, reload, all, choose }: { s: Row; 
         {has('vwc') && <Cell i="soil" n="Soil moisture" v={num(s.vwc, 'vwc')} u="%" s={[s.vwc != null && vwcBand(s.vwc), s.stemp != null && `soil ${num(s.stemp, 'stemp')}°`].filter(Boolean).join(', ')} line={v?.lines.vwc} />}{has('solar') && <Cell i="sun" n="Solar radiation" v={num(s.solar, 'solar')} u="W/m²" s={sunBad ? 'Sensor needs checking' : v?.sun ? `Peak ${Math.round(v.sun.v)} at ${v.sun.at}` : ''} line={v?.lines.solar} />}
         {!s.auto_check && s.batt != null && <Cell i="batt" n="Battery" v={num(s.batt, 'batt')} u="%" s={s.signal != null ? `Signal ${num(s.signal, 'signal')}%` : ''} />}</section>
       <section className="last24"><div className="legend"><h2>Last 24 hours</h2><span className="soft"><span><i className="k-line" />Temperature</span><span><i className="k-bar" />Rain{v ? `, ${v.total.toFixed(1)} mm` : ''}</span></span></div>{v ? <Chart make={make} height={240} label="Hourly temperature and rain of the last 24 hours" /> : <div style={{ height: 240 }} />}</section></>}
-    <CareLink s={s} />
     <Site s={s} inst={inst.data ?? NO_ROWS} />
     {others.length > 0 && <section className="others"><h2>Other stations</h2>{others.map((x) => <button className="inst go" key={x.pa + x.id} onClick={() => choose(x.pa, x.id)}><Icon n="rain" /><span>{x.name}<br /><small className="soft">{x.protected_area}</small></span><span>{STATE[state(x)]}</span><Icon n="arrow" s={18} /></button>)}</section>}</>;
 }

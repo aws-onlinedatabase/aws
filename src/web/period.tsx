@@ -4,9 +4,9 @@ import { periodRange } from '../shared/analysis.ts';
 import type { Row } from './api.ts';
 
 /** The period filter of Analysis and Report. It starts at the quarter of the last reading. */
-export function usePeriod(s: Row, start = '', /** before the year */ cy = '') {
+export function usePeriod(s: Row, start = '', /** before the year */ cy = '', /** chosen dates to start with */ dates0: { from: string; to: string } | null = null) {
   const last = s.ts ? dayOf(s.ts) : new Date().toISOString().slice(0, 10), top = Math.max(new Date().getFullYear(), +last.slice(0, 4), +start.slice(0, 4));
-  const [year, setYear] = useState(+(start || last).slice(0, 4)), [q, setQ] = useState(start ? +start[6] : Math.ceil(+last.slice(5, 7) / 3)), [own, setOwn] = useState<{ from: string; to: string } | null>(null);
+  const [year, setYear] = useState(+(start || last).slice(0, 4)), [q, setQ] = useState(start ? +start[6] : Math.ceil(+last.slice(5, 7) / 3)), [own, setOwn] = useState<{ from: string; to: string } | null>(dates0);
   const p = periodRange(q ? `${year}-Q${q}` : `${year}`), from = own ? own.from : p.from, to = own ? own.to : p.to, ok = !!from && !!to && from <= to;
   const pick = (k: number) => { setQ(k); setOwn(null); };
   const bar: ReactNode = <><select aria-label="Year" value={year} onChange={(e) => { setYear(+e.target.value); setOwn(null); }}>{Array.from({ length: Math.max(1, top - 2024) }, (_, i) => <option key={i} value={top - i}>{cy}{top - i}</option>)}</select>

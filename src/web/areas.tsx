@@ -61,7 +61,7 @@ const hello = () => { const h = new Date(Date.now() + 288e5).getUTCHours(); retu
 /** The first page of an account that sees several protected areas. `to` is the page that opens after the choice. */
 export function Areas({ areas, stations, alerts, last, to, choose }: { areas: Area[]; stations: Row[]; alerts: Row[]; last: string; to: string; choose: (code: string) => void }) {
   const who = (session.me?.name ?? '').trim().split(/\s+/)[0] || session.me?.username;
-  return <section className="areas"><h1>{hello()}, {who}</h1><p className="soft">{to ? `Choose a protected area to open its ${to}.` : 'Choose a protected area to work on.'} You can change it any time <span className="wide">at the top</span><span className="slim">with the Area button below</span>.</p><Tabs at="status" />
+  return <section className="areas"><h1>{hello()}, {who}</h1><p className="soft">{to ? `Choose a protected area to open its ${to}.` : 'Choose a protected area to work on.'} You can change it any time <span className="wide">at the top</span><span className="slim">under More, below</span>.</p><Tabs at="status" />
     <ul>{areas.map((p) => {
       const own = stations.filter((x) => x.pa === p.code), s = own.reduce<Row | undefined>((a, x) => (!a || (x.ts ?? 0) > (a.ts ?? 0) ? x : a), undefined), st = s && state(s), n = alerts.filter((x) => own.some((o) => o.auto_check && o.pa === x.pa && o.id === x.station_id)).length, now = s && latest(s), at = now?.ts;
       return <li key={p.code}><button className="acard" onClick={() => choose(p.code)}><Shape code={p.code} /><span className="abody">

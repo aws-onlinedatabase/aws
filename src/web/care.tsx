@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { addDays, api, longDay, mayEdit, openSettings, session, today, useApi, type Row } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { AddPhotos, PhotoPick, Strip, usePhotos, Viewer } from './photos.tsx';
@@ -11,17 +11,11 @@ const iconOf = (n: string): IconName => (/gauge|rain|funnel/i.test(n) ? 'drop' :
 const every = (m: number) => (EVERY.find(([n]) => n === m)?.[1] ?? `Every ${m} months`).toLowerCase();
 const noYear = (d: string) => (d.slice(0, 4) === today().slice(0, 4) ? longDay(d).replace(/, \d+$/, '') : longDay(d));
 const and = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
-/** The state of the care list in one line */
-export function careLine(tasks: Task[]): { text: string; late: boolean } {
-  if (!tasks.length) return { text: 'Set what to clean and check, and how often', late: false };
-  const t = tasks[0], n = dueIn(t, today()), soon = tasks.filter((x) => dueIn(x, today()) <= SOON).length;
-  return { text: soon > 1 ? `${soon} things are due` : `${t.name}, ${n < -1 || n > 60 ? `due ${noYear(t.next_on)}` : dueText(n).toLowerCase()}`, late: n < 0 };
-}
-/** The way from the Overview to Station care */
-export function CareLink({ s }: { s: Row }) {
-  const { data } = useApi<Care>(`care?station=${s.id}`), l = data && careLine(data.tasks);
-  if (!l || (!data.tasks.length && !mayEdit('care'))) return null;
-  return <a className="carel" href="#/care"><Icon n="shield" s={20} /><span><b>Station care</b><small className={l.late ? 'late' : ''}>{l.text}</small></span><Icon n="chev" s={16} /></a>;
+/** How many things are due today or late, for the menu. The page of Station care tells when its list changed. */
+export function useDue(s: Row | undefined) {
+  const { data, reload } = useApi<Care>(s ? `care?station=${s.id}` : null);
+  useEffect(() => { addEventListener('care', reload); return () => removeEventListener('care', reload); }, [reload]);
+  return data?.tasks.filter((t) => dueIn(t, today()) <= 0).length ?? 0;
 }
 
 function TaskForm({ s, t, done }: { s: Row; t: Task | null; done: () => void }) {
@@ -50,11 +44,11 @@ function VisitForm({ s, tasks, drive, done }: { s: Row; tasks: Task[]; drive: bo
 function Start({ s, reload }: { s: Row; reload: () => void }) {
   const [day, setDay] = useState(addDays(today(), 7)), [err, setErr] = useState<string | null>(null);
   return <section className="startc"><h2 className="sh2">Usual care of a weather station</h2><ul className="tasks">{USUAL.map((t) => <li key={t.name}><Icon n={iconOf(t.name)} s={20} /><span><b>{t.name}</b><small>{EVERY.find(([n]) => n === t.months)![1]}</small></span></li>)}</ul>
-    <form className="tools" onSubmit={(e) => { e.preventDefault(); api('care/usual', 'POST', { station: s.id, next_on: day }).then(reload, (x) => setErr(x.message)); }}><label>First visit <input type="date" required value={day} onChange={(e) => setDay(e.target.value)} /></label><button className="primary">Use this list</button></form><p className="soft">You can change each task and how often it is done.</p><Err e={err} /></section>;
+    <form className="tools" onSubmit={(e) => { e.preventDefault(); api('care/usual', 'POST', { station: s.id, next_on: day }).then(() => { reload(); dispatchEvent(new Event('care')); }, (x) => setErr(x.message)); }}><label>First visit <input type="date" required value={day} onChange={(e) => setDay(e.target.value)} /></label><button className="primary">Use this list</button></form><p className="soft">You can change each task and how often it is done.</p><Err e={err} /></section>;
 }
 export function CarePage({ s, reload: all }: { s: Row; reload: () => void }) {
   const { data, error, reload } = useApi<Care>(`care?station=${s.id}`), edit = mayEdit('care'), [open, setOpen] = useState<Task | 'new' | 'visit' | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(0), [pic, setPic] = useState<{ v: number; i: number } | null>(null), [add, setAdd] = useState(0);
-  const again = () => { reload(); all(); }, now = today(), tasks = data?.tasks ?? [], due = tasks.filter((t) => dueIn(t, now) <= SOON), bring = [...new Set(due.map((t) => USUAL.find((u) => u.name === t.name)?.bring).filter((x): x is string => !!x))];
+  const again = () => { reload(); all(); dispatchEvent(new Event('care')); }, now = today(), tasks = data?.tasks ?? [], due = tasks.filter((t) => dueIn(t, now) <= SOON), bring = [...new Set(due.map((t) => USUAL.find((u) => u.name === t.name)?.bring).filter((x): x is string => !!x))];
   const done = (t: Task) => { if (!confirm(`${t.name}: done today? The next date is set by itself.`)) return; setBusy(t.id); setErr(null); api('care/visit', 'POST', { station: s.id, date: now, tasks: [t.id] }).then(again, (e) => setErr(e.message)).finally(() => setBusy(0)); };
   const ends = s.subscription_ends as string | null, left = ends ? dueIn({ next_on: ends }, now) : 0;
   return <><div className="head"><div><h1>Station care</h1><p className="soft">{s.protected_area || s.name}</p></div>{edit && data && <div className="tools hidephone"><button className="primary" onClick={() => setOpen('visit')}><Icon n="plus" s={17} />Record a visit</button></div>}</div>
