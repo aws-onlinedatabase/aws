@@ -7,7 +7,7 @@ import { addDays, longDay, useApi, type Row } from './api.ts';
 import { Chart, type Theme } from './charts.tsx';
 import { Count } from './motion.tsx';
 import { Icon } from './icons.tsx';
-import { axis, bands, boxes, graphOf, INK, RAMP as PRINT, savePicture, step } from './picture.ts';
+import { axis, bands, boxes, graphOf, INK, SOFT, RAMP as PRINT, savePicture, step } from './picture.ts';
 import { Err } from './ui.tsx';
 
 /** One hue, light to dark: the darker, the higher the class. */
@@ -75,11 +75,11 @@ export function Head({ t, save }: { t: string; save: () => Promise<void> }) {
 
 /** `mj`: the sunlight energy of each 15 minutes, in MJ/m² */
 type Col = Key | 'hi' | 'mj';
-interface Graph { title: string; unit: string; kind: 'line' | 'bar' | 'sum'; lines: [name: string, col: Col, color: 0 | 1 | 2][]; /** what the ranges of the page are for, when they fit this graph */ fit?: string; /** arrows above the graph: where the wind blows to */ dir?: boolean }
+interface Graph { title: string; unit: string; kind: 'line' | 'bar' | 'sum'; lines: [name: string, col: Col, color: 0 | 1 | 2][]; /** what the ranges of the page are for, when they fit this graph */ fit?: string; /** arrows above the graph: where the wind blows to */ dir?: boolean; /** the next graph is the running total of this one, and can be drawn into it with its own scale on the right */ pair?: boolean; acc?: Graph }
 const line = (title: string, unit: string, col: Col, fit?: string): Graph => ({ title, unit, kind: 'line', lines: [[title, col, 0]], fit });
 const GAUGES: Graph['lines'] = [['ATMOS 41 G2', 'rain_atmos', 1], ['ECRN-100', 'rain_ecrn', 2]];
 const GRAPHS: Record<Measure['id'] | 'health', Graph[]> = {
-  rain: [{ title: 'Rain', unit: 'mm', kind: 'bar', lines: GAUGES }, { title: 'Rain, running total', unit: 'mm', kind: 'sum', lines: GAUGES },
+  rain: [{ title: 'Rain', unit: 'mm', kind: 'bar', lines: GAUGES, pair: true }, { title: 'Rain, running total', unit: 'mm', kind: 'sum', lines: GAUGES },
     { title: 'Strongest rain rate', unit: 'mm/h', kind: 'bar', lines: [['ATMOS 41 G2', 'rate_atmos', 1], ['ECRN-100', 'rate_ecrn', 2]] }, line('Drop counts, small drops', 'drops', 'drops'), line('Spoon tips, heavy rain', 'tips', 'spoon')],
   ltg: [{ title: 'Lightning strikes', unit: 'strikes', kind: 'bar', lines: [['Strikes', 'ltg', 1]] }, { title: 'Distance of the lightning', unit: 'km', kind: 'bar', lines: [['Distance', 'ltg_km', 0]] }],
   rainq: [line('Conductivity of the rain', 'mS/cm', 'rain_ec', 'the rain'), { title: 'Rain', unit: 'mm', kind: 'bar', lines: GAUGES }],
@@ -89,11 +89,15 @@ const GRAPHS: Record<Measure['id'] | 'health', Graph[]> = {
   temp: [{ title: 'Air temperature and dew point', unit: '°C', kind: 'line', lines: [['Air temperature', 'temp', 0], ['Dew point', 'dew', 1]], fit: 'the air temperature' }, { title: 'Highest and lowest in each 15 minutes', unit: '°C', kind: 'line', lines: [['Highest', 'tmax', 1], ['Lowest', 'tmin', 0]] }],
   hi: [line('Heat index', '°C', 'hi', 'the heat index')], rh: [line('Relative humidity', '%', 'rh', 'the humidity')],
   wind: [{ title: 'Wind speed and gust', unit: 'km/h', kind: 'line', lines: [['Wind speed', 'wspd', 0], ['Gust', 'gust', 1]], fit: 'the gust', dir: true }], press: [{ title: 'Atmospheric pressure', unit: 'hPa', kind: 'line', lines: [['ATMOS 41 G2', 'press', 0], ['Logger barometer', 'ref_press', 1]], fit: 'the pressure' }],
-  sun: [line('Solar radiation', 'W/m²', 'solar', 'the sunlight at noon'), { title: 'Solar energy, running total', unit: 'MJ/m²', kind: 'sum', lines: [['Solar energy', 'mj', 0]] },
-    { title: 'Reference evapotranspiration', unit: 'mm', kind: 'bar', lines: [['Reference ET', 'et0', 1]] }, { title: 'Evapotranspiration, running total', unit: 'mm', kind: 'sum', lines: [['Reference ET', 'et0', 1]] }],
+  sun: [{ title: 'Solar radiation', unit: 'W/m²', kind: 'line', lines: [['Solar radiation', 'solar', 1]], fit: 'the sunlight at noon', pair: true }, { title: 'Solar energy, running total', unit: 'MJ/m²', kind: 'sum', lines: [['Solar energy', 'mj', 0]] },
+    { title: 'Reference evapotranspiration', unit: 'mm', kind: 'bar', lines: [['Reference ET', 'et0', 1]], pair: true }, { title: 'Evapotranspiration, running total', unit: 'mm', kind: 'sum', lines: [['Reference ET', 'et0', 0]] }],
   soil: [line('Soil moisture', '%', 'vwc', 'the soil moisture')],
   health: [line('Battery voltage', 'mV', 'batt_mv'), line('Signal strength', '%', 'signal'), line('Tilt of the station', '°', 'tilt'), line('Battery charge', '%', 'batt'), { title: 'Temperature inside the equipment', unit: '°C', kind: 'line', lines: [['Logger', 'log_temp', 0], ['Humidity sensor', 'rhtemp', 1]] }],
 };
+/** Each graph with its running total in one, as in ZENTRA Cloud. */
+const joined = (l: Graph[]) => l.flatMap((x, i) => (x.pair ? [{ ...x, acc: l[i + 1] }] : l[i - 1]?.pair ? [] : [x]));
+/** Two gauges: the line of each total has the color and the name of its bars, so the legend names each gauge once. */
+const totalName = (x: Graph, n: string) => (x.lines.length > 1 ? n : `${n}, total`), nameOf = (x: Graph) => (!x.acc ? x.title : x.lines.length > 1 ? `${x.title} (bars) and running total (lines)` : `${x.title} and running total`), lasts = (a: (number | null)[]) => a.reduce((p, x) => x ?? p, null);
 const STEP = 900, start = (day: string) => Date.parse(day) / 1000 - 28800;
 export const clock = (i: number) => { const x = i % 96, h = x >> 2; return `${h % 12 || 12}:${String((x % 4) * 15).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 export type Values = Record<Col, (number | null)[]>;
@@ -120,11 +124,13 @@ function saveWeek(x: Graph, v: Values, list: string[], { s, m, usual }: About, a
   const data = x.lines.map(([, col]) => adder(x)(v[col]).slice(a, b + 1)), N = b - a + 1, when = (i: number) => `${short(list[Math.floor((a + i) / 96)])}, ${clock(a + i)}`, low = LOW[x.lines[0][1]];
   let L = 0, I = -1; data.forEach((q, l) => q.forEach((y, i) => { if (y != null && (I < 0 || (low ? y < data[L][I]! : y > data[L][I]!))) { L = l; I = i; } }));
   const fits = !!x.fit && !!m?.classes.length && (m.id !== 'press' || usual != null), bars = x.kind === 'bar', y = axis(data.flat(), bars || x.kind === 'sum', x.unit, !!low), top = I < 0 ? null : data[L][I]!, of = (q: number) => `${q.toLocaleString('en-US', { maximumFractionDigits: x.unit === 'mS/cm' ? 3 : /^(kPa|mm)$/.test(x.unit) ? 2 : 1 })}${x.unit === '%' || x.unit === '°' ? '' : ' '}${x.unit}`, gap = Math.ceil(N / 8 / 4) * 4;
-  return savePicture({ file: `${x.title}, ${s.protected_area || s.name}, ${list[0]}`, title: x.title, sub: `${s.protected_area || s.name} · ${N < list.length * 96 ? `${when(0)} to ${when(N - 1)}, ${list[0].slice(0, 4)}` : `${longDay(list[0])} to ${longDay(list.at(-1)!)}`}, every 15 minutes`,
-    say: top == null ? ['No readings', ''] : [`${x.kind === 'sum' ? 'Total' : (low ?? 'Highest')}: ${of(top)}`, `${x.lines.length > 1 ? `${x.lines[L][0]}, ` : ''}${when(I)}`],
-    graph: (t) => { const o = graphOf({ x: Array.from({ length: N }, (_, i) => (N > 192 || (a + i) % 96 === 0 ? short(list[Math.floor((a + i) / 96)]) : clock(a + i))), show: (i) => (N > 192 ? (a + i) % 96 === 0 : (a + i) % gap === 0), unit: x.unit, y, bars, band: fits ? bands(m!, y, usual) : [], legend: x.lines.length > 1,
+  const sums = x.acc?.lines.map(([, col]) => adder(x.acc!)(v[col]).slice(a, b + 1)) ?? [], end = lasts(sums[0] ?? []);
+  return savePicture({ file: `${nameOf(x)}, ${s.protected_area || s.name}, ${list[0]}`, title: nameOf(x), sub: `${s.protected_area || s.name} · ${N < list.length * 96 ? `${when(0)} to ${when(N - 1)}, ${list[0].slice(0, 4)}` : `${longDay(list[0])} to ${longDay(list.at(-1)!)}`}, every 15 minutes`,
+    say: top == null ? ['No readings', ''] : [`${x.kind === 'sum' ? 'Total' : (low ?? 'Highest')}: ${of(top)}`, `${x.lines.length > 1 ? `${x.lines[L][0]}, ` : ''}${when(I)}${x.acc && sums.length === 1 && end != null && N === list.length * 96 ? ` · Total: ${end.toFixed(1)} ${x.acc.unit}` : ''}`],
+    graph: (t) => { const o = graphOf({ x: Array.from({ length: N }, (_, i) => (N > 192 || (a + i) % 96 === 0 ? short(list[Math.floor((a + i) / 96)]) : clock(a + i))), show: (i) => (N > 192 ? (a + i) % 96 === 0 : (a + i) % gap === 0), unit: x.unit, y, bars, band: fits ? bands(m!, y, usual).map((q) => (x.acc ? { ...q, named: false } : q)) : [], legend: x.lines.length > 1 || !!x.acc,
       mark: top == null || x.kind === 'sum' ? undefined : { i: I, v: top, text: of(top), below: !!low },
       series: x.lines.map(([name, , c], i) => ({ name, type: bars ? 'bar' : 'line', data: data[i], showSymbol: false, color: t.s[c], lineStyle: { width: 2 }, barGap: '0%', barMinWidth: 1.5 })) });
+      if (x.acc) { const z = axis(sums.flat(), true, x.acc.unit), one = x.acc.lines.length === 1, ink = one ? t.s[x.acc.lines[0][2]] : SOFT; return { ...o, yAxis: [o.yAxis, { ...o.yAxis, position: 'right', min: z.min, max: z.max, interval: z.gap, name: one ? x.acc.unit : `total ${x.acc.unit}`, nameTextStyle: { ...o.yAxis.nameTextStyle, align: 'right', color: ink }, axisLabel: { ...o.yAxis.axisLabel, color: ink, formatter: (q: number) => q.toLocaleString('en-US') }, splitLine: { show: false } }], series: [...o.series, ...x.acc.lines.map(([name, , c], i) => ({ name: totalName(x, name), type: 'line', yAxisIndex: 1, data: sums[i], showSymbol: false, color: t.s[c], lineStyle: { width: 2.5 } }))] }; }
       return x.dir ? { ...o, grid: { ...o.grid, top: 84 }, legend: { ...o.legend, data: x.lines.map(([n]) => n) }, yAxis: [{ ...o.yAxis, nameGap: 30 }, HIDDEN], series: [...o.series, arrows(v, a, b, [1, 2, 4, 8, 12].find((k) => N / k <= 60) ?? 12, INK)] } : o; },
     boxes: fits ? boxes(m!, null) : undefined });
 }
@@ -132,19 +138,19 @@ function WeekChart({ x, v, list, s, m, usual }: { x: Graph; v: Values; list: str
   const [err, setErr] = useState<string | null>(null);
   const make = useCallback((t: Theme) => {
     const run = adder(x), ax = yAxis(t, { scale: x.kind === 'line' && x.unit !== '%', max: x.unit === '%' ? (y: { max: number }) => Math.max(100, Math.ceil(y.max)) : undefined });
-    return { animation: false, aria: { enabled: true }, grid: { left: 4, right: 14, top: x.dir ? 62 : 40, bottom: 4, containLabel: true },
-      legend: x.lines.length > 1 ? { data: x.lines.map(([n]) => n), left: 0, top: 2, itemWidth: 12, itemHeight: 4, icon: 'roundRect', textStyle: words(t) } : undefined,
+    return { animation: false, aria: { enabled: true }, grid: { left: 4, right: 14, top: x.acc ? 62 : x.dir ? 62 : 40, bottom: 4, containLabel: true },
+      legend: x.lines.length > 1 || x.acc ? { data: [...x.lines.map(([n]) => n), ...(x.acc && x.lines.length < 2 ? x.acc.lines.map(([n]) => totalName(x, n)) : [])], left: 0, top: 2, itemWidth: 12, itemHeight: 4, icon: 'roundRect', textStyle: words(t) } : undefined,
       toolbox: { right: 0, top: 4, padding: 0, itemSize: 28, itemGap: 2, iconStyle: { borderColor: t.soft, borderWidth: 1.2 }, emphasis: { iconStyle: { borderColor: t.s[1] } }, feature: { dataZoom: { yAxisIndex: 'none', icon: { zoom: TOOL.zoom, back: TOOL.undo }, title: { zoom: 'Zoom', back: 'Undo zoom' } }, mySave: { show: true, icon: TOOL.save, title: 'Download', onclick: (model: any) => {
         // The part on the screen, when it was enlarged
         const end = list.length * 96 - 1, on: number[] = model.getComponent('xAxis').axis.scale.getExtent(), a = Math.max(0, Math.round(on[0])), b = Math.min(end, Math.round(on[1]));
         setErr(null); saveWeek(x, v, list, { s, m, usual }, a, b > a ? b : end).catch((e) => setErr(`Not saved: ${e.message}`));
       } } } },
-      tooltip: { ...tip(t), formatter: (q: any) => `<b>${monthDay(list[Math.floor(q[0].dataIndex / 96)])}, ${clock(q[0].dataIndex)}</b>` + q.filter((y: any) => y.seriesType !== 'scatter').map((y: any) => `<br>${y.marker}${y.seriesName}: ${y.value == null ? 'no data' : `${y.value} ${x.unit}`}`).join('') + (x.dir && v.wdir[q[0].dataIndex] != null && (v.wspd[q[0].dataIndex] ?? 0) >= 2 ? `<br>From the ${spell(compass(v.wdir[q[0].dataIndex]!))}` : '') },
+      tooltip: { ...tip(t), formatter: (q: any) => `<b>${monthDay(list[Math.floor(q[0].dataIndex / 96)])}, ${clock(q[0].dataIndex)}</b>` + q.filter((y: any) => y.seriesType !== 'scatter').map((y: any) => `<br>${y.marker}${y.seriesName}${x.acc && x.lines.length > 1 && y.seriesIndex >= x.lines.length ? ', total' : ''}: ${y.value == null ? 'no data' : `${y.value} ${y.seriesIndex < x.lines.length ? x.unit : x.acc!.unit}`}`).join('') + (x.dir && v.wdir[q[0].dataIndex] != null && (v.wspd[q[0].dataIndex] ?? 0) >= 2 ? `<br>From the ${spell(compass(v.wdir[q[0].dataIndex]!))}` : '') },
       xAxis: xAxis(t, Array.from({ length: list.length * 96 }, (_, i) => i), { interval: (i: number) => i % 96 === 0, formatter: (i: string) => short(list[Math.floor(+i / 96)]) }),
-      yAxis: x.dir ? [ax, HIDDEN] : ax,
-      series: [...x.lines.map(([name, col, c]) => ({ name, type: x.kind === 'bar' ? 'bar' : 'line', data: run(v[col]), showSymbol: false, color: t.s[c], lineStyle: { width: 1.8 }, barGap: '0%', barMinWidth: 1.5 })), ...(x.dir ? [arrows(v, 0, list.length * 96 - 1, innerWidth < 700 ? 32 : 12, t.ink)] : [])] };
+      yAxis: x.dir ? [ax, HIDDEN] : x.acc ? [{ ...ax, name: x.unit, nameTextStyle: { ...words(t), align: 'left' } }, { ...yAxis(t, {}), position: 'right', alignTicks: true, splitLine: { show: false }, name: x.acc.lines.length > 1 ? `total ${x.acc.unit}` : x.acc.unit, nameTextStyle: { ...words(t), align: 'right' } }] : ax,
+      series: [...x.lines.map(([name, col, c]) => ({ name, type: x.kind === 'bar' ? 'bar' : 'line', data: run(v[col]), showSymbol: false, color: t.s[c], lineStyle: { width: 1.8 }, barGap: '0%', barMinWidth: 1.5 })), ...(x.acc?.lines.map(([name, col, c]) => ({ name: totalName(x, name), type: 'line', yAxisIndex: 1, data: adder(x.acc!)(v[col]), showSymbol: false, color: t.s[c], lineStyle: { width: 2.2 } })) ?? []), ...(x.dir ? [arrows(v, 0, list.length * 96 - 1, innerWidth < 700 ? 32 : 12, t.ink)] : [])] };
   }, [x, v, list, s, m, usual]);
-  return <div><h3>{x.title} ({x.unit})</h3>{x.dir && <p className="soft">The arrows point where the wind blows to.</p>}<Chart make={make} height={230} label={`${x.title}, every 15 minutes`} /><Err e={err} /></div>;
+  return <div><h3>{nameOf(x)}{x.acc ? '' : ` (${x.unit})`}</h3>{x.dir && <p className="soft">The arrows point where the wind blows to.</p>}<Chart make={make} height={230} label={`${x.title}, every 15 minutes`} /><Err e={err} /></div>;
 }
 function Totals({ v, list, unit, title }: { v: (number | null)[]; list: string[]; unit: string; title: string }) {
   const t = list.map((_, i) => { const p = v.slice(i * 96, i * 96 + 96); return p.every((x) => x == null) ? null : p.reduce<number>((a, x) => a + (x ?? 0), 0); });
@@ -189,10 +195,11 @@ export function useWeek(s: Row, w: string[]) {
 }
 function Week({ s, id, list, at, go, g, m, usual }: { m: Measure | null; usual: number | null; s: Row; id: Measure['id'] | 'health'; list: string[][]; at: number; go: (i: number) => void; g: Gauge }) {
   const w = list[at], { v, error } = useWeek(s, w);
-  const has = (x: Graph) => x.lines.some(([, c]) => v![c].some((y) => y != null)), show = v ? GRAPHS[id].filter(has) : [];
+  const has = (x: Graph) => x.lines.some(([, c]) => v![c].some((y) => y != null)), [one, setOne] = useState(() => localStorage.getItem('week-one') !== '0'), pairs = GRAPHS[id].some((x) => x.pair), show = v ? (one ? joined(GRAPHS[id]) : GRAPHS[id]).filter(has) : [];
+  const pick = (x: boolean) => { setOne(x); localStorage.setItem('week-one', x ? '1' : '0'); };
   return <section className="msec"><div className="head"><div><h2>One week, every 15 minutes</h2><p className="soft">{id === 'health' ? 'Problems here explain gaps and wrong readings.' : 'To enlarge a part, select the zoom button of a graph, then drag across that part.'}</p></div>
       <div className="tools"><button disabled={!at} aria-label="Previous week" onClick={() => go(at - 1)}>Previous</button><select aria-label="Week" value={at} onChange={(e) => go(+e.target.value)}>{list.map((x, i) => <option key={i} value={i}>{short(x[0])} to {short(x.at(-1)!)}</option>)}</select><button disabled={at === list.length - 1} aria-label="Next week" onClick={() => go(at + 1)}>Next</button></div></div>
     <Err e={error} />{!v && !error && <p className="soft">Loading…</p>}{v && !show.length && <p className="soft">No readings in this week.</p>}
-    {v && show.length > 0 && <><div className={show.length > 1 ? 'mgrid' : ''}>{show.map((x) => <WeekChart key={x.title} x={x} v={v} list={w} s={s} m={m} usual={usual} />)}</div>
+    {v && show.length > 0 && <>{pairs && <div className="seg cseg" role="group" aria-label="How to show the running total"><button aria-pressed={one} onClick={() => pick(true)}>One graph</button><button aria-pressed={!one} onClick={() => pick(false)}>Two graphs</button></div>}<div className={show.length > 1 ? 'mgrid' : ''}>{show.map((x) => <WeekChart key={x.title} x={x} v={v} list={w} s={s} m={m} usual={usual} />)}</div>
       {id === 'rain' && ([g, g === 'rain_atmos' ? 'rain_ecrn' : 'rain_atmos'] as Gauge[]).map((k) => v[k].some((x) => x != null) && <Totals key={k} v={v[k]} list={w} unit="mm" title={`${gaugeName(k)} rain`} />)}{id === 'sun' && v.mj.some((x) => x != null) && <Totals v={v.mj} list={w} unit="MJ/m²" title="Solar energy" />}{id === 'sun' && v.et0.some((x) => x != null) && <Totals v={v.et0} list={w} unit="mm" title="Evapotranspiration, the water lost to the air" />}{id === 'wind' && <Rose v={v} s={s} list={w} />}</>}</section>;
 }
