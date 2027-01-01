@@ -30,8 +30,7 @@ export function usePull(close: () => void) {
   return useCallback((el: HTMLElement | null) => {
     if (!el) return;
     let x0 = 0, y0 = 0, t0 = 0, dy = 0, on: boolean | null = false;
-    const fixed = () => getComputedStyle(el).position === 'fixed';
-    const start = (e: TouchEvent) => { on = e.touches.length === 1 && el.scrollTop <= 0 && fixed() ? null : false; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = e.timeStamp; dy = 0; };
+    const start = (e: TouchEvent) => { on = e.touches.length === 1 && el.scrollTop <= 0 ? null : false; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = e.timeStamp; dy = 0; };
     const move = (e: TouchEvent) => {
       if (on === false) return;
       const y = e.touches[0].clientY - y0;
