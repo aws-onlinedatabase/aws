@@ -18,12 +18,12 @@ export const GUIDE: Part[] = [
   ] },
   { id: 'data', name: 'Data and report', ok: () => mayEdit('events') || mayEdit('report-texts'), steps: [
     ['Bring in the readings', <>Where the ZENTRA sync is on, the readings arrive by themselves. If not, open <b>Database</b>, <b>Zentra</b>, then the <b>Import CSV</b> icon and choose the file from ZENTRA Cloud. Importing the same file twice does not create duplicates.</>],
-    ['Care for the station', <>On the <b>Overview</b>, open <b>Station care</b>. It lists what to clean and check. Tap <b>Done</b>, or <b>Record a visit</b>, and the next date is set by itself.</>],
+    ['Care for the station', <>On the <b>Overview</b>, open <b>Station care</b>. It lists what to clean and check. Tap <b>Done</b>, or <b>Record a visit</b>, and the next date is set by itself. Photos can be added to each visit.</>],
     ['Record the events', <><b>Database</b>. Add the disasters, the programs, activities and projects, and the data requests of the quarter. They go into the report.</>],
     ['Open the report', <><b>Report</b>. Choose the year and the quarter, or <b>Year</b>. The tables and graphs are filled in from the readings.</>],
     ['Complete what is missing', <>Under <b>Report parts</b>, a yellow dot marks a detail that is left. Tap it to write it. If the AI Assistant is on, it can write a draft for some parts. Read and correct the draft before you approve it.</>],
     ['Download the report', <>Untick the parts you do not need, then <b>Generate Word</b>. Check the file before you submit it, then tap <b>Mark as submitted</b>.</>],
-    ['Send the monthly report', <><b>Report</b>, <b>Monthly</b>. The visit from <b>Station care</b>, the condition of the station and the weather of the month before are filled in. Set the names once, tap <b>Generate Word</b>, then paste the photos on the last page.</>],
+    ['Send the monthly report', <><b>Report</b>, <b>Monthly</b>. The visit from <b>Station care</b>, the condition of the station and the weather of the month before are filled in. Set the names once, tap <b>Generate Word</b>, then check the file. Photos of the visit are added by themselves. Without Google Drive, paste them on the last page.</>],
   ] },
   { id: 'admin', name: 'Admin', ok: admin, steps: [
     ['Choose the protected area', <>Choose it when the app opens. To change it, use the list at the top on a computer, or the <b>Area</b> button on a phone.</>],

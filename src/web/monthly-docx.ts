@@ -2,6 +2,8 @@ import { AlignmentType, BorderStyle, Document, Footer, Header, HeightRule, Image
 import { battText, FILL, LOW_SIGNAL, pagesOf, shortDay, tiltText, type Report } from '../shared/monthly.ts';
 import { monthName } from '../shared/month.ts';
 import type { Shot } from './sheet.ts';
+import { photoUrl } from './photos.tsx';
+import { ON_PAGE, type Photo } from '../shared/photos.ts';
 import iso from './letterhead/iso.jpg';
 import bagong from './letterhead/bagong-pilipinas.png';
 import denr from './letterhead/denr.png';
@@ -13,6 +15,13 @@ const get = async (u: string) => { const r = await fetch(u); if (!r.ok) throw ne
 const runs = (t: string, o: IRunOptions = {}) => t.split(/(\[TO FILL IN\])/).filter(Boolean).map((x) => new TextRun({ ...o, text: x, ...(x === FILL ? { highlight: 'yellow' as const, bold: true } : {}) }));
 const p = (t: string, o: IRunOptions = {}, q: IParagraphOptions = {}) => new Paragraph({ ...q, children: runs(t, o) });
 const pic = (data: Uint8Array, type: 'png' | 'jpg', width: number, height: number, alt: string) => new ImageRun({ type, data, transformation: { width, height }, altText: { name: alt, title: alt, description: alt } });
+/** A photo that fits its box, as JPG whatever it was */
+async function picture(x: Photo, w: number, h: number) {
+  const r = await fetch(photoUrl(x)); if (!r.ok) throw new Error('a photo could not be loaded from Google Drive');
+  const b = await createImageBitmap(await r.blob()), k = Math.min(w / b.width, h / b.height), c = document.createElement('canvas'), z = Math.min(1, 1400 / Math.max(b.width, b.height)); c.width = Math.round(b.width * z); c.height = Math.round(b.height * z); c.getContext('2d')!.drawImage(b, 0, 0, c.width, c.height);
+  const j = await new Promise<Blob>((ok, no) => c.toBlob((y) => (y ? ok(y) : no(new Error('a photo could not be read'))), 'image/jpeg', 0.86));
+  return pic(new Uint8Array(await j.arrayBuffer()), 'jpg', Math.round(b.width * k), Math.round(b.height * k), x.caption || 'Photo of the visit');
+}
 type Kid = Paragraph | Table;
 const cell = (children: Kid[], w: number, o: object = {}) => new TableCell({ children, width: { size: w, type: WidthType.DXA }, borders: no, margins: { top: 0, bottom: 0, left: 0, right: 0 }, ...o });
 const table = (rows: TableRow[], w: number[]) => new Table({ rows, columnWidths: w, width: { size: w.reduce((a, b) => a + b, 0), type: WidthType.DXA }, borders: bare });
@@ -21,7 +30,7 @@ const S = (n: number, o: IRunOptions = {}): IRunOptions => ({ font: 'Arial', siz
 const line = (t: string[], w: number[], f: (i: number) => IRunOptions) => new TableRow({ cantSplit: true, children: t.map((x, i) => cell([p(x, f(i))], w[i], { borders: { ...no, bottom: HAIR }, margins: { top: 45, bottom: 45, left: 0, right: 60 } })) });
 
 export async function monthlyDocx(r: Report, shot: Shot | null, on: Set<string>): Promise<Blob> {
-  const [a, b, c] = await Promise.all([get(denr), get(bagong), get(iso)]), list = pagesOf(on), f = r.form, T = (n: number, o: IRunOptions = {}): IRunOptions => ({ font: 'Times New Roman', size: n, ...o });
+  const [a, b, c] = await Promise.all([get(denr), get(bagong), get(iso)]), list = pagesOf(on, r.photos.length), f = r.form, T = (n: number, o: IRunOptions = {}): IRunOptions => ({ font: 'Times New Roman', size: n, ...o });
   const head = new Header({ children: [table([new TableRow({ children: [cell([new Paragraph({ children: [pic(a, 'png', 60, 59, 'DENR')] })], 1150), cell([p('DEPARTMENT OF ENVIRONMENT AND NATURAL RESOURCES', T(23, { bold: true }), { alignment: AlignmentType.CENTER }), p('KAGAWARAN NG KAPALIGIRAN AT LIKAS NA YAMAN', T(19, { bold: true }), { alignment: AlignmentType.CENTER })], W - 2300, { verticalAlign: VerticalAlign.CENTER }), cell([new Paragraph({ alignment: AlignmentType.RIGHT, children: [pic(b, 'png', 60, 60, 'Bagong Pilipinas')] })], 1150)] })], [1150, W - 2300, 1150]),
     new Paragraph({ border: { top: { style: BorderStyle.SINGLE, size: 12, color: '002A5C', space: 1 } }, spacing: { before: 60, after: 0, line: 120, lineRule: 'exact' }, children: [] })] });
   const foot = new Footer({ children: [table([new TableRow({ children: [cell([new Paragraph({ children: [new TextRun({ ...S(15, { color: SOFT }), children: ['Page ', PageNumber.CURRENT, ' of ', PageNumber.TOTAL_PAGES] })] })], 2300, { verticalAlign: VerticalAlign.BOTTOM }), cell([f.address, f.email].filter(Boolean).map((x) => p(x, T(18), { alignment: AlignmentType.CENTER })).concat(f.address || f.email ? [] : [p('', T(18))]), W - 4600, { verticalAlign: VerticalAlign.BOTTOM }), cell([new Paragraph({ alignment: AlignmentType.RIGHT, children: [pic(c, 'jpg', 84, 47, 'ISO 9001')] })], 2300)] })], [2300, W - 4600, 2300]), gap(20)] });
@@ -42,8 +51,8 @@ export async function monthlyDocx(r: Report, shot: Shot | null, on: Set<string>)
     ...(!on.has('weather') ? [] : [h(`Weather in ${monthName(r.weather)}`), ...(shot ? [new Paragraph({ children: [pic(Uint8Array.from(atob(shot.url.split(',')[1]), (x) => x.charCodeAt(0)), 'png', shot.w, shot.h, `Rain and temperature in ${monthName(r.weather)}`)] })] : [p('The station has no readings in this month.', S(17, { color: SOFT }))])]),
     gap(160), table([new TableRow({ cantSplit: true, children: [sign('Prepared by', f.by, f.byRole, W / 3), sign('Reviewed by', f.reviewed, f.reviewedRole, W / 3), sign('Noted by', f.noted, f.notedRole, W / 3)] })], [W / 3, W / 3, W / 3])];
   // the photos are pasted in the boxes
-  const half = W / 2, box = { ...HAIR, color: 'B9C6D2' }, photos = [1, 3, 5].flatMap((k) => [new TableRow({ height: { value: 3500, rule: HeightRule.ATLEAST }, cantSplit: true, children: [k, k + 1].map(() => cell([p('Paste a photo here', S(17, { color: '8796A4' }), { alignment: AlignmentType.CENTER })], half, { verticalAlign: VerticalAlign.CENTER, borders: { top: box, bottom: box, left: box, right: box } })) }), new TableRow({ cantSplit: true, children: [k, k + 1].map((i) => cell([p(`Photo ${i}.`, S(17))], half, { margins: { top: 60, bottom: 160, left: 40, right: 40 } })) })]);
-  const page = [new Paragraph({ pageBreakBefore: list[0] !== 'photos', spacing: { before: 60 }, children: runs('Photo documentation', S(26, { bold: true })) }), p(r.days ? `Monthly inspection and maintenance, ${r.days}, ${r.month.slice(0, 4)}` : 'Monthly inspection and maintenance', S(17, { color: SOFT }), { spacing: { after: 160 } }), table(photos, [half, half])];
+  const half = W / 2, box = { ...HAIR, color: 'B9C6D2' }, pics = list.includes('photos') ? await Promise.all(r.photos.map((x) => picture(x, 330, 222))) : [], rows = (ks: number[]) => ks.flatMap((k) => [new TableRow({ height: { value: 3500, rule: HeightRule.ATLEAST }, cantSplit: true, children: [k, k + 1].map((i) => cell([pics[i - 1] ? new Paragraph({ alignment: AlignmentType.CENTER, children: [pics[i - 1]] }) : p(pics.length ? '' : 'Paste a photo here', S(17, { color: '8796A4' }), { alignment: AlignmentType.CENTER })], half, { verticalAlign: VerticalAlign.CENTER, borders: { top: box, bottom: box, left: box, right: box } })) }), new TableRow({ cantSplit: true, children: [k, k + 1].map((i) => cell([p(pics.length && !pics[i - 1] ? '' : `Photo ${i}. ${r.photos[i - 1]?.caption ?? ''}`.trim(), S(17))], half, { margins: { top: 60, bottom: 160, left: 40, right: 40 } })) })]);
+  const page = list.filter((x) => x.startsWith('photos')).flatMap((id, n) => [new Paragraph({ pageBreakBefore: list[0] !== id, spacing: { before: 60 }, children: runs('Photo documentation', S(26, { bold: true })) }), p(r.days ? `Monthly inspection and maintenance, ${r.days}, ${r.month.slice(0, 4)}` : 'Monthly inspection and maintenance', S(17, { color: SOFT }), { spacing: { after: 160 } }), table(rows([1, 3, 5].map((k) => k + n * ON_PAGE).filter((k) => !pics.length || k <= pics.length)), [half, half])]);
   return Packer.toBlob(new Document({ title: `Monthly AWS Maintenance Report, ${r.area}, ${monthName(r.month)}`, creator: 'Automated Weather Station', styles: { default: { document: { run: { font: 'Arial', size: 20 }, paragraph: { spacing: { before: 0, after: 0 } } } } },
     sections: [{ properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1500, bottom: 1250, left: 778, right: 778, header: 440, footer: 320 } } }, headers: { default: head }, footers: { default: foot }, children: [...(list.includes('memo') ? memo : []), ...(list.includes('report') ? [...(list[0] === 'memo' ? [new Paragraph({ pageBreakBefore: true, spacing: { line: 20, lineRule: 'exact' }, children: [] })] : []), ...body] : []), ...(list.includes('photos') ? page : [])] }] }));
 }

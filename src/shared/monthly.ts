@@ -1,5 +1,6 @@
 import type { Daily, Gauge } from './analysis.ts';
 import type { Visit } from './care.ts';
+import { ON_PAGE, type Photo } from './photos.ts';
 import { dryRun, grid, lastDay, monthName, moveMonth, WET, complete } from './month.ts';
 
 export const FILL = '[TO FILL IN]';
@@ -15,7 +16,7 @@ export const FORM: Form = { to: 'The PENR Officer', toPlace: 'Ilocos Sur', from:
 export interface Check { day: string; batt: number | null; tilt: number | null; signal: number | null }
 export interface Report {
   month: string; weather: string; area: string; place: string; date: string; subject: string; form: Form; memo: string[]; say: string; auto: { say: string; memo: string };
-  days: string; done: string[]; people: string; notes: string; checks: Check[]; tools: Tool[];
+  days: string; done: string[]; people: string; notes: string; checks: Check[]; tools: Tool[]; photos: Photo[];
 }
 
 const fmt = (d: string, o: Intl.DateTimeFormatOptions) => new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', ...o }), only = (m: string) => monthName(m).split(' ')[0];
@@ -35,8 +36,8 @@ export const startOf = (visits: Visit[], m: string) => { const a = `${moveMonth(
 
 export const battText = (v: number | null) => (v == null ? '–' : `${Math.round(v)}%`), tiltText = (v: number | null) => (v == null ? '–' : `${v.toFixed(1)}°`);
 export const LOW_SIGNAL = 50;
-/** The pages of the chosen parts: the maintenance, the instruments and the weather share one. */
-export const pagesOf = (on: Set<string>) => [on.has('memo') && 'memo', ['care', 'tools', 'weather'].some((x) => on.has(x)) && 'report', on.has('photos') && 'photos'].filter((x): x is string => !!x);
+/** The pages of the chosen parts: the maintenance, the instruments and the weather share one. Each page has six photos. */
+export const pagesOf = (on: Set<string>, photos = 0) => [on.has('memo') && 'memo', ['care', 'tools', 'weather'].some((x) => on.has(x)) && 'report', ...(on.has('photos') ? Array.from({ length: Math.max(1, Math.ceil(photos / ON_PAGE)) }, (_, i) => `photos${i || ''}`) : [])].filter((x): x is string => !!x);
 
 export function report(i: MonthIn): Report {
   const m = i.month, name = only(m), mine = i.visits.filter(inMonth(m)).sort((a, b) => a.date.localeCompare(b.date)), dates = [...new Set(mine.map((v) => v.date))], by = new Map(i.days.map((d) => [d.day, d]));
@@ -54,7 +55,7 @@ export function report(i: MonthIn): Report {
   if (off.length && off.length === i.tools.length) memo[1] = memo[1].replace(' The other instruments are operational.', '');
   const auto = { say: say.join(' '), memo: memo.join('\n') };
   return { month: m, weather: weatherMonth(m), area: i.area, place: i.place, date: fmt(i.today, { day: 'numeric' }) + ' ' + monthName(i.today.slice(0, 7)), subject: `Submission of Monthly Maintenance Report of the Installed Automated Weather Station (AWS) in ${i.area}`.toUpperCase(), form: i.form, auto,
-    memo: (i.memo ?? auto.memo).split('\n').map((x) => x.trim()).filter(Boolean), say: i.say ?? auto.say, days, done, people: [...new Set(mine.map((v) => v.people || v.by_name || '').filter(Boolean))].join('; '), notes: mine.map((v) => v.note).filter(Boolean).join(' '), checks, tools: i.tools };
+    memo: (i.memo ?? auto.memo).split('\n').map((x) => x.trim()).filter(Boolean), say: i.say ?? auto.say, days, done, people: [...new Set(mine.map((v) => v.people || v.by_name || '').filter(Boolean))].join('; '), notes: mine.map((v) => v.note).filter(Boolean).join(' '), checks, tools: i.tools, photos: mine.flatMap((v) => v.photos ?? []) };
 }
 
 const nums = (d: Daily[], k: keyof Daily) => d.flatMap((r) => (r[k] == null ? [] : [r[k] as number]));

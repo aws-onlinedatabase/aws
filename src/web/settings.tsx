@@ -11,6 +11,7 @@ import { allow, MIN_PASSWORD, ROLE_NAME, SET_ROLES, type Perm, type Roles } from
 import { DEFAULT_LIMITS } from '../shared/rules.ts';
 
 import { AiSet } from './ai.tsx';
+import { DriveSet } from './drive.tsx';
 import { InstallApp, Notifications } from './push.tsx';
 import { Import } from './database.tsx';
 import { CHECK_EVERY, SYNC_AT, SYNC_EVERY } from '../shared/params.ts';
@@ -256,7 +257,7 @@ interface Section { id: string; label: string; icon: IconName; ok: () => boolean
 const GROUPS: Section[][] = [
   [{ id: 'account', label: 'Account', icon: 'user', ok: () => true, el: () => <Account /> }, { id: 'look', label: 'Appearance', icon: 'palette', ok: () => true, el: () => <Appearance /> }, { id: 'app', label: 'Install app', icon: 'down', ok: () => true, el: () => <InstallApp /> }, { id: 'notify', label: 'Notifications', icon: 'phone', ok: () => true, el: () => <Notifications /> }],
   [{ id: 'title', label: 'Title and Logo', icon: 'image', ok: admin, el: (c) => <Title c={c} /> }, { id: 'about', label: 'About', icon: 'info', ok: () => true, el: (c) => <About c={c} /> }],
-  [{ id: 'zentra', label: 'ZENTRA', icon: 'cloud', ok: () => has('st_zentra'), el: (c) => <Zentra c={c} /> }, { id: 'ai', label: 'AI Assistant', icon: 'ai', ok: admin, el: () => <AiSet /> }, { id: 'stations', label: 'Stations and instruments', icon: 'rain', area: true, ok: () => has('st_station'), el: (c) => <Stations c={c} /> }, { id: 'alerts', label: 'Alerts', icon: 'bell', area: true, ok: () => has('st_alerts'), el: (c) => <AlertSet c={c} /> }, { id: 'map', label: 'Map', icon: 'pin', area: true, ok: () => has('st_map'), el: (c) => <MapSet c={c} /> }],
+  [{ id: 'zentra', label: 'ZENTRA', icon: 'cloud', ok: () => has('st_zentra'), el: (c) => <Zentra c={c} /> }, { id: 'ai', label: 'AI Assistant', icon: 'ai', ok: admin, el: () => <AiSet /> }, { id: 'drive', label: 'Google Drive', icon: 'layers', ok: admin, el: () => <DriveSet /> }, { id: 'stations', label: 'Stations and instruments', icon: 'rain', area: true, ok: () => has('st_station'), el: (c) => <Stations c={c} /> }, { id: 'alerts', label: 'Alerts', icon: 'bell', area: true, ok: () => has('st_alerts'), el: (c) => <AlertSet c={c} /> }, { id: 'map', label: 'Map', icon: 'pin', area: true, ok: () => has('st_map'), el: (c) => <MapSet c={c} /> }],
   [{ id: 'users', label: 'Users', icon: 'users', wide: true, ok: admin, el: (c) => <Accounts areas={c.areas} /> }, { id: 'roles', label: 'Role Manager', icon: 'shield', ok: admin, el: () => <RoleManager /> }, { id: 'mail', label: 'Email', icon: 'mail', ok: admin, el: () => <MailSet /> }],
   [{ id: 'usage', label: 'Usage', icon: 'gauge', ok: admin, el: () => <Usage /> }, { id: 'storage', label: 'Storage', icon: 'db', ok: admin, el: () => <Storage /> }, { id: 'backup', label: 'Backup & Restore', icon: 'box', area: true, ok: admin, el: (c) => <Backup c={c} /> }, { id: 'activity', label: 'Activity log', icon: 'clock', ok: admin, el: (c) => <Activity c={c} /> }],
 ];

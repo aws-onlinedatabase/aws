@@ -38,7 +38,7 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown)
 }
 async function ask<T>(path: string, method: string, body?: unknown): Promise<T> {
   // The server gives non-administrators their own protected area whatever is sent here.
-  if (session.pa && !/[?&]pa=/.test(path) && !/^(auth\/|users|overview|site|video|roles|storage|usage|activity|area-name|all-areas|zentra-add|mail|ai-settings)/.test(path)) path += `${path.includes('?') ? '&' : '?'}pa=${session.pa}`;
+  if (session.pa && !/[?&]pa=/.test(path) && !/^(auth\/|users|overview|site|video|roles|storage|usage|activity|area-name|all-areas|zentra-add|mail|ai-settings|drive)/.test(path)) path += `${path.includes('?') ? '&' : '?'}pa=${session.pa}`;
   const r = await fetch('/api/' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: `The server answered HTTP ${r.status}.` })) as any;
   if (r.status === 401 && !path.startsWith('auth/')) dispatchEvent(new Event('signed-out'));

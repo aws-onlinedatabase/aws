@@ -13,6 +13,8 @@ import { addMonths, USUAL } from '../src/shared/care.ts';
 import { finished } from '../src/shared/quarter.ts';
 import { remind } from '../src/worker/care.ts';
 import { KEYS } from '../src/shared/params.ts';
+import { generateKeyPairSync } from 'node:crypto';
+import { google, ROOT } from './google.ts';
 
 let env: Env, close: () => Promise<void>;
 const cookies: Record<string, string> = {}, PW = 'long test password';
@@ -655,7 +657,7 @@ describe('station care, report tracker and all areas', () => {
     c = (await call('lbpl', `care?station=${st}`)).body; expect(c.tasks.find((t: any) => t.id === g.id).next_on).toBe(addMonths(day(0), 1));
     expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean it', months: 5, next_on: day(3) })).status).toBe(400);
     expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean the rain gauge', months: 6, next_on: day(3) })).status).toBe(200);
-    expect((await call('bessang', `care?station=${st}`)).body).toEqual({ tasks: [], visits: [] });
+    expect((await call('bessang', `care?station=${st}`)).body).toEqual({ tasks: [], visits: [], drive: false });
     expect((await call('bessang', 'care/visit', 'POST', { station: st, date: day(0), other: 'x' })).status).toBe(400);
     expect((await call('lbpl', `care/${c.visits.at(-1).id}/visit`, 'DELETE')).status).toBe(200);
     expect((await call('lbpl', `care?station=${st}`)).body.visits.length).toBe(c.visits.length - 1);
@@ -679,5 +681,74 @@ describe('station care, report tracker and all areas', () => {
     expect((await call('lbpl', 'all-areas?from=2025-11-01&to=2025-11-30')).status).toBe(403); expect((await call('admin', 'all-areas?from=2025-01-01&to=2025-12-31')).status).toBe(400);
     const a = (await call('admin', 'all-areas?from=2025-11-01&to=2025-11-30')).body; expect(a.find((x: any) => x.pa === 'LBPL').days.some((d: any) => d.station_id === st)).toBe(true);
     expect((await call('lbpl', `stations/${st}/hours?at=${T}`)).body).toEqual([{ h: ((T + 28800) / 3600) % 24 | 0, hi: 25, n: 1 }]);
+  });
+});
+
+describe('photos of visits in Google Drive', () => {
+  const st = 'z6-111', date = '2026-12-04', jpg = (n = 3000) => { const b = new Uint8Array(n); b.set([0xff, 0xd8, 0xff]); return b; }, pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+  const file = JSON.stringify({ type: 'service_account', client_email: 'photos@aws-test.iam.gserviceaccount.com', private_key: pem });
+  const raw = (who: string, path: string, method = 'GET', body?: BodyInit, type = 'image/jpeg') => (worker.fetch as any)(new Request('https://x/api/' + path, { method, headers: { Cookie: cookies[who] ?? '', ...(body ? { 'Content-Type': type } : {}) }, body }), env, {}) as Promise<Response>;
+  const visits = async (who = 'lbpl') => (await call(who, `care?station=${st}`)).body.visits as any[], up = (id: number, uid = crypto.randomUUID(), who = 'lbpl', b = jpg()) => raw(who, `care/${id}/photo?uid=${uid}&caption=Before`, 'POST', b);
+  let g: Awaited<ReturnType<typeof google>>, visit = 0;
+  beforeAll(async () => { g = await google(); env.DRIVE_TEST_URL = g.url; });
+  afterAll(() => g.close());
+
+  it('connects a shared drive, for administrators only, and keeps the key secret', async () => {
+    visit = (await call('lbpl', 'care/visit', 'POST', { station: st, date, tasks: [], other: 'Cleaned the panel' })).body.id; expect(visit).toBeGreaterThan(0);
+    expect((await up(visit)).status).toBe(503);
+    for (const m of ['GET', 'PUT', 'DELETE']) expect((await call('lbpl', 'drive', m, m === 'PUT' ? { key: file, root: ROOT } : undefined)).status).toBe(403);
+    expect((await call('admin', 'drive', 'PUT', { root: ROOT })).body.error).toMatch(/key file first/);
+    expect((await call('admin', 'drive', 'PUT', { root: ROOT, key: '{}' })).body.error).toMatch(/not the key file/);
+    expect((await call('admin', 'drive', 'PUT', { root: 'my-own-folder', key: file })).body.error).toMatch(/shared drive/);
+    g.on.member = false; expect((await call('admin', 'drive', 'PUT', { root: ROOT, key: file })).body.error).toMatch(/photos@aws-test/); g.on.member = true;
+    expect((await call('admin', 'drive')).body).toEqual({ email: null, root: '', name: '' });
+    const r = await call('admin', 'drive', 'PUT', { root: `https://drive.google.com/drive/folders/${ROOT}?usp=sharing`, key: file });
+    expect(r.body).toEqual({ email: 'photos@aws-test.iam.gserviceaccount.com', root: ROOT, name: 'AWS' });
+    expect(JSON.stringify((await call('admin', 'drive')).body)).not.toContain('PRIVATE');
+    expect(JSON.stringify((await env.DB.prepare('SELECT * FROM site_settings').all()).results)).not.toContain('PRIVATE KEY');
+  });
+  it('saves photos in the folder of the month, once each', async () => {
+    const uid = crypto.randomUUID(); expect((await up(visit, uid)).status).toBe(200); expect((await up(visit, uid)).status).toBe(200); expect((await up(visit)).status).toBe(200);
+    expect([...g.files.values()].filter((f) => f.bytes).map(g.pathOf)).toEqual(['LBPL/Station Care/2026/12 December/z6-111_2026-12-04_1.jpg', 'LBPL/Station Care/2026/12 December/z6-111_2026-12-04_2.jpg']);
+    const v = (await visits('look')).find((x) => x.id === visit); expect(v.photos.map((p: any) => p.caption)).toEqual(['Before', 'Before']);
+    const r = await raw('look', `care/${uid}/photo?size=small`); expect([r.status, r.headers.get('Content-Type'), (await r.arrayBuffer()).byteLength]).toEqual([200, 'image/jpeg', 3000]);
+  });
+  it('refuses other accounts, other areas and files that are not photos', async () => {
+    const [p] = (await visits()).find((x) => x.id === visit).photos;
+    expect((await up(visit, undefined, 'look')).status).toBe(403); expect((await up(visit, undefined, 'bessang')).status).toBe(404);
+    expect((await raw('bessang', `care/${p.uid}/photo`)).status).toBe(404); expect((await raw('nobody', `care/${p.uid}/photo`)).status).toBe(401); expect((await raw('bessang', `care/${p.uid}/photo?pa=LBPL`)).status).toBe(403);
+    expect((await call('look', `care/${p.uid}/photo`, 'DELETE')).status).toBe(403);
+    expect((await up(visit, undefined, 'lbpl', new Uint8Array(500))).status).toBe(400); expect((await raw('lbpl', `care/${visit}/photo?uid=${crypto.randomUUID()}`, 'POST', jpg(), 'text/plain')).status).toBe(400);
+    expect((await raw('lbpl', 'care/visit', 'POST', jpg())).status).toBe(400);
+  });
+  it('finds its folder again after someone deleted it, and keeps the visit when Google fails', async () => {
+    for (const f of g.files.values()) if (f.name === '12 December') f.trashed = true;
+    expect((await up(visit)).status).toBe(200);
+    g.on.fail = 1; expect((await up(visit)).status).toBe(502); expect((await visits()).find((x) => x.id === visit).photos.length).toBe(3);
+  });
+  it('changes the words and deletes', async () => {
+    const [p] = (await visits()).find((x) => x.id === visit).photos;
+    expect((await call('lbpl', `care/${p.uid}/photo`, 'PUT', { caption: 'After cleaning' })).status).toBe(200); expect((await call('lbpl', `care/${p.uid}/photo`, 'PUT', { caption: 'x'.repeat(200) })).status).toBe(400);
+    expect((await visits()).find((x) => x.id === visit).photos[0].caption).toBe('After cleaning');
+    expect((await call('lbpl', `care/${p.uid}/photo`, 'DELETE')).status).toBe(200); expect([...g.files.values()].filter((f) => f.bytes && f.trashed).length).toBe(1);
+  });
+  it('adds photos copied into the drive and forgets those deleted there', async () => {
+    const dir = [...g.files.values()].find((f) => f.name === '12 December' && !f.trashed)!, put = (id: string, name: string, mimeType = 'image/png') => g.files.set(id, { id, name, mimeType, parents: [dir.id], bytes: Buffer.from(jpg()) });
+    put('old-1-aaaaaaaa', 'IMG 2026-12-04 (1).png'); put('old-2-aaaaaaaa', 'z6-111_2026-11-30_1.png'); put('old-3-aaaaaaaa', 'notes.png'); put('old-4-aaaaaaaa', 'z6-111_2026-12-04_9.pdf', 'application/pdf');
+    g.files.set('out-1-aaaaaaaa', { id: 'out-1-aaaaaaaa', name: 'x_2026-12-04_1.png', mimeType: 'image/png', parents: [ROOT] });
+    const mine = [...g.files.values()].find((f) => f.name.endsWith('_2.jpg'))!;
+    // The folder that was deleted took its photos with it.
+    mine.trashed = true;
+    expect((await call('lbpl', 'drive/scan', 'POST', {})).status).toBe(403);
+    expect((await call('admin', 'drive/scan', 'POST', {})).body).toEqual({ added: 1, removed: 1, noVisit: 1, noDate: 1, full: 0 });
+    expect((await call('admin', 'drive/scan', 'POST', {})).body).toMatchObject({ added: 0, removed: 0 });
+    expect((await visits()).find((x) => x.id === visit).photos.length).toBe(2);
+  });
+  it('stops at ten photos, and a deleted visit takes its photos along', async () => {
+    for (let i = 0; i < 8; i++) expect((await up(visit)).status).toBe(200);
+    expect((await up(visit)).body && (await (await up(visit)).json() as any).error).toMatch(/10 photos/);
+    expect((await call('lbpl', `care/${visit}/visit`, 'DELETE')).status).toBe(200);
+    expect((await inPa(env, 'LBPL')!.DB.prepare('SELECT COUNT(*) n FROM care_photos').first<any>()).n).toBe(0); expect([...g.files.values()].filter((f) => f.bytes && !f.trashed).map((f) => f.id).sort()).toEqual(['old-2-aaaaaaaa', 'old-3-aaaaaaaa', 'old-4-aaaaaaaa']);
+    expect((await call('admin', 'drive', 'DELETE')).status).toBe(200); expect((await call('lbpl', `care?station=${st}`)).body.drive).toBe(false);
   });
 });

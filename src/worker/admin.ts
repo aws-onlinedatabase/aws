@@ -97,14 +97,14 @@ export async function adminRoute(req: Request, env: Env, a: string, id: string |
       const r = await db.prepare(`SELECT ${tables.map((t) => `(${countOf(t)}) ${t}`).join(', ')}`).all<Record<string, number>>();
       return { code, name, bytes: (r.meta as { size_after?: number }).size_after ?? 0, tables: r.results[0] };
     };
-    return { checked: Math.floor(Date.now() / 1000), databases: await Promise.all([one(env.DB, null, 'Central (accounts, settings, activity)', ['users', 'sessions', 'push_subs', 'protected_areas', 'site_settings', 'audit_log', 'server_errors']), ...(await usedCodes(env)).map((c) => one(paDb(env, c)!, c, names[c] ?? c, ['readings', 'events', 'data_requests', 'instruments', 'alerts', 'report_texts', 'care_visits']))]) };
+    return { checked: Math.floor(Date.now() / 1000), databases: await Promise.all([one(env.DB, null, 'Central (accounts, settings, activity)', ['users', 'sessions', 'push_subs', 'protected_areas', 'site_settings', 'audit_log', 'server_errors']), ...(await usedCodes(env)).map((c) => one(paDb(env, c)!, c, names[c] ?? c, ['readings', 'events', 'data_requests', 'instruments', 'alerts', 'report_texts', 'care_visits', 'care_photos']))]) };
   }
   return undefined;
 }
 
 // ---- recycle bin and backup of one protected area ----
 /** Tables in a backup, parents first, with their key. The sealed ZENTRA key is never included. */
-const TABLES: Record<string, string[]> = { stations: ['id'], instruments: ['id'], events: ['id'], data_requests: ['id'], contacts: ['id'], alerts: ['id'], care_tasks: ['id'], care_visits: ['id'], report_texts: ['station_id', 'period', 'section'], ai_texts: ['station_id', 'period', 'section'], readings: ['station_id', 'ts'] };
+const TABLES: Record<string, string[]> = { stations: ['id'], instruments: ['id'], events: ['id'], data_requests: ['id'], contacts: ['id'], alerts: ['id'], care_tasks: ['id'], care_visits: ['id'], care_photos: ['uid'], report_texts: ['station_id', 'period', 'section'], ai_texts: ['station_id', 'period', 'section'], readings: ['station_id', 'ts'] };
 const BIN = ['events', 'data_requests', 'instruments', 'contacts'], PAGE: Record<string, number> = { readings: 2000, report_texts: 4 };
 const colsOf = async (db: D1Database, t: string) => (await db.prepare('SELECT name FROM pragma_table_info(?)').bind(t).all<{ name: string }>()).results.map((c) => c.name);
 /** Counting reads every row, so the readings are added up from their daily counts. */

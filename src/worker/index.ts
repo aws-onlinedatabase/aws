@@ -8,6 +8,7 @@ import { mailRoute } from './mail.ts';
 import { pushRoute } from './push.ts';
 import { aiRoute, aiSettings } from './ai.ts';
 import { videoEdit, videoFile } from './video.ts';
+import { driveRoute } from './photos.ts';
 import { careRoute, gaugeCleaned, remind, reportState } from './care.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS, seesAll } from '../shared/roles.ts';
@@ -33,6 +34,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
   if (a === 'video') return videoEdit(req, env, id, note);
   if (a === 'mail') return mailRoute(req, env, note);
   if (a === 'ai-settings') return aiSettings(req, env, id, note);
+  if (a === 'drive') return driveRoute(req, env, id, note);
   if (a === 'push') return pushRoute(req, env, me, id);
   if (a === 'usage') return usageRoute(req, env, q, note);
   if (a === 'activity') return logRoute(req, env, q, note);
@@ -147,7 +149,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
         // Only a station added by mistake can go: one that holds nothing yet.
         const n = await db.prepare('SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM readings WHERE station_id=?1 LIMIT 1)) + (SELECT COUNT(*) FROM events WHERE station_id=?1) + (SELECT COUNT(*) FROM data_requests WHERE station_id=?1) + (SELECT COUNT(*) FROM report_texts WHERE station_id=?1) + (SELECT COUNT(*) FROM care_visits WHERE station_id=?1) n').bind(id).first<{ n: number }>();
         if (n!.n) throw new Bad('This station already holds readings, records or report texts, so it cannot be removed.');
-        await db.batch(['instruments', 'alerts', 'contacts', 'ai_texts', 'care_tasks'].map((t) => db.prepare(`DELETE FROM ${t} WHERE station_id=?`).bind(id)).concat(db.prepare('DELETE FROM stations WHERE id=?').bind(id)));
+        await db.batch(['instruments', 'alerts', 'contacts', 'ai_texts', 'care_tasks', 'care_photos'].map((t) => db.prepare(`DELETE FROM ${t} WHERE station_id=?`).bind(id)).concat(db.prepare('DELETE FROM stations WHERE id=?').bind(id)));
         note.action = 'station_delete'; note.record = id;
         return { ok: true };
       }
@@ -184,13 +186,14 @@ export default {
     try {
       if (url.pathname.startsWith('/api/video/') && ['GET', 'HEAD'].includes(req.method)) return await videoFile(req, env, url.pathname.slice(11));
       // Browsers cannot send this content type cross-site without a preflight, which is never allowed here.
-      if (!['GET', 'DELETE'].includes(req.method) && !req.headers.get('Content-Type')?.startsWith('application/json')) throw new Bad('Send JSON.');
+      if (!['GET', 'DELETE'].includes(req.method) && !(req.headers.get('Content-Type')?.startsWith('application/json') || (/^\/api\/care\/\d+\/photo$/.test(url.pathname) && req.headers.get('Content-Type') === 'image/jpeg'))) throw new Bad('Send JSON.');
       if (url.pathname.startsWith('/api/auth/')) return await authRoute(req, env, url.pathname.slice(10), ctx);
       const me = await currentUser(req, env);
       if (!me) throw new Bad('Please sign in.', 401);
       if (me.must_change) throw new Bad('Set a new password first.', 403);
       const note: Note = {}, out = await api(req, env, url, me, note);
       await log(env, { who: me.name || me.username, ...note });
+      if (out instanceof Response) return out;
       return out === undefined ? Response.json({ error: 'Not found' }, { status: 404 }) : Response.json(out, { headers: { 'Cache-Control': 'no-store' } });
     } catch (e) {
       if (e instanceof Bad) return Response.json({ error: e.message }, { status: e.status });

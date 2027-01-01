@@ -53,7 +53,7 @@ export function Usage() {
     {on && <><Err e={err} /><div className="end left"><Tool i="trash" t="Remove token" off={busy} run={() => confirm('Remove the saved Cloudflare token?') && run(async () => { await api('usage', 'DELETE'); again(); })} /></div></>}</>;
 }
 
-const RESTORE = ['stations', 'instruments', 'events', 'data_requests', 'contacts', 'alerts', 'care_tasks', 'care_visits', 'report_texts', 'readings'], label = (t: string) => (TABLE_NAMES[t] ?? t).toLowerCase();
+const RESTORE = ['stations', 'instruments', 'events', 'data_requests', 'contacts', 'alerts', 'care_tasks', 'care_visits', 'care_photos', 'report_texts', 'readings'], label = (t: string) => (TABLE_NAMES[t] ?? t).toLowerCase();
 interface File1 { name: string; pa: string; made: string; tables: Record<string, Row[]> }
 export function Backup({ c }: { c: Ctx }) {
   const bin = useApi<Row[]>('bin'), made = useApi<{ at: number; by: string; rows: number; bytes: number }[]>('backup?made=1'), b = useRun(), r = useRun(), x = useRun(), [step, setStep] = useState<{ t: string; n: number; of: number } | null>(null), [file, setFile] = useState<File1 | null>(null), [all, setAll] = useState(false);
