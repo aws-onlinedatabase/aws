@@ -3,6 +3,7 @@ import { api, manila, session, useApi, type Row } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { Err, Modal } from './ui.tsx';
 import { ROLE_NAME, seesAll, type Role } from '../shared/roles.ts';
+import { Loading } from './loading.tsx';
 
 /** What each type does with the default permissions. Role Manager can change them for all but Admin. */
 const HELP: Record<Role, string> = { admin: 'manages everything, with accounts and settings', chief: 'oversees one protected area or all of them, with the same work as a PASu', pasu: 'Protected Area Superintendent. Does the work of an Encoder, and sets the alerts and the map', user: 'imports data, keeps records and edits reports', viewer: 'looks and downloads reports, and changes nothing' };
@@ -62,7 +63,7 @@ export function Accounts({ areas }: { areas: Row[] }) {
     ['trash', 'Delete account', () => { if (confirm(`Delete the account ${u.username}? The station records stay.`)) { if (inv?.id === u.id) setInv(null); run(() => api(`users/${u.id}`, 'DELETE')); } }, true]] as Act[])];
   return <><p className="soft">Create an account, choose its type ({Object.values(ROLE_NAME).join(', ')}) and its protected area. Administrators see every protected area. A Chief can be given one or all of them.</p>
     <div className="ubar"><b>Users</b>{data && <span className="badge">{data.length}</span>}<span className="grow" /><button className="tbtn" onClick={reload}><Icon n="again" s={16} />Refresh</button><button className="primary" onClick={() => setOpen({ kind: 'add' })}><Icon n="plus" s={16} />Add new user</button></div>{inv && <InviteBar key={inv.token} v={inv} close={() => setInv(null)} />}<Err e={error ?? err} />
-    {data && <table className="ulist"><thead><tr>{['Name', 'Type', 'Area', 'Status', 'Last sign-in'].map((h) => <th key={h}>{h}</th>)}<th aria-label="Actions" /></tr></thead><tbody>{data.map((u) => { const area = areas.find((p) => p.code === u.pa); return <tr key={u.id}>
+    {!data && !error && <Loading as="rows" />}{data && <table className="ulist"><thead><tr>{['Name', 'Type', 'Area', 'Status', 'Last sign-in'].map((h) => <th key={h}>{h}</th>)}<th aria-label="Actions" /></tr></thead><tbody>{data.map((u) => { const area = areas.find((p) => p.code === u.pa); return <tr key={u.id}>
       <td data-l="Name"><span><b>{u.name || u.username}</b><small>{u.username}{u.id === session.me?.id && ' · you'}</small><small>{u.email || 'No email yet'}</small></span></td><td data-l="Account type"><span className="badge">{ROLE_NAME[u.role as Role]}</span></td>
       <td data-l="Protected area"><span title={area?.name}>{seesAll(u as never) ? 'All' : area ? <><i className="full">{area.name}</i><i className="abbr">{area.short ?? area.code}</i></> : u.pa ?? 'Not chosen'}</span></td><td data-l="Status"><span className={`st ${u.disabled ? 'bad' : u.invited != null ? (u.invited > now ? 'off' : 'warn') : u.must_change ? 'off' : ''}`}>{u.disabled ? 'Disabled' : u.invited != null ? (u.invited > now ? 'Invited' : 'Invitation expired') : u.must_change ? 'New password due' : 'Active'}</span></td>
       <td data-l="Last sign-in"><span>{u.last_login ? manila(u.last_login) : 'Never'}</span></td><td><RowMenu name={u.username} acts={acts(u)} /></td></tr>; })}</tbody></table>}

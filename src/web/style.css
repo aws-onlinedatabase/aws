@@ -343,3 +343,10 @@ tbody tr:not(.paper *){animation:fade .4s backwards}tbody tr:nth-child(2):not(.p
 ::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{border-width:2px;background-color:var(--mid)!important}
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:transparent transparent}:not(html,body):hover,[data-sc],html[data-edge]{scrollbar-color:var(--mid) transparent}}
 }
+/* The shape of a page while it loads (loading.tsx) */
+.sb{display:block;background:var(--hover);border-radius:6px;max-width:100%;flex:none}.sk{position:relative;overflow:hidden}.sgap{display:grid;gap:10px;align-content:start}.sk:not(.rgrid,.rbar,.rview){display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start}
+.sk-table{padding-top:2px}.stab2{display:grid;gap:22px}.shero>.sgap{flex:1;min-width:0}.shero{display:flex;align-items:center;gap:14px;margin:6px 0}.srow2{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}.srow2>span{flex:1;display:grid;gap:8px}
+.sgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:16px;overflow:hidden}.sgrid>div{display:grid;gap:10px;padding:15px 16px;background:var(--bg)}.sgrid.two{grid-template-columns:repeat(2,minmax(0,1fr))}.spart{padding:12px 0;border-bottom:1px solid var(--line)}.sk .paper .sb{background:#e8eff6}.sk .desk{overflow:hidden}.rview.sk{border:0;padding:0}
+.sk{animation:fade .2s .15s backwards}.skr .sb{animation:fade .2s .15s backwards}@keyframes fade{from{opacity:0}}
+@media(max-width:600px){.sgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.sgrid.two{grid-template-columns:minmax(0,1fr)}.sk .days .sb{height:72px!important}}
+@media(prefers-reduced-motion:no-preference){.sk:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--bg) 70%,transparent) 50%,transparent 70%);animation:sweep 1.5s linear infinite;pointer-events:none}@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}}

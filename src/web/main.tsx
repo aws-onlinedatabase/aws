@@ -24,6 +24,7 @@ import { Guide } from './guide.tsx';
 import { MonthlyPage } from './monthly.tsx';
 import { ReportPage } from './report-page.tsx';
 import { Err, Head, Tbl } from './ui.tsx';
+import { endSplash, keepSplash, Loading, type Shape } from './loading.tsx';
 
 const Sev = ({ s }: { s: string }) => <span className={'sev ' + s}>{s === 'critical' ? 'Critical' : 'Warning'}</span>;
 type Ov = { spare: number; usage: { what: string; share: number; used: number; of: number }[]; areas: Area[]; stations: Row[]; alerts: Row[]; configured: Record<string, boolean> };
@@ -34,13 +35,14 @@ function Alerts({ ov, s, problems, reload }: { ov: Ov; s: Row; problems: Problem
     {ov.usage.map((u) => <p className="note" key={u.what}><Icon n="gauge" /><span>{u.share >= 100 ? `Free limit reached: ${u.what.toLowerCase()}` : `${u.what} are at ${u.share}% of the free daily limit`}. {u.used.toLocaleString()} of {u.of.toLocaleString()} today. The count restarts at 8:00 AM. <a href="#/alerts" onClick={() => openSettings('usage')}>Open Usage</a></span></p>)}
     {!s.auto_check && <p className="note"><Icon n="bell" />The status check is off. Problems below come from the saved readings only. To get alerts, add the ZENTRA API key and switch on the status check in Settings.</p>}
     <section className="narrow"><h2>Open now</h2><Problems s={s} problems={problems} reload={() => { reload(); again(); }} /></section>
-    <section><h2 className="gap">History</h2><Err e={error} />{data?.length ? <Tbl head={['Status', 'Station', 'Problem', 'Opened', 'Resolved']} rows={data.map((a) => [a.resolved_at ? 'Resolved' : <Sev s={a.severity} />, name(a.station_id), <><b>{a.title}</b><br /><span className="soft">{a.detail}</span></>, manila(a.opened_at), a.resolved_at ? manila(a.resolved_at) : '–'])} /> : data && <p className="soft">No alerts recorded.</p>}</section></>;
+    <section><h2 className="gap">History</h2><Err e={error} />{data?.length ? <Tbl head={['Status', 'Station', 'Problem', 'Opened', 'Resolved']} rows={data.map((a) => [a.resolved_at ? 'Resolved' : <Sev s={a.severity} />, name(a.station_id), <><b>{a.title}</b><br /><span className="soft">{a.detail}</span></>, manila(a.opened_at), a.resolved_at ? manila(a.resolved_at) : '–'])} /> : !data ? !error && <Loading as="rows" /> : <p className="soft">No alerts recorded.</p>}</section></>;
 }
 
 type Go = [page: string, label: string, icon: IconName];
 const NAV: Go[] = [['', 'Overview', 'home'], ['care', 'Maintenance', 'wrench'], ['calendar', 'Calendar', 'calendar'], ['analysis', 'Analysis', 'chart'], ['report', 'Report', 'file']];
 const Logo = ({ s = 26 }: { s?: number }) => <img src={session.site.logo || '/logo.png'} alt="" width={s + 10} height={s + 10} />;
 const NONE: Row[] = [];
+const SHAPE: Record<string, Shape> = { '': 'overview', care: 'care', calendar: 'calendar', analysis: 'charts', report: 'report', database: 'table', alerts: 'rows' };
 const DB_ICON: Record<string, IconName> = { zentra: 'rain', disasters: 'bolt', programs: 'leaf', requests: 'file' };
 const Due = ({ n }: { n: number }) => (n ? <b className="count" aria-label={`${n} due`}>{n}</b> : null);
 // A notification opens the station it is about.
@@ -49,6 +51,7 @@ let opened = false;
 if (from.has('station')) { localStorage.setItem('pa', from.get('pa') ?? ''); localStorage.setItem('station', from.get('station')!); opened = true; history.replaceState(null, '', location.pathname + location.hash); }
 function App({ me, out }: { me: Me; out: () => void }) {
   const [hash, setHash] = useState(location.hash), { data: ov, error, reload } = useApi<Ov>('overview'), [sid, setSid] = useState(localStorage.getItem('station') ?? ''), [area, setArea] = useState(localStorage.getItem('pa') ?? '');
+  useEffect(() => { if (ov || error) endSplash(); }, [ov, error]);
   useEffect(() => { claimDevice().catch(() => {}); }, []);
   const [info, setInfo] = useState<'' | 'guide' | 'privacy'>(''), [set, setSet] = useState<string | null>(null), [mini, setMini] = useState(localStorage.getItem('menu') === 'mini'), [sheet, setSheet] = useState<'more' | 'area' | null>(null), [, redraw] = useState(0), [chosen, setChosen] = useState(opened || localStorage.getItem('area-by') === me.username);
   useEffect(() => {
@@ -92,9 +95,9 @@ function App({ me, out }: { me: Me; out: () => void }) {
         <div className="where"><Title />{ov && pa && !asking && <span className="at">{many ? <select className="pa" aria-label="Protected area" value={pa.code} onChange={(e) => choose(e.target.value)}>{ov.areas.map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select> : <span className="one">{pa.name}</span>}{here && s && here.stations.length > 1 && <select aria-label="Station" value={s.id} onChange={(e) => choose(pa!.code, e.target.value)}>{here.stations.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</span>}</div>
         <ModeButton cls="iconb" />{!asking && <a className="iconb" href="#/alerts" aria-label={`Alerts: ${notices} open`} aria-current={page === 'alerts' ? 'page' : undefined}><Icon n="bell" s={18} />{notices > 0 && <b className="count">{notices}</b>}</a>}
         <details className="me" key={hash + set}><summary aria-label={`Account: ${me.name || me.username}`}>{initials(me.name || me.username)}</summary><div onClick={(e) => { if ((e.target as Element).closest('button')) e.currentTarget.parentElement!.removeAttribute('open'); }}><p><b>{me.name || me.username}</b><br /><span className="soft">{me.username}, {ROLE_NAME[me.role]}</span></p><button onClick={() => openSettings()}><Icon n="cog" />Settings</button><button onClick={() => setInfo('guide')}><Icon n="book" />User guide</button><button onClick={() => openSettings('about-read')}><Icon n="info" />About</button><button onClick={async () => { if (installed() || !(await installNow())) openSettings('app'); }}><Icon n="install" />Install app{installed() && <small>Installed</small>}</button><button onClick={() => { location.hash = '#/welcome'; }}><Icon n="screen" />Landing page</button><button onClick={() => setInfo('privacy')}><Icon n="shield" />Privacy notice</button><button className="last" onClick={out}><Icon n="exit" />Sign out</button></div></details></header>
-      <main className={page === 'database' ? 'dbm' : undefined}><Err e={error} />{ov && !pa && <p className="note">Your account has no protected area yet. Ask an administrator to choose one.</p>}
+      <main className={page === 'database' ? 'dbm' : undefined}><Err e={error} />{!ov && !error && <Loading bar as={SHAPE[page]} />}{ov && !pa && <p className="note">Your account has no protected area yet. Ask an administrator to choose one.</p>}
         {ov && asking && <Areas areas={ov.areas} stations={ov.stations} alerts={ov.alerts} last={pa?.code === area ? area : ''} to={!page ? '' : page === 'database' ? 'Database' : page === 'alerts' ? 'Alerts' : nav.find(([p]) => p === page)?.[1] ?? ''} choose={(c) => choose(c, c === area ? sid : '')} />}
-        {ov && here && !asking && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <><AskPush /><Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={here.stations} choose={choose} /></> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'calendar' ? <CalendarPage key={k} s={s} /> : page === 'care' ? <CarePage key={k} s={s} reload={reload} /> : page === 'report' && sub0 === 'monthly' ? <MonthlyPage key={k} s={s} /> : page === 'report' ? <ReportPage key={k + sub0} s={s} stations={here.stations} start={isQuarter(sub0) ? sub0 : ''} setSite={(x) => { applySite(x); redraw((n) => n + 1); }} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}{!ov && !error && <p>Loading…</p>}</main></div>
+        {ov && here && !asking && (!s ? <section className="empty"><Icon n="rain" s={48} w={1.2} /><h1>{pa!.name}</h1><p className="soft">This protected area has no weather station yet.</p>{mayEdit('stations') && <button className="primary" onClick={() => openSettings('stations')}>Add a station</button>}</section> : page === '' ? <><AskPush /><Overview key={k} s={s} problems={problems} gauge={gauge} reload={reload} all={here.stations} choose={choose} /></> : page === 'analysis' ? <Analysis key={k} s={s} /> : page === 'calendar' ? <CalendarPage key={k} s={s} /> : page === 'care' ? <CarePage key={k} s={s} reload={reload} /> : page === 'report' && sub0 === 'monthly' ? <MonthlyPage key={k} s={s} /> : page === 'report' ? <ReportPage key={k + sub0} s={s} stations={here.stations} start={isQuarter(sub0) ? sub0 : ''} setSite={(x) => { applySite(x); redraw((n) => n + 1); }} /> : page === 'alerts' ? <Alerts key={k} ov={here} s={s} problems={problems} reload={reload} /> : <Database key={k + sub} page={sub} s={s} stations={here.stations} reload={reload} />)}</main></div>
     {news.length > 0 && <div className="toast" role="alert"><Icon n="bell" /><div><b>{news[0].title}</b><p className="soft">{ov?.stations.find((x) => x.pa === news[0].pa && x.id === news[0].station_id)?.name}{news.length > 1 ? `, and ${news.length - 1} more` : ''}</p><p>{news[0].detail}</p><div className="acts"><a className="btn" href="#/alerts" onClick={() => { choose(news[0].pa, news[0].station_id); setNews(NONE); }}>Open alerts</a><button onClick={() => setNews(NONE)}>Close</button></div></div></div>}
     {sheet && <button className="shade" aria-label="Close" onClick={() => setSheet(null)} />}
     {sheet && <div ref={pullSheet} className="sheet" role="dialog" aria-label={sheet === 'area' ? 'Protected area' : 'More'}><Grab close={() => setSheet(null)} />{sheet === 'more' ? <>{pa && !asking && (many || (here?.stations.length ?? 0) > 1) && <><button className="parea" aria-label={`Change the ${many ? 'protected area' : 'station'}`} onClick={() => setSheet('area')}><Icon n={many ? 'pin' : 'rain'} s={18} /><span><b>{many ? pa.name : s?.name}</b><small>{many ? 'Protected area' : 'Station'}</small></span></button><hr /></>}
@@ -103,7 +106,7 @@ function App({ me, out }: { me: Me; out: () => void }) {
     {info === 'guide' && <Guide close={() => setInfo('')} />}{info === 'privacy' && <Privacy close={() => setInfo('')} />}
     {set !== null && ov && <Settings start={set} close={() => { setSet(null); reload(); }} c={{ areas: ov.areas, area: pa, stations: here?.stations ?? NONE, all: ov.stations, spare: ov.spare, configured: ov.configured, reload, choose, setSite: (x) => { applySite(x); redraw((n) => n + 1); } }} />}</div>;
 }
-const applySite = (x: Site) => { session.site = x; document.title = x.subtitle ? `${x.name} · ${x.subtitle}` : x.name; };
+const applySite = (x: Site) => { session.site = x; keepSplash(x.name, x.logo); document.title = x.subtitle ? `${x.name} · ${x.subtitle}` : x.name; };
 /** The landing page opens by itself on the first visit of a device; #/welcome always opens it. The page does not change to the sign-in form while it is being read. */
 const first = !localStorage.getItem('landing-seen');
 const place = () => opens(location.hash, first, session.site.land.show, installed());
@@ -119,7 +122,9 @@ function Root() {
     const f = () => enter(null); addEventListener('signed-out', f); return () => removeEventListener('signed-out', f);
   }, []);
   const out = () => releaseDevice().catch(() => {}).then(() => api('auth/logout', 'POST', {}).then(() => enter(null), (e) => alert(`Not signed out: ${e.message}`)));
-  if (!st) return <main><Err e={err} />{!err && <p>Loading…</p>}</main>;
+  // The opening screen stays until the first page is ready. With a user, App ends it.
+  useEffect(() => { if (err || (st && (!st.user || st.user.must_change || link || location.hash === '#/welcome'))) endSplash(); }, [st, err]);
+  if (!st) return <main><Err e={err} /></main>;
   const back = () => { location.hash = st.user ? '#/' : '#/login'; };
   if (link) return link.join ? <Join token={link.token} done={enter} back={back} /> : <NewPassword token={link.token} done={enter} back={back} />;
   if (!st.setup_needed && !st.user?.must_change && (st.user ? location.hash === '#/welcome' : at === 'landing')) {

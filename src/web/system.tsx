@@ -5,6 +5,7 @@ import { ACTIONS, TABLE_NAMES, type LogRow } from '../shared/audit.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { count, Secret, useRun, type Ctx } from './settings.tsx';
 import { Err } from './ui.tsx';
+import { Loading } from './loading.tsx';
 
 const f = (n: number) => Math.round(n).toLocaleString('en-US'), GB = 1073741824;
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < GB ? `${(n / 1048576).toFixed(1)} MB` : `${(n / GB).toFixed(2)} GB`);
@@ -18,7 +19,7 @@ function Meter({ n, unit, side, v, of, note }: { n: string; unit: string; side: 
   return <div className="scard"><div className="big"><b><Count>{n}</Count></b><span className="soft">{unit}</span><span className="soft lim">{side}</span></div><Bar v={v} of={of} /><div className="srow"><span>{p >= 100 ? 'Free limit reached' : p >= 80 ? 'Close to the free limit' : 'Below the free allowance'}</span><b>{pct(v, of)}</b></div><p>{note}</p></div>;
 }
 const Table = ({ head, rows, left = 1, bar }: { head: string[]; rows: ReactNode[][]; left?: number; /** the last column is a bar, left out on phones */ bar?: boolean }) => <div className="scroll" tabIndex={0} role="region" aria-label={head[0]}><table className={bar ? 'stab barred' : 'stab'}><thead><tr>{head.map((h, i) => <th key={h} className={i >= left ? 'n' : ''}>{h}</th>)}</tr></thead><tbody>{rows.map((r, i) => <tr key={i}>{r.map((x, k) => <td key={k} className={k >= left ? 'n' : ''}>{x}</td>)}</tr>)}</tbody></table></div>;
-const Wait = ({ e, t, again }: { e: string | null; t: string; again: () => void }) => (e ? <><Err e={e} /><button onClick={again}>Try again</button></> : <p className="soft">{t}</p>);
+const Wait = ({ e, t, again }: { e: string | null; t: string; again: () => void }) => (e ? <><Err e={e} /><button onClick={again}>Try again</button></> : <><p className="soft">{t}</p><Loading as="rows" /></>);
 
 export function Storage() {
   const { data, error, reload } = useApi<{ checked: number; databases: { code: string | null; name: string; bytes: number; tables: Record<string, number> }[] }>('storage');
@@ -35,7 +36,7 @@ const ms = (x: number) => `${!x ? '0' : x < 1 ? x.toFixed(2) : x < 10 ? x.toFixe
 export function Usage() {
   const [fresh, setFresh] = useState(0), { data, error, reload } = useApi<Use>(`usage${fresh ? `?fresh=${fresh}` : ''}`), [token, setToken] = useState(''), { err, busy, run } = useRun();
   const again = () => setFresh(Date.now()), form = <form onSubmit={(e) => { e.preventDefault(); run(async () => { await api('usage', 'PUT', { token }); setToken(''); again(); }); }}><Secret label="Cloudflare API token" auto="off" value={token} set={setToken} hint="Stored encrypted and never shown again." /><Err e={err} /><div className="end"><button className="primary" disabled={busy || !token.trim()}>{busy ? 'Checking…' : 'Connect'}</button></div></form>;
-  if (!data) return error ? <><Wait e={error} t="" again={fresh ? again : reload} /><h3>Use another token</h3>{form}</> : <p className="soft">Checking usage…</p>;
+  if (!data) return error ? <><Wait e={error} t="" again={fresh ? again : reload} /><h3>Use another token</h3>{form}</> : <Wait e={null} t="Checking usage…" again={reload} />;
   const on = data.connected, t = on ? data.days[data.today] : null, F = data.free, name = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }), days = Array.from({ length: 7 }, (_, i) => new Date(Date.parse(data.today) - i * 864e5).toISOString().slice(0, 10)), scripts = Object.entries(data.scripts ?? {}).sort((a, b) => b[1] - a[1]);
   const errDay = (d: string) => data.errors.filter((e) => e.day === d).reduce((a, e) => a + e.n, 0), pages = [...new Set(data.errors.map((e) => `${e.method} ${e.path}`))].map((p) => { const all = data.errors.filter((e) => `${e.method} ${e.path}` === p); return { p, all, last: all.reduce((a, e) => (e.last > a.last ? e : a)) }; });
   return <><Top text="Today's use of the Cloudflare free plan, from Cloudflare's own count, and the errors of this system. Daily limits restart at 8:00 AM Philippine time."><Tool i="refresh" t="Refresh" run={again} /></Top>

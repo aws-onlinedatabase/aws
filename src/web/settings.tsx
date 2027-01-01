@@ -18,6 +18,7 @@ import { CHECK_EVERY, SYNC_AT, SYNC_EVERY } from '../shared/params.ts';
 import { MAX_VIDEO, PART, partsOf, type Kind, type Videos } from '../shared/video.ts';
 import { ACCENTS, accent, mode, setLook, type Mode } from './look.ts';
 import { LAND_LIMIT, LAND_TEXT } from '../shared/landing.ts';
+import { Loading } from './loading.tsx';
 const StationMap = lazy(() => import('./map.tsx')), Landing = lazy(() => import('./landing.tsx'));
 export interface Area { code: string; name: string; short: string | null; zentra: boolean }
 export interface Ctx { /** About opens as a page to read, not to edit. */ read?: boolean; areas: Area[]; area?: Area; /** of the chosen area */ stations: Row[]; /** of every area this account may see */ all: Row[]; /** databases waiting for a new protected area */ spare: number; configured: Record<string, boolean>; reload: () => void; choose: (pa: string) => void; setSite: (s: Site) => void }
@@ -47,7 +48,7 @@ function MyEmail() {
 /** The Google account that sends the password links. */
 function MailSet() {
   const { data, error, reload } = useApi<{ from: string | null }>('mail'), [from, setFrom] = useState(''), [password, setPassword] = useState(''), r = useRun();
-  if (!data) return <Err e={error} />;
+  if (!data) return error ? <Err e={error} /> : <Loading as="rows" />;
   return <><p className="soft">{data.from ? <>Password reset links are sent from <b>{data.from}</b>.</> : 'Add one Gmail account to send the password reset links. It is free, up to about 500 emails a day.'}</p>
     <form noValidate onSubmit={(e) => { e.preventDefault(); r.run(async () => { await api('mail', 'PUT', { from, password }); setFrom(''); setPassword(''); session.canReset = true; reload(); return 'Saved. A test email was sent to that address.'; }); }}>
       <Sub i="mail" t={data.from ? 'Use another account' : 'Connect Gmail'} /><Text label="Gmail address"><input type="email" autoComplete="off" value={from} onChange={(e) => setFrom(e.target.value)} /></Text><Secret label="App password" auto="off" value={password} set={setPassword} hint="16 letters from Google, not your normal password. Stored encrypted and never shown again." />
@@ -239,7 +240,7 @@ const MATRIX: [group: string, icon: IconName, rows: [Perm, string][]][] = [
 ];
 function RoleManager() {
   const { data, error } = useApi<Roles>('roles'), [mine, setMine] = useState<Roles | null>(null), v = mine ?? data, { err, msg, busy, run } = useRun();
-  if (!v) return <Err e={error} />;
+  if (!v) return error ? <Err e={error} /> : <Loading as="rows" />;
   return <><p className="soft">Choose what each account type can do in its own protected areas, then save. Accounts and system settings always stay with administrators.</p>
     <div className="matrix"><table><thead><tr><th>Actions</th>{SET_ROLES.map((r) => <th key={r}>{ROLE_NAME[r]}</th>)}<th>Admin</th></tr></thead>{MATRIX.map(([g, i, rows]) => <tbody key={g}><tr className="grp"><th colSpan={SET_ROLES.length + 2} scope="rowgroup"><span><Icon n={i} s={15} />{g}</span></th></tr>{rows.map(([p, l]) => <tr key={p}><td>{l}</td>{SET_ROLES.map((r) => <td key={r}><input type="checkbox" aria-label={`${l}: ${ROLE_NAME[r]}`} checked={v[r][p]} onChange={(e) => setMine({ ...v, [r]: { ...v[r], [p]: e.target.checked } })} /></td>)}<td><input type="checkbox" checked disabled aria-label={`${l}: Admin, always on`} /></td></tr>)}</tbody>)}</table></div>
     <Err e={err} /><div className="end"><button className="tbtn" disabled={busy} onClick={() => confirm('Put every role back to the default permissions?') && run(async () => setMine(await api('roles', 'PUT', { reset: true })))}>Reset to defaults</button><span className="grow" />{msg && <span role="status">{msg}</span>}<button className="primary" disabled={busy || !mine} onClick={() => run(async () => setMine(await api('roles', 'PUT', { roles: v })))}>Save roles</button></div></>;

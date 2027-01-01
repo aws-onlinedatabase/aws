@@ -5,6 +5,7 @@ import { Chart, trendOption, trendSpecs, weatherOption, type Slot, type Spec } f
 import { dayOf } from './station.ts';
 import { Calendar } from './calendar.tsx';
 import { Compare } from './compare.tsx';
+import { Loading } from './loading.tsx';
 import { Icon } from './icons.tsx';
 import { MeasurePage } from './measure.tsx';
 import { LIGHTNING, MEASURES } from '../shared/ranges.ts';
@@ -61,7 +62,7 @@ export function Analysis({ s }: { s: Row }) {
   return <><div className="head"><div><h1>{own ? 'Chosen dates' : label}</h1><p className="soft">{s.protected_area || s.name}. {ok ? `${longDay(from)} to ${longDay(to)}` : 'Choose both dates'}{n ? `, ${n.toLocaleString()} readings` : ''}</p></div>
       <div className="tools">{bar}</div></div>
     {dates}
-    <Err e={error} />{!data && !error && ok && <p className="soft">Loading…</p>}
+    <Err e={error} />{!data && !error && ok && <Loading as="charts" />}
     {data && !d.length && <section className="empty"><Icon n="chart" s={44} w={1.2} /><h2>No data for this period</h2><p className="soft">Choose another period{s.ts ? `. The last reading is from ${longDay(last)}.` : ' or import data first.'}</p></section>}
     {d.length > 0 && nav}
     {tab === 'sun' || tab === 'all' || tab === 'compare' ? sunNote : null}

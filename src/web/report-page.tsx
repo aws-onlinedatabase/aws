@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { dropBadSolar, periodRange } from '../shared/analysis.ts';
 import { api, longDay, manila, mayEdit, openSettings, session, today, useApi, type Row, type Site } from './api.ts';
 import { toDataUrl } from './charts.tsx';
+import { Loading } from './loading.tsx';
 import { Icon } from './icons.tsx';
 import { build } from './content.ts';
 import { cover, FILL, parts, PERMANENT, type Block, type Item } from './report.ts';
@@ -89,7 +90,7 @@ export function ReportPage({ s, stations, start, setSite }: { s: Row; stations: 
   } catch (e: any) { setErr(`The Word file could not be created: ${e.message}`); } setBusy(false); };
   const show = (id: string) => document.getElementById(`r-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const lines = (p: (typeof ps)[0]): Section => ({ id: p.id, label: p.title.replace(/^\d+\. /, ''), fold: true, lines: p.items.map((x) => ({ id: x.id, label: x.label, note: x.status, todo: !x.ok, show: () => show(x.id), ...(x.edit === 'photos' ? (mayEdit('care') ? { edit: () => { location.hash = '#/care'; } } : {}) : x.edit && editable ? { edit: () => setEdit(x) } : {}) })) });
-  const empty = !r ? <p className="soft">Choose both dates.</p> : data?.period !== period ? (err ? <></> : <p className="soft">Loading…</p>) : !ready ? <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/database/zentra">import data</a></> : ''}.</p></section> : undefined;
+  const empty = !r ? <p className="soft">Choose both dates.</p> : data?.period !== period ? (err ? <></> : <Loading as="report" />) : !ready ? <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No data for {r.label}</h2><p className="soft">Choose another period{mayEdit('stations', 'readings') ? <> or <a href="#/database/zentra">import data</a></> : ''}.</p></section> : undefined;
   return <><ReportShell at="quarterly" title={f.own ? 'Report for chosen dates' : /Q/.test(period) ? 'Quarterly report' : 'Annual report'} about={ready ? (todo ? `${todo} ${todo === 1 ? 'detail' : 'details'} left to fill in.` : 'Ready to download.') : 'Choose the period, then the parts to include.'} s={s} period={f.bar} busy={busy} word={ready && shown.length ? word : null}
     sections={ps.map(lines)} on={on} setOn={setOn}  empty={empty} under={<>{f.dates}<Err e={err} /></>} notes={<>
     {ready && doubt > 0 && <div className="dueline"><Icon n="alert" s={17} c="amb" /><span><b>{doubt} unusual {doubt === 1 ? 'reading' : 'readings'}</b> to check</span><a className="tlink" href="#/analysis" onClick={() => showDays(r!.from, r!.to)}>Open Analysis</a></div>}

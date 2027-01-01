@@ -15,6 +15,7 @@ import { Err, Modal, RecordEditor } from './ui.tsx';
 import iso from './letterhead/iso.jpg';
 import bagong from './letterhead/bagong-pilipinas.png';
 import denr from './letterhead/denr.png';
+import { Loading } from './loading.tsx';
 
 const Fill = ({ t }: { t: string }) => <>{t.split(/(\[TO FILL IN\])/).map((x, i) => (x === FILL ? <mark key={i}>{x}</mark> : x))}</>;
 const Say = ({ t }: { t: string }) => { const m = /^(.*?[.!?])(\s+|$)/s.exec(t); return <p className="msay"><b><Fill t={m ? m[1] : t} /></b>{m && <> <Fill t={t.slice(m[0].length)} /></>}</p>; };
@@ -73,7 +74,7 @@ export function MonthlyPage({ s }: { s: Row }) {
     { id: 'weather', label: 'Weather', lines: [{ id: 'weather', label: 'Month', note: shot?.v === null ? `${monthName(wm)}, no readings` : monthName(wm) }] },
     { id: 'photos', label: 'Photo documentation', lines: [{ id: 'photos', label: 'Photos', ...(r.photos.length || (care.data?.drive && r.days) ? { note: r.photos.length ? String(r.photos.length) : 'None yet', todo: !r.photos.length, ...(mayEdit('care') ? { edit: () => { location.hash = '#/care'; } } : {}) } : { note: 'Paste them in Word' }) }] }] : [];
   const left = sections.filter((x) => on.has(x.id)).flatMap((x) => x.lines).filter((l) => l.todo).length;
-  return <><ReportShell at="monthly" title="Monthly report" about={!ready ? 'Station maintenance, with the weather of the month before.' : left ? `${left} ${left === 1 ? 'detail' : 'details'} left to fill in.` : 'Ready to download.'} s={s} period={m ? <MonthBar m={m} set={(n) => setPick(moveMonth(m, n))} /> : null} busy={busy} word={ready && on.size ? word : null} under={<Err e={error} />} empty={ready ? undefined : error ? <></> : <p className="soft">Loading…</p>}
+  return <><ReportShell at="monthly" title="Monthly report" about={!ready ? 'Station maintenance, with the weather of the month before.' : left ? `${left} ${left === 1 ? 'detail' : 'details'} left to fill in.` : 'Ready to download.'} s={s} period={m ? <MonthBar m={m} set={(n) => setPick(moveMonth(m, n))} /> : null} busy={busy} word={ready && on.size ? word : null} under={<Err e={error} />} empty={ready ? undefined : error ? <></> : <Loading as="report" />}
     sections={sections} on={on} setOn={setOn}><div className="desk">{ready && on.size ? <Pages r={r} shot={shot.v} on={on} /> : <p className="soft">Select at least one part.</p>}</div></ReportShell>
     {open === 'tools' && <Modal title="Monitoring instruments" close={() => { setOpen(''); inst.reload(); }}><RecordEditor kind="instruments" station={s.id} onChange={inst.reload} /></Modal>}
     {r && open === 'text' && <TextForm r={r} close={() => setOpen('')} save={async (x) => { await put(m, 'monthly_say', x); own.reload(); setOpen(''); }} />}

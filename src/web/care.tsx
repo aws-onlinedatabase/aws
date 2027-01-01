@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { addDays, api, longDay, mayEdit, openSettings, session, today, useApi, type Row } from './api.ts';
+import { Loading } from './loading.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { AddPhotos, PhotoPick, Strip, usePhotos, Viewer } from './photos.tsx';
 import { Err, Modal } from './ui.tsx';
@@ -54,7 +55,7 @@ export function CarePage({ s, reload: all }: { s: Row; reload: () => void }) {
   const done = (t: Task) => { if (!confirm(`${t.name}: done today? The next date is set by itself.`)) return; setBusy(t.id); setErr(null); api('care/visit', 'POST', { station: s.id, date: now, tasks: [t.id] }).then(again, (e) => setErr(e.message)).finally(() => setBusy(0)); };
   const ends = s.subscription_ends as string | null, left = ends ? dueIn({ next_on: ends }, now) : 0;
   return <><div className="head"><div><h1>Maintenance</h1><p className="soft">{s.protected_area || s.name}</p></div>{edit && data && <div className="tools hidephone"><button className="primary" onClick={() => setOpen('visit')}><Icon n="plus" s={17} />Record a visit</button></div>}</div>
-    <Err e={error ?? err} />{!data && !error && <p className="soft">Loading…</p>}
+    <Err e={error ?? err} />{!data && !error && <Loading as="care" />}
     {data && !tasks.length && (edit ? <Start s={s} reload={again} /> : <section className="empty"><Icon n="shield" s={44} w={1.2} /><h2>No care list yet</h2><p className="soft">The team of this protected area has not set one.</p></section>)}
     {data && <div className="carecols"><div>{tasks.length > 0 && <><section className="tcard"><h2><Icon n="clock" s={17} />Next visit</h2><p>{due.length ? <><b>{due.length === 1 ? '1 thing is' : `${due.length} things are`} due{due.some((t) => dueIn(t, now) < 0) ? '' : ' within 7 days'}.</b>{bring.length > 0 && ` Bring ${and(bring)}.`}</> : <><b>Nothing is due this week.</b> The next is on {longDay(tasks[0].next_on)}.</>}</p></section>
       <div className="legend sl"><h2 className="sh2">To do</h2>{edit && <button className="tlink" onClick={() => setOpen('new')}>Add a task</button>}</div>
