@@ -16,7 +16,7 @@ const runs = (t: string, o: IRunOptions = {}) => t.split(/(\[TO FILL IN\])/).fil
 const p = (t: string, o: IRunOptions = {}, q: IParagraphOptions = {}) => new Paragraph({ ...q, children: runs(t, o) });
 const pic = (data: Uint8Array, type: 'png' | 'jpg', width: number, height: number, alt: string) => new ImageRun({ type, data, transformation: { width, height }, altText: { name: alt, title: alt, description: alt } });
 /** A photo that fits its box, as JPG whatever it was */
-async function picture(x: Photo, w: number, h: number) {
+export async function picture(x: Photo, w: number, h: number) {
   const r = await fetch(photoUrl(x)); if (!r.ok) throw new Error('a photo could not be loaded from Google Drive');
   const b = await createImageBitmap(await r.blob()), k = Math.min(w / b.width, h / b.height), c = document.createElement('canvas'), z = Math.min(1, 1400 / Math.max(b.width, b.height)); c.width = Math.round(b.width * z); c.height = Math.round(b.height * z); c.getContext('2d')!.drawImage(b, 0, 0, c.width, c.height);
   const j = await new Promise<Blob>((ok, no) => c.toBlob((y) => (y ? ok(y) : no(new Error('a photo could not be read'))), 'image/jpeg', 0.86));

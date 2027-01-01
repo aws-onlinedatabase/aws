@@ -3,7 +3,7 @@ import { compare, explain, type VarId } from './compare.ts';
 
 /** The parts of the report that an AI may draft, with what to write. */
 export const AI_PARTS: Record<string, string> = {
-  trends: 'Write the trend analysis. Go through the measurements one after another: average, highest and lowest with their dates, and how the months differ. Three or four short paragraphs.',
+  trends: 'Write the overview at the start of the trend analysis: how the weather of the period developed from month to month, and the few results that matter most. Every graph already has its own text with the averages and dates, so do not go through all measurements. Two short paragraphs.',
   correlation: 'Write the text about how the measurements move together. For each pair, say how strong it is and in which direction, in words and with r. End by saying that moving together does not prove a cause. Two or three short paragraphs.',
   explanation: 'Explain the trends. Use the season, the events and the known reasons. When an event happened on the same days as an extreme value, say that it happened on the same days, not that it was the cause. Two or three short paragraphs.',
   equipment: 'Write about the quality of the data and the condition of the equipment: how complete the data are, what failed, and how this affects the results. One or two short paragraphs.',
@@ -29,7 +29,7 @@ export function reportFacts(part: string, i: FactsInput): string {
   const swap = [...i.events.map((e) => [e.name, `a ${kindOf(e.name, e.kind)}`]), ...i.hide.area.map((n) => [n, 'the protected area']), ...i.hide.station.map((n) => [n, 'the']), ...i.hide.other.map((n) => [n, ''])].filter((x): x is [string, string] => !!x[0] && x[0].trim().length > 2).sort((a, b) => b[0].length - a[0].length);
   const plain = (t: string) => swap.reduce((s, [a, b]) => s.replaceAll(a, b), t).replace(/\bthe the\b/gi, 'the').replace(/ {2,}/g, ' ');
   const out = [`Period: ${i.label}. Days with data: ${i.covered}`], add = (h: string, t: string | false | undefined) => { if (t) out.push(`\n${h}\n${t}`); };
-  add('RESULTS', i.texts.trends);
+  add('RESULTS', i.texts.results);
   if (part !== 'trends') add('DATA QUALITY', i.texts.equipment);
   if (['correlation', 'explanation', 'conclusion'].includes(part)) add('HOW MEASUREMENTS MOVE TOGETHER', i.texts.correlation);
   if (part === 'recommendations' || part === 'conclusion') { add('DAYS IN EACH RANGE', i.ranges.reduce<{ m: string; o: string[] }>((a, [m, r, n]) => { a.m = m || a.m; a.o.push(`${a.m}, ${r}: ${n} days`); return a; }, { m: '', o: [] }).o.join('\n')); }

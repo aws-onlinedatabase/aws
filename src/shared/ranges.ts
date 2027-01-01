@@ -139,3 +139,18 @@ export function rangeRows(d: Daily[], g: Gauge, usual: number | null): string[][
     return rows;
   });
 }
+
+const low = (t: string) => (t.charAt(0).toLowerCase() + t.slice(1)).replace(/\.$/, ''), days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+/** What the readings of a period mean, in two or three sentences: the usual range, and the one furthest from it that asks for action. */
+export function implication(id: RangeId, d: readonly Daily[], g: Gauge, usual: number | null): string {
+  const m = MEASURES.find((x) => x.id === id)!, c = d.flatMap((r) => { const v = judge(m, r, g, usual); return v == null ? [] : [classOf(m, v)]; }), count = (i: number) => c.filter((x) => x === i).length;
+  const met = m.classes.map((_, i) => i).filter(count), dry = count(-1), out: string[] = [];
+  if (dry) out.push(`No rain was recorded on ${dry} of ${days(c.length)}.`);
+  if (!met.length) return out.join(' ');
+  const most = met.reduce((a, i) => (count(i) > count(a) ? i : a)), [, name, range, , area, farms] = m.classes[most], what = id === 'rain' ? 'wettest hour of a rainy day' : low(m.graph).replace(' per day', ' of the day');
+  out.push(`The ${what} was ${met.length > 1 ? 'most often' : 'always'} in the range "${name}" (${range})${met.length > 1 ? `, on ${count(most)} of ${days(c.length - dry)}` : ''}. For the protected area: ${low(area)}. For farms: ${low(farms)}.`);
+  const far = met.filter((i) => i !== most && m.classes[i][6] !== 'No action needed.').sort((a, b) => Math.abs(b - most) - Math.abs(a - most) || b - a)[0];
+  if (far !== undefined) { const x = m.classes[far]; out.push(`The range "${x[1]}" (${x[2]}) occurred on ${days(count(far))}. For the protected area: ${low(x[4])}. Suggested action: ${low(x[6])}.`); }
+  else if (m.classes[most][6] !== 'No action needed.') out.push(`Suggested action: ${low(m.classes[most][6])}.`);
+  return out.join(' ');
+}

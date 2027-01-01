@@ -2,10 +2,12 @@ import { daysBetween, dropBadSolar, solarFaults, describeR, gaugeFaults, gaugeNa
 import { ecBand, heatBand, rhBand, solarBand, tempBand, vwcBand, windBand } from '../shared/classify.ts';
 import { modelOf } from '../shared/instruments.ts';
 import { corr, pairs } from './charts.tsx';
-import { basisRows, normalPressure, rangeRows } from '../shared/ranges.ts';
+import { basisRows, implication, normalPressure, rangeRows, type RangeId } from '../shared/ranges.ts';
+import { compare, explain, type VarId } from '../shared/compare.ts';
 import { addDays, longDay, type Row } from './api.ts';
+import type { Visit } from '../shared/care.ts';
 
-export interface Input { station: Row; period: string; daily: Daily[]; all: Daily[]; instruments: Row[]; events: Row[]; requests: Row[]; others: { name: string; daily: Daily[] }[] }
+export interface Input { station: Row; period: string; daily: Daily[]; all: Daily[]; instruments: Row[]; events: Row[]; requests: Row[]; /** maintenance in the period */ visits?: Visit[]; others: { name: string; daily: Daily[] }[] }
 const f = (v: number | null | undefined, d = 1) => (v == null || !Number.isFinite(v) ? '–' : v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }));
 const md = (d: string) => new Intl.DateTimeFormat('en-PH', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(Date.parse(d));
 
@@ -55,17 +57,22 @@ export function build(i: Input): Content {
   if (d.length) {
     const mt = months.map((m) => `${monthName(m.month).split(' ')[0]} ${f(stat(m.rows, 'temp')?.avg)} °C`).join(', ');
     const mr = months.map((m) => `${monthName(m.month).split(' ')[0]} ${f(total(m.rows, g))} mm`).join(', ');
-    texts.trends = [
-      T && `Air temperature averaged ${f(T.avg)} °C (${tempBand(T.avg).toLowerCase()}), with a maximum of ${f(T.max)} °C on ${longDay(T.maxDay)} and a minimum of ${f(T.min)} °C on ${longDay(T.minDay)}. Monthly means: ${mt}.`,
-      R && `Rainfall totalled ${f(total(d, g))} mm on the ${gaugeName(g)}, with ${wet} days of 1 mm or more. The wettest day was ${longDay(R.maxDay)} with ${f(R.max)} mm.${eventNote(R.maxDay)} Monthly totals: ${mr}.`,
-      W && `Mean wind speed was ${f(W.avg)} km/h (${windBand(W.avg).toLowerCase()})${wind ? `, mainly from the ${wind.point}` : ''}. The strongest gust was ${f(W.max)} km/h on ${longDay(W.maxDay)}.${eventNote(W.maxDay)}`,
-      P && `Station pressure averaged ${f(P.avg)} hPa. The lowest reading was ${f(P.min)} hPa on ${longDay(P.minDay)}.${eventNote(P.minDay)} This is pressure at station elevation and is not reduced to sea level.`,
-      RH && `Relative humidity averaged ${f(RH.avg)}% (${rhBand(RH.avg).toLowerCase()}), with a minimum of ${f(RH.min)}%.`,
-      S && `Solar radiation averaged ${f(S.avg, 0)} W/m² over day and night (${solarBand(S.max).toLowerCase()} at the peak of ${f(S.max, 0)} W/m²).`,
-      V && `Soil moisture averaged ${f(V.avg)}% (${vwcBand(V.avg).toLowerCase()}), from ${f(V.min)}% to ${f(V.max)}% on a daily basis.${E ? ` Soil electrical conductivity averaged ${f(E.avg, 3)} mS/cm (${ecBand(E.avg).toLowerCase()}).` : ''}`,
-      H ? `The highest heat index was ${f(H.max)} °C on ${longDay(H.maxDay)} (${heatBand(H.max).toLowerCase()} under the PAGASA classification). ${d.filter((r) => (r.hi ?? 0) >= 42).length} days reached the danger level of 42 °C.` : '',
-    ].filter(Boolean).join('\n');
-    texts.correlation = pairs(g).map((p) => { const c = corr(p, d); return c ? `${p.title}: ${describeR(c.r)} (r = ${c.r.toFixed(2)}, ${c.n} days).` : `${p.title}: not enough data.`; }).join('\n') + '\nThe values are based on daily figures. A correlation shows that two measurements move together; it does not prove that one causes the other.';
+    const say: [RangeId, string | false | null | undefined][] = [
+      ['temp', T && `Air temperature averaged ${f(T.avg)} °C (${tempBand(T.avg).toLowerCase()}), with a maximum of ${f(T.max)} °C on ${longDay(T.maxDay)} and a minimum of ${f(T.min)} °C on ${longDay(T.minDay)}. Monthly means: ${mt}.`],
+      ['rain', R && `Rainfall totalled ${f(total(d, g))} mm on the ${gaugeName(g)}, with ${wet} days of 1 mm or more. The wettest day was ${longDay(R.maxDay)} with ${f(R.max)} mm.${eventNote(R.maxDay)} Monthly totals: ${mr}.`],
+      ['wind', W && `Mean wind speed was ${f(W.avg)} km/h (${windBand(W.avg).toLowerCase()})${wind ? `, mainly from the ${wind.point}` : ''}. The strongest gust was ${f(W.max)} km/h on ${longDay(W.maxDay)}.${eventNote(W.maxDay)}`],
+      ['press', P && `Station pressure averaged ${f(P.avg)} hPa. The lowest reading was ${f(P.min)} hPa on ${longDay(P.minDay)}.${eventNote(P.minDay)} This is pressure at station elevation and is not reduced to sea level.`],
+      ['rh', RH && `Relative humidity averaged ${f(RH.avg)}% (${rhBand(RH.avg).toLowerCase()}), with a minimum of ${f(RH.min)}%.`],
+      ['sun', S && `Solar radiation averaged ${f(S.avg, 0)} W/m² over day and night (${solarBand(S.max).toLowerCase()} at the peak of ${f(S.max, 0)} W/m²).${sunBad.length ? ` ${sunBad.length} ${sunBad.length === 1 ? 'day' : 'days'} with a failed sensor ${sunBad.length === 1 ? 'is' : 'are'} left out.` : ''}`],
+      ['soil', V && `Soil moisture averaged ${f(V.avg)}% (${vwcBand(V.avg).toLowerCase()}), from ${f(V.min)}% to ${f(V.max)}% on a daily basis.`],
+      ['ec', E && `Soil electrical conductivity averaged ${f(E.avg, 3)} mS/cm (${ecBand(E.avg).toLowerCase()}), with a highest daily mean of ${f(E.max, 3)} mS/cm on ${longDay(E.maxDay)}.`],
+      ['hi', H ? `The highest heat index was ${f(H.max)} °C on ${longDay(H.maxDay)} (${heatBand(H.max).toLowerCase()} under the PAGASA classification). ${d.filter((r) => (r.hi ?? 0) >= 42).length} days reached the danger level of 42 °C.` : ''],
+    ];
+    // All results together are for the AI. In the report, each stands under its own graph with what it means.
+    texts.results = say.flatMap(([, t]) => t || []).join('\n');
+    for (const [id, t] of say) if (t) { const m = implication(id, d, g, usual); texts[`trend_${id}`] = `Analysis and interpretation: ${t}${m ? `\nImplication: ${m}` : ''}`; }
+    texts.trends = `The graphs cover the daily values from the start of recording on ${longDay(i.all[0].day)} to ${longDay(i.all.at(-1)!.day)}. The text under each graph is about the period of this report, ${label}.`;
+    texts.correlation = pairs(g).map((p) => { const c = corr(p, d); const [x, y] = [p.x, p.y].map((k) => (String(k).startsWith('rain_') ? 'rain' : k) as VarId), why = compare(d, x, y, g); return c ? `${p.title}: ${describeR(c.r)} (r = ${c.r.toFixed(2)}, ${c.n} days).${why.kind === 'none' ? '' : ` ${explain(x, y, why)[0][1]}`}` : `${p.title}: not enough data.`; }).join('\n') + '\nThe values are based on daily figures. A correlation shows that two measurements move together; it does not prove that one causes the other.';
     texts.explanation = `${missing} Relate the trends above to natural and human activities observed during the period, for example typhoons, the monsoon, fires, land clearing or planting. Days to explain: ${[R && `wettest day ${longDay(R.maxDay)}`, P && `lowest pressure ${longDay(P.minDay)}`, W && `strongest gust ${longDay(W.maxDay)}`, T && `hottest day ${longDay(T.maxDay)}`].filter(Boolean).join(', ')}.`;
     texts.equipment = [
       `The logger recorded ${got.toLocaleString('en-US')} of ${want.toLocaleString('en-US')} expected 15-minute intervals (${f((got / want) * 100)}%).`,

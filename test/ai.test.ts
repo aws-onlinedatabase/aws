@@ -23,7 +23,7 @@ describe('checking what an AI wrote', () => {
   });
   it('sends results, types of events and the season, but no names', () => {
     const i = { label: '4th Quarter 2025', covered: 'October 1 – December 31', from: '2025-10-01', to: '2025-12-31', gauge: 'rain_atmos' as const, daily: [], ranges: [['Rain', 'Light', '4'], ['', 'Heavy', '2']], monthly: { head: ['Month', 'Mean temp °C'], rows: [['October 2025', '26.1'], ['November 2025', '25.2']] },
-      texts: { trends: 'The Sample Hill station had 84.2 mm on November 9, 2025. This falls within Typhoon Testing, listed under key events.', equipment: 'Good. [TO FILL IN]', correlation: 'r = 0.62', recommendations: 'Farming: share.' },
+      texts: { results: 'The Sample Hill station had 84.2 mm on November 9, 2025. This falls within Typhoon Testing, listed under key events.', equipment: 'Good. [TO FILL IN]', correlation: 'r = 0.62', recommendations: 'Farming: share.' },
       events: [{ name: 'Typhoon Testing', kind: 'disaster', date_from: '2025-11-08', date_to: '2025-11-10' }, { name: 'Tree planting with Juan', kind: 'program', date_from: '2025-10-05' }], hide: { station: ['Sample Hill', 'z6-1'], area: ['Sample Hill Protected Landscape'], other: ['CENRO Sample', null] } };
     for (const p of Object.keys(AI_PARTS)) { const f = reportFacts(p, i); expect(f).not.toMatch(/Sample|Testing|Juan|TO FILL|undefined/); expect(f).toContain('84.2 mm'); expect(f).toContain('typhoon, November 8, 2025 to November 10, 2025'); }
     expect(reportFacts('explanation', i)).toContain('northeast monsoon'); expect(reportFacts('explanation', i)).not.toContain('hot part'); expect(reportFacts('conclusion', i)).toContain('Rain, Heavy: 2 days'); expect(kindOf('Tree planting with Juan', 'program')).toBe('tree planting');
