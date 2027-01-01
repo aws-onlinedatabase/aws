@@ -89,8 +89,8 @@ const GRAPHS: Record<Measure['id'] | 'health', Graph[]> = {
   temp: [{ title: 'Air temperature and dew point', unit: '°C', kind: 'line', lines: [['Air temperature', 'temp', 0], ['Dew point', 'dew', 1]], fit: 'the air temperature' }, { title: 'Highest and lowest in each 15 minutes', unit: '°C', kind: 'line', lines: [['Highest', 'tmax', 1], ['Lowest', 'tmin', 0]] }],
   hi: [line('Heat index', '°C', 'hi', 'the heat index')], rh: [line('Relative humidity', '%', 'rh', 'the humidity')],
   wind: [{ title: 'Wind speed and gust', unit: 'km/h', kind: 'line', lines: [['Wind speed', 'wspd', 0], ['Gust', 'gust', 1]], fit: 'the gust', dir: true }], press: [{ title: 'Atmospheric pressure', unit: 'hPa', kind: 'line', lines: [['ATMOS 41 G2', 'press', 0], ['Logger barometer', 'ref_press', 1]], fit: 'the pressure' }],
-  sun: [{ title: 'Solar radiation', unit: 'W/m²', kind: 'line', lines: [['Solar radiation', 'solar', 1]], fit: 'the sunlight at noon', pair: true }, { title: 'Solar energy, running total', unit: 'MJ/m²', kind: 'sum', lines: [['Solar energy', 'mj', 0]] },
-    { title: 'Reference evapotranspiration', unit: 'mm', kind: 'bar', lines: [['Reference ET', 'et0', 1]], pair: true }, { title: 'Evapotranspiration, running total', unit: 'mm', kind: 'sum', lines: [['Reference ET', 'et0', 0]] }],
+  sun: [{ title: 'Solar radiation', unit: 'W/m²', kind: 'line', lines: [['Solar radiation', 'solar', 1]], fit: 'the sunlight at noon' },
+    { title: 'Reference evapotranspiration', unit: 'mm', kind: 'bar', lines: [['Reference ET', 'et0', 1]] }],
   soil: [line('Soil moisture', '%', 'vwc', 'the soil moisture')],
   health: [line('Battery voltage', 'mV', 'batt_mv'), line('Signal strength', '%', 'signal'), line('Tilt of the station', '°', 'tilt'), line('Battery charge', '%', 'batt'), { title: 'Temperature inside the equipment', unit: '°C', kind: 'line', lines: [['Logger', 'log_temp', 0], ['Humidity sensor', 'rhtemp', 1]] }],
 };
