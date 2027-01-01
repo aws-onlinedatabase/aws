@@ -478,8 +478,8 @@ describe('protected areas', () => {
     const real = globalThis.fetch, answer = (status: number, body: unknown) => { globalThis.fetch = (async () => new Response(JSON.stringify(body), { status })) as any; };
     try {
       await area.DB.prepare('INSERT INTO readings (station_id, ts, batt) VALUES (?,?,90)').bind(id, now - 41 * 86400).run();
-      // The sync gets old readings, the check asks for the last 3 hours.
-      globalThis.fetch = (async (u: string) => { const q = new URL(u).searchParams; return new Response(JSON.stringify({ values: [v(+q.get('end_timestamp')! - +q.get('start_timestamp')! === 10800 ? now - 900 : now - 40 * 86400, 90)] })); }) as any;
+      // The sync gets old readings, the check asks for the last 3 hours, in two parts when a month begins.
+      globalThis.fetch = (async (u: string) => { const q = new URL(u).searchParams; return new Response(JSON.stringify({ values: [v(+q.get('end_timestamp')! - +q.get('start_timestamp')! <= 10800 ? now - 900 : now - 40 * 86400, 90)] })); }) as any;
       await runNow(area, now, id); expect(await open()).toEqual([]);
       expect((await call('admin', 'overview')).body.stations.find((s: any) => s.id === id)).toMatchObject({ behind: 1, live: JSON.stringify({ ts: now - 900, batt: 90, signal: null }) });
       answer(200, { values: [v(now - 600, 15)] }); await runNow(area, now, id); expect(await open()).toEqual([['battery', 'critical', 'Low battery']]);
@@ -645,14 +645,14 @@ describe('station care, report tracker and all areas', () => {
     const g = c.tasks.find((t: any) => t.name === 'Clean the rain gauge');
     expect((await call('lbpl', 'care/visit', 'POST', { station: st, date: day(1), tasks: [g.id] })).status).toBe(400);
     expect((await call('lbpl', 'care/visit', 'POST', { station: st, date: day(0), tasks: [] })).status).toBe(400);
-    expect((await call('lbpl', 'care/visit', 'POST', { station: st, date: day(0), tasks: [g.id], other: 'Changed the batteries', note: 'Leaves' })).status).toBe(200);
+    expect((await call('lbpl', 'care/visit', 'POST', { station: st, date: day(0), tasks: [g.id], other: 'Changed the batteries', note: 'Leaves', people: 'A, B' })).status).toBe(200);
     c = (await call('lbpl', `care?station=${st}`)).body;
-    expect(c.tasks.find((t: any) => t.id === g.id).next_on).toBe(addMonths(day(0), 3));
-    expect(c.visits[0]).toMatchObject({ date: day(0), done: ['Clean the rain gauge', 'Changed the batteries'], note: 'Leaves' });
+    expect(c.tasks.find((t: any) => t.id === g.id).next_on).toBe(addMonths(day(0), 1));
+    expect(c.visits[0]).toMatchObject({ date: day(0), done: ['Clean the rain gauge', 'Changed the batteries'], note: 'Leaves', people: 'A, B' });
     expect((await inPa(env, 'LBPL')!.DB.prepare('SELECT gauge_cleaned_on g FROM stations WHERE id=?').bind(st).first<any>()).g).toBe(day(0));
     // A visit written down later does not move the next date back.
     await call('lbpl', 'care/visit', 'POST', { station: st, date: day(-200), tasks: [g.id] });
-    c = (await call('lbpl', `care?station=${st}`)).body; expect(c.tasks.find((t: any) => t.id === g.id).next_on).toBe(addMonths(day(0), 3));
+    c = (await call('lbpl', `care?station=${st}`)).body; expect(c.tasks.find((t: any) => t.id === g.id).next_on).toBe(addMonths(day(0), 1));
     expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean it', months: 5, next_on: day(3) })).status).toBe(400);
     expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean the rain gauge', months: 6, next_on: day(3) })).status).toBe(200);
     expect((await call('bessang', `care?station=${st}`)).body).toEqual({ tasks: [], visits: [] });

@@ -1,82 +1,75 @@
 import { useEffect, useMemo, useState } from 'react';
 import { pickGauge, type Daily } from '../shared/analysis.ts';
-import { advice, FORM, summary, type Form, type MonthIn } from '../shared/monthly.ts';
+import { modelOf } from '../shared/instruments.ts';
+import { battText, FILL, firstMonth, FORM, LOW_SIGNAL, openIn, report, shortDay, startOf, tiltText, weatherMonth, type Form, type Report } from '../shared/monthly.ts';
 import { lastDay, monthName, moveMonth } from '../shared/month.ts';
-import { api, mayEdit, session, today, useApi, type Row } from './api.ts';
+import { api, mayEdit, today, useApi, type Row } from './api.ts';
 import { MonthBar } from './calendar.tsx';
 import type { Care } from './care.tsx';
-import { Icon, iconPath } from './icons.tsx';
-import { INK, PAGE, sheets, type Op } from './sheet.ts';
-import { dayOf } from './station.ts';
+import { Icon } from './icons.tsx';
+import { weatherPicture, type Shot } from './sheet.ts';
+import { check, dayOf, type Problem } from './station.ts';
 import { Err, Modal } from './ui.tsx';
+import iso from './letterhead/iso.jpg';
+import bagong from './letterhead/bagong-pilipinas.png';
+import denr from './letterhead/denr.png';
 
 /** Quarterly or monthly, at the top of the Report page */
 export const Kinds = ({ at }: { at: 'quarterly' | 'monthly' }) => <div className="seg full2 vtabs" role="group" aria-label="Kind of report">{([['quarterly', 'Quarterly', '#/report'], ['monthly', 'Monthly', '#/report/monthly']] as const).map(([k, l, h]) => <button key={k} aria-pressed={at === k} onClick={() => { location.hash = h; }}>{l}</button>)}</div>;
-const family = "'Inter Variable'";
-let ctx: CanvasRenderingContext2D | null = null;
-const measure = (s: string, z: number, b = false) => { ctx ??= document.createElement('canvas').getContext('2d')!; ctx.font = `${b ? 600 : 400} ${z}px ${family}`; return ctx.measureText(s).width; };
-const logoUrl = () => session.site.logo || '/logo.png';
+const Fill = ({ t }: { t: string }) => <>{t.split(/(\[TO FILL IN\])/).map((x, i) => (x === FILL ? <mark key={i}>{x}</mark> : x))}</>;
+const Say = ({ t }: { t: string }) => { const m = /^(.*?[.!?])(\s+|$)/s.exec(t); return <p className="msay"><b><Fill t={m ? m[1] : t} /></b>{m && <> <Fill t={t.slice(m[0].length)} /></>}</p>; };
 
-function Sheet({ ops, n }: { ops: Op[]; n: number }) {
-  const at = (p: [number, number][]) => p.map((q) => q.join(' ')).join('L');
-  return <svg className="a4" viewBox={`0 0 ${PAGE.w} ${PAGE.h}`} role="img" aria-label={`Page ${n}`} fontFamily={family}><rect width={PAGE.w} height={PAGE.h} fill="#fff" />{ops.map((o, i) => o.k === 't' ? <text key={i} x={o.x} y={o.y} fontSize={o.z} fontWeight={o.b ? 600 : 400} fill={o.c ?? INK} textAnchor={o.a}>{o.s}</text> : o.k === 'l' ? <path key={i} d={`M${at(o.p)}`} fill="none" stroke={o.c} strokeWidth={o.w} strokeLinejoin="round" /> : o.k === 'f' ? <path key={i} d={`M${at(o.p)}Z`} fill={o.c} />
-    : o.k === 'r' ? <rect key={i} x={o.x} y={o.y} width={o.w} height={o.h} rx={o.r} fill={o.fill ?? 'none'} stroke={o.line} /> : o.k === 'o' ? <circle key={i} cx={o.x} cy={o.y} r={o.r} fill={o.c} /> : o.k === 'i' ? <svg key={i} x={o.x} y={o.y} width={o.z} height={o.z} viewBox="0 0 24 24" fill="none" stroke="#56687a" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"><path d={iconPath(o.n)} /></svg> : <image key={i} href={logoUrl()} x={o.x} y={o.y} width={o.z} height={o.z} />)}</svg>;
-}
-/** A picture for the PDF, large enough to print sharp */
-function png(w: number, draw: (c: CanvasRenderingContext2D) => void) { const c = document.createElement('canvas'); c.width = c.height = w; draw(c.getContext('2d')!); return c.toDataURL('image/png'); }
-async function logoPng() {
-  const i = new Image(); i.src = logoUrl(); await i.decode();
-  const w = i.naturalWidth || 300, h = i.naturalHeight || 300, k = 300 / Math.max(w, h); return png(300, (c) => c.drawImage(i, (300 - w * k) / 2, (300 - h * k) / 2, w * k, h * k));
-}
-const b64 = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error('a font could not be loaded'); const a = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s); };
-/** The same drawing as a PDF with real text, made on this device. */
-async function makePdf(pages: Op[][], title: string): Promise<Blob> {
-  const [{ jsPDF }, f4, f6, logo] = await Promise.all([import('jspdf'), import('./fonts/inter-400.ttf?url').then((m) => b64(m.default)), import('./fonts/inter-600.ttf?url').then((m) => b64(m.default)), logoPng().catch(() => '')]);
-  const d = new jsPDF({ unit: 'pt', format: 'a4', compress: true }), K = d.internal.pageSize.getWidth() / PAGE.w, icons = new Map<string, string>();
-  d.addFileToVFS('i4.ttf', f4); d.addFont('i4.ttf', 'Inter', 'normal'); d.addFileToVFS('i6.ttf', f6); d.addFont('i6.ttf', 'Inter', 'bold'); d.setProperties({ title, creator: session.site.name });
-  const poly = (p: [number, number][]) => p.slice(1).map((q, i) => [(q[0] - p[i][0]) * K, (q[1] - p[i][1]) * K]);
-  pages.forEach((ops, n) => { if (n) d.addPage(); for (const o of ops) {
-    if (o.k === 't') { d.setFont('Inter', o.b ? 'bold' : 'normal').setFontSize(o.z * K).setTextColor(o.c ?? INK); d.text(o.s, o.x * K, o.y * K, { align: o.a === 'end' ? 'right' : o.a === 'middle' ? 'center' : 'left' }); }
-    else if (o.k === 'l') { d.setDrawColor(o.c).setLineWidth(o.w * K).setLineJoin('round'); d.lines(poly(o.p), o.p[0][0] * K, o.p[0][1] * K, [1, 1], 'S', false); }
-    else if (o.k === 'f') { d.setFillColor(o.c); d.lines(poly(o.p), o.p[0][0] * K, o.p[0][1] * K, [1, 1], 'F', true); }
-    else if (o.k === 'r') { if (o.fill) d.setFillColor(o.fill); if (o.line) d.setDrawColor(o.line).setLineWidth(K); d.roundedRect(o.x * K, o.y * K, o.w * K, o.h * K, o.r * K, o.r * K, o.fill ? 'F' : 'S'); }
-    else if (o.k === 'o') { d.setFillColor(o.c); d.circle(o.x * K, o.y * K, o.r * K, 'F'); }
-    else if (o.k === 'i') { let u = icons.get(o.n); if (!u) icons.set(o.n, (u = png(120, (c) => { c.scale(5, 5); c.strokeStyle = '#56687a'; c.lineWidth = 1.7; c.lineCap = c.lineJoin = 'round'; c.stroke(new Path2D(iconPath(o.n))); }))); d.addImage(u, 'PNG', o.x * K, o.y * K, o.z * K, o.z * K, o.n); }
-    else if (logo) d.addImage(logo, 'PNG', o.x * K, o.y * K, o.z * K, o.z * K, 'logo'); } });
-  return d.output('blob');
+/** The three pages as they will be in Word. Drawn at the size of A4 and made smaller to fit the screen. */
+function Pages({ r, shot }: { r: Report; shot: Shot | null }) {
+  const [box, setBox] = useState<HTMLDivElement | null>(null), [z, setZ] = useState(1), f = r.form;
+  useEffect(() => { if (!box) return; const o = new ResizeObserver(([e]) => setZ(Math.min(1, e.contentRect.width / 794))); o.observe(box); return () => o.disconnect(); }, [box]);
+  const page = (n: number, body: React.ReactNode) => <section className="mpage" aria-label={`Page ${n}`}><header><img src={denr} alt="" /><div><b>DEPARTMENT OF ENVIRONMENT AND NATURAL RESOURCES</b><span>KAGAWARAN NG KAPALIGIRAN AT LIKAS NA YAMAN</span></div><img src={bagong} alt="" /></header>{body}<footer><span>Page {n} of 3</span><div>{f.address}<br />{f.email}</div><img src={iso} alt="" /></footer></section>;
+  const sign = (l: string, n: string, role: string) => <div>{l}<b>{n || '\u00a0'}</b>{role || (n ? '' : 'Name and position')}</div>, low = (v: number | null) => v != null && v < LOW_SIGNAL;
+  return <div ref={setBox} className="mwrap"><div style={{ zoom: z }}>
+    {page(1, <div className="memo"><b>MEMORANDUM</b><dl><dt>FOR</dt><dd><b>{f.to || <mark>{FILL}</mark>}</b><br />{f.toPlace}</dd><dt>FROM</dt><dd><b>{f.from || <mark>{FILL}</mark>}</b><br /><span className="lines">{f.fromPlace}</span></dd><dt>SUBJECT</dt><dd><b>{r.subject}</b></dd><dt>DATE</dt><dd>{r.date}</dd></dl>{r.memo.map((x, i) => <p key={i}><Fill t={x} /></p>)}<p className="msig"><b>{f.signer || <mark>{FILL}</mark>}</b></p></div>)}
+    {page(2, <><h3>Monthly AWS Maintenance Report, {monthName(r.month)}</h3><p className="msoft">{[r.area, r.place].filter(Boolean).join('. ')}</p><Say t={r.say} />
+      <div className="mtwo"><div><h4>{r.days ? `Done on ${r.days}` : 'What was done'}</h4>{r.done.length ? <ul>{r.done.map((x) => <li key={x}>{x}</li>)}</ul> : <p><mark>{FILL}</mark></p>}{r.people && <p className="msoft">By: {r.people}</p>}{r.notes && <p className="msoft">Remarks: {r.notes}</p>}</div>
+        <div><h4>Condition on each visit</h4>{r.checks.length ? <table><thead><tr><th />{r.checks.map((c) => <th key={c.day}>{shortDay(c.day)}</th>)}</tr></thead><tbody><tr><td>Battery</td>{r.checks.map((c) => <td key={c.day}>{battText(c.batt)}</td>)}</tr><tr><td>Tilt</td>{r.checks.map((c) => <td key={c.day}>{tiltText(c.tilt)}</td>)}</tr><tr><td>Signal</td>{r.checks.map((c) => <td key={c.day} className={low(c.signal) ? 'mwarn' : ''}>{battText(c.signal)}</td>)}</tr></tbody></table> : <p className="msoft">No visit recorded yet.</p>}</div></div>
+      {r.tools.length > 0 && <><h4>Instruments</h4><table><thead><tr><th style={{ width: '32%' }}>Instrument</th><th>What it does</th><th style={{ width: '19%' }}>Status</th></tr></thead><tbody>{r.tools.map((t, i) => <tr key={i}><td><b>{t.name}</b></td><td>{t.what}</td><td className={t.ok ? 'mok' : 'mwarn'}>{t.status}</td></tr>)}</tbody></table></>}
+      <h4>Weather in {monthName(r.weather)}</h4>{shot ? <img className="mshot" src={shot.url} alt={`Rain and temperature in ${monthName(r.weather)}`} /> : <p className="msoft">The station has no readings in this month.</p>}
+      <div className="msigns">{sign('Prepared by', f.by, f.byRole)}{sign('Reviewed by', f.reviewed, f.reviewedRole)}{sign('Noted by', f.noted, f.notedRole)}</div></>)}
+    {page(3, <><h3>Photo documentation</h3><p className="msoft">Monthly inspection and maintenance{r.days && `, ${r.days}, ${r.month.slice(0, 4)}`}</p><div className="mphotos">{[1, 2, 3, 4, 5, 6].map((n) => <div key={n}><span>Paste a photo here in Word</span>Photo {n}.</div>)}</div></>)}</div></div>;
 }
 
-function TextForm({ say, todo, auto, save, close }: { say: string; todo: string; auto: { say: string; todo: string }; save: (say: string, todo: string) => Promise<void>; close: () => void }) {
-  const [a, setA] = useState(say), [b, setB] = useState(todo), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  return <Modal title="Edit the text" close={close}><form className="cform" onSubmit={(e) => { e.preventDefault(); setBusy(true); save(a.trim() === auto.say.trim() ? '' : a.trim(), b.trim() === auto.todo.trim() ? '' : b.trim()).catch((x) => { setErr(x.message); setBusy(false); }); }}>
-    <label>Summary<textarea rows={6} maxLength={900} value={a} onChange={(e) => setA(e.target.value)} /></label><label>What to do, one on each line<textarea rows={6} maxLength={1200} value={b} onChange={(e) => setB(e.target.value)} /></label><p className="soft">Saved for this month only. The first sentence of the summary is printed bold.</p><Err e={err} />
-    <div className="row"><button type="button" onClick={() => { setA(auto.say); setB(auto.todo); }}>Use automatic text</button><button className="primary" disabled={busy}>Save</button></div></form></Modal>;
+function TextForm({ r, save, close }: { r: Report; save: (memo: string, say: string) => Promise<void>; close: () => void }) {
+  const [a, setA] = useState(r.memo.join('\n\n')), [b, setB] = useState(r.say), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), auto = r.auto.memo.replace(/\n/g, '\n\n'), own = (x: string, y: string) => (x.trim() === y.trim() ? '' : x.trim());
+  return <Modal title="Edit the text" close={close}><form className="cform" onSubmit={(e) => { e.preventDefault(); setBusy(true); save(own(a, auto), own(b, r.auto.say)).catch((x) => { setErr(x.message); setBusy(false); }); }}>
+    <label>Memorandum<textarea rows={10} maxLength={3000} value={a} onChange={(e) => setA(e.target.value)} /></label><label>Summary on page 2<textarea rows={4} maxLength={900} value={b} onChange={(e) => setB(e.target.value)} /></label><p className="soft">Saved for this month only.</p><Err e={err} />
+    <div className="row"><button type="button" onClick={() => { setA(auto); setB(r.auto.say); }}>Use automatic text</button><button className="primary" disabled={busy}>Save</button></div></form></Modal>;
 }
+const FIELDS: [string, [keyof Form, string][]][] = [['Memorandum', [['to', 'For'], ['toPlace', 'Place'], ['from', 'From, position'], ['signer', 'Name of the signatory'], ['fromPlace', 'Office and place under From']]], ['Signatures', [['by', 'Prepared by'], ['byRole', 'Position'], ['reviewed', 'Reviewed by'], ['reviewedRole', 'Position'], ['noted', 'Noted by'], ['notedRole', 'Position']]], ['Bottom of each page', [['address', 'Office address'], ['email', 'Office email']]]];
 function SetUp({ form, save, close }: { form: Form; save: (f: Form) => Promise<void>; close: () => void }) {
-  const [v, set] = useState(form), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), field = (k: keyof Form, l: string, req = false) => <label>{l}<input maxLength={k === 'title' ? 90 : 70} required={req} value={v[k]} onChange={(e) => set({ ...v, [k]: e.target.value })} /></label>;
-  return <Modal title="Set up the monthly report" close={close}><form className="cform" onSubmit={(e) => { e.preventDefault(); setBusy(true); save(v).catch((x) => { setErr(x.message); setBusy(false); }); }}>{field('title', 'Title', true)}<div className="pairf">{field('by', 'Prepared by, name')}{field('byRole', 'Position')}{field('noted', 'Noted by, name')}{field('notedRole', 'Position')}</div><p className="soft">Kept for every monthly report of this station.</p><Err e={err} /><div className="row"><span /><button className="primary" disabled={busy}>Save</button></div></form></Modal>;
+  const [v, set] = useState(form), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  return <Modal title="Names and office" close={close}><form className="cform" onSubmit={(e) => { e.preventDefault(); setBusy(true); save(v).catch((x) => { setErr(x.message); setBusy(false); }); }}><p className="soft">Kept for every monthly report of this station. Change only what is new.</p>
+    {FIELDS.map(([t, list]) => <fieldset key={t}><legend>{t}</legend><div className="pairf">{list.map(([k, l]) => <label key={k} className={k === 'fromPlace' ? 'whole' : ''}>{l}{k === 'fromPlace' ? <textarea rows={2} maxLength={160} value={v[k]} onChange={(e) => set({ ...v, [k]: e.target.value })} /> : <input maxLength={100} value={v[k]} onChange={(e) => set({ ...v, [k]: e.target.value })} />}</label>)}</div></fieldset>)}
+    <Err e={err} /><div className="row"><span /><button className="primary" disabled={busy}>Save</button></div></form></Modal>;
 }
+
 export function MonthlyPage({ s }: { s: Row }) {
-  const last = s.ts ? dayOf(s.ts).slice(0, 7) : today().slice(0, 7), done = moveMonth(today().slice(0, 7), -1), [m, setM] = useState(last < done ? last : done), before = moveMonth(m, -1), from = `${m}-01`, to = lastDay(m), st = `station=${s.id}`, edit = mayEdit('report-texts');
-  const days = useApi<Daily[]>(`stations/${s.id}/daily?from=${before}-01&to=${to}`), ev = useApi<Row[]>(`events?${st}`), rq = useApi<Row[]>(`data_requests?${st}`), care = useApi<Care>(`care?${st}&from=${from}&to=${to}`), al = useApi<Row[]>('alerts'), inst = useApi<Row[]>(`instruments?${st}`), own = useApi<Row[]>(`report-texts?${st}&period=${m}`), form = useApi<Row[]>(`report-texts?${st}&period=all&section=monthly_form`);
-  const [open, setOpen] = useState<'' | 'text' | 'form'>(''), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [font, setFont] = useState(false);
-  useEffect(() => { let live = true; const f = () => live && setFont(true); Promise.all([400, 600].map((w) => document.fonts.load(`${w} 12px ${family}`))).then(f, f); return () => { live = false; }; }, []);
-  const x = useMemo(() => {
-    if (!days.data || !ev.data || !rq.data || !care.data || !al.data || !inst.data || !own.data || !form.data) return null;
-    const d = days.data.filter((r) => r.day >= from), i: MonthIn = { month: m, days: d, prev: days.data.filter((r) => r.day < from), gauge: pickGauge(d), today: today(), visits: care.data.visits, tasks: care.data.tasks, requests: rq.data.filter((r) => r.date >= from && r.date <= to).length,
-      events: (ev.data as MonthIn['events']).filter((e) => e.date_from <= to && (e.date_to || e.date_from) >= from).sort((a, b) => a.date_from.localeCompare(b.date_from)), troubles: al.data.filter((a) => a.station_id === s.id && dayOf(a.opened_at) <= to && (!a.resolved_at || dayOf(a.resolved_at) >= from)).map((a) => ({ title: a.title, opened: dayOf(a.opened_at), resolved: a.resolved_at ? dayOf(a.resolved_at) : null })) };
-    const text = (k: string) => own.data!.find((t) => t.section === k)?.body as string | undefined, auto = { say: summary(i), todo: advice(i).join('\n') };
-    return { i, auto, say: text('monthly_say') ?? auto.say, todo: text('monthly_do') ?? auto.todo, form: { ...FORM, ...JSON.parse(form.data[0]?.body ?? '{}') } as Form, kit: inst.data.map((q) => /^(atmos \d+( g\d)?|ecrn-?\d+|teros \d+)/i.exec(q.name)?.[0]).filter(Boolean).join(', ') || 'weather station' };
-  }, [days.data, ev.data, rq.data, care.data, al.data, inst.data, own.data, form.data, m, from, to, s.id]);
-  const pages = useMemo(() => (x && font && x.i.days.length ? sheets(x.i, { area: s.protected_area || s.name, say: x.say, todo: x.todo.split('\n').map((q) => q.trim()).filter(Boolean), form: x.form, app: session.site.name, kit: x.kit }, measure) : null), [x, font, s.protected_area, s.name]);
-  const put = (period: string, section: string, body: string) => api('report-texts', 'PUT', { station: s.id, period, section, body }), error = [days, ev, rq, care, al, inst, own, form].map((q) => q.error).find(Boolean) ?? err;
-  const pdf = async () => { setBusy(true); setErr(null); try { const name = `${s.name} ${monthName(m)} report`, b = await makePdf(pages!, `${x!.form.title}, ${s.protected_area || s.name}, ${monthName(m)}`), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name.replace(/[\\/:*?"<>|]/g, ' ')}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); } catch (e: any) { setErr(`The PDF could not be made: ${e.message}`); } setBusy(false); };
-  return <><Kinds at="monthly" /><div className="head"><div><h1>Monthly report</h1><p className="soft">{s.protected_area || s.name}. Weather and station maintenance.</p></div></div>
-    <div className="mrep"><MonthBar m={m} set={(n) => setM(moveMonth(m, n))} /><Err e={error} />{!x && !error && <p className="soft">Loading…</p>}
-      {x && !x.i.days.length && <section className="empty"><Icon n="file" s={44} w={1.2} /><h2>No readings in {monthName(m)}</h2><p className="soft">Use the arrows to choose another month.</p></section>}
-      {pages && <><div className="mbtns"><button className="primary" disabled={busy} onClick={pdf}><Icon n="down" s={17} />{busy ? 'Creating…' : 'Download PDF'}</button>{edit && <><button onClick={() => setOpen('text')}><Icon n="edit" s={16} />Edit text</button><button onClick={() => setOpen('form')}><Icon n="gear" s={16} />Names</button></>}</div>
-        {edit && !x!.i.visits.length && <p className="note"><Icon n="info" /><span>No maintenance visit is recorded in {monthName(m)}. If there was one, add it in <a href="#/care">Station care</a> and it appears here.</span></p>}
-        {pages.map((p, n) => <Sheet key={n} ops={p} n={n + 1} />)}</>}</div>
-    {x && open === 'text' && <TextForm say={x.say} todo={x.todo} auto={x.auto} close={() => setOpen('')} save={async (a, b) => { await put(m, 'monthly_say', a); await put(m, 'monthly_do', b); own.reload(); setOpen(''); }} />}
-    {x && open === 'form' && <SetUp form={x.form} close={() => setOpen('')} save={async (f) => { await put('all', 'monthly_form', JSON.stringify(f)); form.reload(); setOpen(''); }} />}</>;
+  const st = `station=${s.id}`, edit = mayEdit('report-texts'), [pick, setPick] = useState(''), care = useApi<Care>(`care?${st}`), visits = care.data?.visits, m = pick || (visits ? firstMonth(visits, today()) : ''), wm = m && weatherMonth(m);
+  const days = useApi<Daily[]>(m && visits ? `stations/${s.id}/daily?from=${startOf(visits, m)}&to=${lastDay(m)}` : null), al = useApi<Row[]>('alerts'), inst = useApi<Row[]>(`instruments?${st}`), own = useApi<Row[]>(m ? `report-texts?${st}&period=${m}` : null), form = useApi<Row[]>(`report-texts?${st}&period=all&section=monthly_form`);
+  const [open, setOpen] = useState<'' | 'text' | 'form'>(''), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false), [shot, setShot] = useState<{ of: unknown; v: Shot | null } | null>(null);
+  const gauge = useMemo(() => pickGauge(days.data?.filter((d) => d.day.startsWith(wm)) ?? []), [days.data, wm]);
+  const r = useMemo(() => {
+    if (!m || !visits || !days.data || !al.data || !inst.data || !own.data || !form.data) return null;
+    const mine = al.data.filter((a) => a.station_id === s.id), times = mine.map((a) => ({ ...a, title: a.title as string, opened: dayOf(a.opened_at), resolved: a.resolved_at ? dayOf(a.resolved_at) : null })), now = openIn(times, m, today()) as unknown as Problem[], text = (k: string) => own.data!.find((t) => t.section === k)?.body as string | undefined;
+    return report({ month: m, area: s.protected_area || s.name, place: s.location || '', days: days.data, gauge, visits, today: today(), form: { ...FORM, address: s.office || '', ...JSON.parse(form.data[0]?.body ?? '{}') }, say: text('monthly_say'), memo: text('monthly_memo'),
+      tools: inst.data.map((x) => { const p = check(x.name, now).problem, status = p ? p.title.replace(/^.*: (.)/, (_, c: string) => c.toUpperCase()) : x.status || 'Operational'; return { name: x.name, what: x.purpose || modelOf(x.name)?.purpose || '', status, ok: !p && /^operational$/i.test(status) }; }), troubles: times });
+  }, [m, visits, days.data, al.data, inst.data, own.data, form.data, gauge, s]);
+  useEffect(() => { if (!days.data) return; let live = true; const of = days.data; weatherPicture(of, wm, gauge, today()).then((v) => live && setShot({ of, v }), (e) => live && setErr(e.message)); return () => { live = false; }; }, [days.data, wm, gauge]);
+  const ready = r && shot && shot.of === days.data, put = (period: string, section: string, body: string) => api('report-texts', 'PUT', { station: s.id, period, section, body }), error = [care, days, al, inst, own, form].map((q) => q.error).find(Boolean) ?? err;
+  const word = async () => { setBusy(true); setErr(null); try { const { monthlyDocx } = await import('./monthly-docx.ts'), b = await monthlyDocx(r!, shot!.v), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${s.name} ${monthName(m)} AWS maintenance report.docx`.replace(/[\\/:*?"<>|]/g, ' '); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); } catch (e: any) { setErr(`The Word file could not be created: ${e.message}`); } setBusy(false); };
+  const blank = r && (!r.form.from || !r.form.signer);
+  return <><Kinds at="monthly" /><div className="head"><div><h1>Monthly report</h1><p className="soft">{s.protected_area || s.name}. Station maintenance, with the weather of the month before.</p></div></div>
+    <div className="mrep">{m && <MonthBar m={m} set={(n) => setPick(moveMonth(m, n))} />}<Err e={error} />{!ready && !error && <p className="soft">Loading…</p>}
+      {ready && <><div className="mbtns"><button className="primary" disabled={busy} onClick={word}><Icon n="down" s={17} />{busy ? 'Creating…' : 'Download Word'}</button>{edit && <><button onClick={() => setOpen('text')}><Icon n="edit" s={16} />Edit text</button><button onClick={() => setOpen('form')}><Icon n="gear" s={16} />Names</button></>}</div>
+        {edit && (!r.days || blank) && <p className="note"><Icon n="info" /><span>{!r.days && <>No maintenance visit is recorded in {monthName(m)}. Add it in <a href="#/care">Station care</a> and it appears here. </>}{blank && <>Set the names once in <button type="button" className="tlink" onClick={() => setOpen('form')}>Names</button>.</>}</span></p>}
+        <Pages r={r} shot={shot.v} /></>}</div>
+    {r && open === 'text' && <TextForm r={r} close={() => setOpen('')} save={async (a, b) => { await put(m, 'monthly_memo', a); await put(m, 'monthly_say', b); own.reload(); setOpen(''); }} />}
+    {r && open === 'form' && <SetUp form={r.form} close={() => setOpen('')} save={async (f) => { await put('all', 'monthly_form', JSON.stringify(f)); form.reload(); setOpen(''); }} />}</>;
 }

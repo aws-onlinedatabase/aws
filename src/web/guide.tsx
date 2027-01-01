@@ -23,7 +23,7 @@ export const GUIDE: Part[] = [
     ['Open the report', <><b>Report</b>. Choose the year and the quarter, or <b>Year</b>. The tables and graphs are filled in from the readings.</>],
     ['Complete what is missing', <><b>To fill in</b> lists the details that are left. Tap one to write it. If the AI Assistant is on, it can write a draft for some parts. Read and correct the draft before you approve it.</>],
     ['Download the report', <>Untick the parts you do not need, then <b>Download Word</b>. Check the file before you submit it, then tap <b>Mark as submitted</b>.</>],
-    ['Send the monthly report', <><b>Report</b>, <b>Monthly</b>. The weather and the maintenance visits of the month are filled in. Set the names once, edit the text if needed, then <b>Download PDF</b>.</>],
+    ['Send the monthly report', <><b>Report</b>, <b>Monthly</b>. The visit from <b>Station care</b>, the condition of the station and the weather of the month before are filled in. Set the names once, tap <b>Download Word</b>, then paste the photos on the last page.</>],
   ] },
   { id: 'admin', name: 'Admin', ok: admin, steps: [
     ['Choose the protected area', <>Choose it when the app opens. To change it, use the list at the top on a computer, or the <b>Area</b> button on a phone.</>],

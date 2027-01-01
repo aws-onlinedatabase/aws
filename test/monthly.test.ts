@@ -1,40 +1,37 @@
 import { expect, test } from 'vitest';
 import type { Daily } from '../src/shared/analysis.ts';
-import { advice, facts, FORM, nextCare, span, summary, type MonthIn } from '../src/shared/monthly.ts';
-import { PAGE, sheets, steps, wrap } from '../src/web/sheet.ts';
+import type { Visit } from '../src/shared/care.ts';
+import { checkDays, FILL, firstMonth, FORM, report, openIn, startOf, weather, type MonthIn } from '../src/shared/monthly.ts';
 
-const day = (d: string, o: Partial<Daily> = {}) => ({ day: d, n: 96, temp: 26, tmin: 21, tmax: 32, rain_ecrn: 0, rain_atmos: 0, hi: 36, gust: 20, batt: 98, signal: 80, r1_ecrn: 0, r1_atmos: 0, ...o }) as Daily;
-const month = (m: string, n: number, f: (i: number) => Partial<Daily> = () => ({})) => Array.from({ length: n }, (_, i) => day(`${m}-${String(i + 1).padStart(2, '0')}`, f(i + 1)));
-const input = (o: Partial<MonthIn> = {}): MonthIn => ({ month: '2026-12', days: month('2026-12', 31, (i) => (i === 12 ? { rain_ecrn: 60, r1_ecrn: 20 } : {})), prev: month('2026-11', 30, (i) => (i === 3 ? { rain_ecrn: 40 } : {})), gauge: 'rain_ecrn', events: [], requests: 0, visits: [], tasks: [], troubles: [], today: '2027-01-05', ...o });
-const m = (s: string, z: number) => s.length * z * 0.52, opts = { area: 'Sample Protected Landscape', say: 'One. Two.', todo: ['Check.'], form: FORM, app: 'AWS', kit: 'ATMOS 41' };
-const visit = (id: number, o = {}) => ({ id, date: `2026-12-${String(id).padStart(2, '0')}`, done: ['Clean the rain gauges', 'Check the battery'], note: 'All good', by_name: 'Sample User', ...o }) as MonthIn['visits'][0];
+const day = (d: string, o: Partial<Daily> = {}) => ({ day: d, n: 96, temp: 26, tmin: 21, tmax: 32, rain_ecrn: 0, hi: 36, gust: 20, batt: 98, tilt: 0.4, signal: 80, ...o }) as Daily;
+const visit = (date: string, o: Partial<Visit> = {}): Visit => ({ id: +date.replace(/\D/g, ''), date, done: ['Clean the rain gauge'], note: null, by_name: 'Sample User', ...o });
+const visits = [visit('2026-12-04', { done: ['Clean the rain gauge', 'Clean the solar panel'], people: 'Person A, Person B', note: 'Leaves inside.' }), visit('2026-11-13'), visit('2026-10-06'), visit('2026-09-02')];
+const input = (o: Partial<MonthIn> = {}): MonthIn => ({ month: '2026-12', area: 'Sample Landscape', place: 'Town', days: [day('2026-10-06'), day('2026-11-13'), day('2026-12-04', { signal: 45, tilt: 0.3 })], gauge: 'rain_ecrn', visits, tools: [{ name: 'ECRN-100', what: '', status: 'Operational', ok: true }], troubles: [], today: '2026-12-07', form: FORM, ...o });
 
-test('the summary compares the rain and names the storm and the visits', () => {
-  const s = summary(input({ events: [{ kind: 'disaster', name: 'Tropical storm', date_from: '2026-12-10', date_to: '2026-12-13' }], visits: [visit(5), visit(17)] }));
-  expect(s).toMatch(/^December had 50% more rain than November\. The wettest day was Dec 12, with 60\.0 mm\./);
-  expect(s).toContain('60 mm fell during this event: Tropical storm, Dec 10 to 13.'); expect(s).toContain('maintenance on Dec 5 and Dec 17.');
+test('fills the report from the visit and the readings of that day', () => {
+  const r = report(input());
+  expect(r).toMatchObject({ weather: '2026-11', date: '7 December 2026', days: 'December 4', people: 'Person A, Person B', notes: 'Leaves inside.', done: ['Clean the rain gauge', 'Clean the solar panel'] });
+  expect(r.checks.map((c) => [c.day, c.signal])).toEqual([['2026-10-06', 80], ['2026-11-13', 80], ['2026-12-04', 45]]);
+  expect(r.memo[1]).toBe('The station was inspected and maintained on December 4, 2026. The following were done: clean the rain gauge and clean the solar panel. On Dec 4, the battery was at 98%, the tilt reading was 0.3° and the signal was at 45%. All installed instruments are operational.');
+  expect(r.say).toBe('The station was visited for maintenance on December 4. The system detected no problem in December. The signal went down from 80% on Nov 13 to 45% on Dec 4.'); expect(r.memo[2]).toContain('November 2026');
 });
-test('months are not compared when one of them has too little data', () => {
-  expect(summary(input({ prev: month('2026-11', 5, () => ({ rain_ecrn: 10 })) }))).toMatch(/^60\.0 mm of rain was recorded/);
-  expect(summary(input({ days: month('2026-12', 10) }))).toContain('No rain was recorded in December.'); expect(summary(input({ days: month('2026-12', 10) }))).toMatch(/Only 3\d% of the readings/);
+test('a month without a visit does not take the condition of another month', () => {
+  const r = report(input({ month: '2027-01', today: '2027-01-09' })); expect(r.days).toBe(''); expect(r.memo[1]).toContain(FILL); expect(r.memo[1]).not.toContain('battery'); expect(r.say).not.toContain('signal');
 });
-test('rain that was not measured is not zero', () => {
-  const i = input({ days: month('2026-12', 31, () => ({ rain_ecrn: null })) }); expect(facts(i).total).toBeNull(); expect(summary(i)).not.toContain('No rain');
+test('problems and instruments are named', () => {
+  const r = report(input({ tools: [{ name: 'ECRN-100', what: '', status: 'May be clogged', ok: false }], troubles: [{ title: 'Weak signal', opened: '2026-11-20', resolved: '2026-12-02' }, { title: 'Old', opened: '2026-10-01', resolved: '2026-10-02' }] }));
+  expect(r.say).toContain('One problem was detected by the system: weak signal (solved).'); expect(r.memo[1]).toContain('For attention: ECRN-100 (may be clogged).'); expect(r.memo[1]).not.toContain('other instruments');
 });
-test('the advice follows the highest class and the overdue care', () => {
-  const a = advice(input({ tasks: [{ id: 1, name: 'Clean the rain gauges', months: 1, next_on: '2026-12-20' } as MonthIn['tasks'][0]] }));
-  expect(a[0]).toMatch(/^Intense rain on 1 day: /); expect(a.at(-1)).toContain('overdue: clean the rain gauges');
-  expect(advice(input({ days: month('2026-12', 31, () => ({ hi: 25 })) }))).toHaveLength(1);
+test('own text replaces the automatic one', () => { const r = report(input({ memo: 'One.\n\nTwo.', say: 'Mine.' })); expect(r.memo).toEqual(['One.', 'Two.']); expect(r.say).toBe('Mine.'); expect(r.auto.say).toContain('visited'); });
+test('a later problem is not in an older report', () => {
+  const t = [{ opened: '2027-01-01', resolved: null }, { opened: '2026-12-20', resolved: '2027-01-02' }, { opened: '2026-12-02', resolved: '2026-12-03' }]; expect(openIn(t, '2026-12', '2027-01-05')).toEqual([t[1]]); expect(openIn(t, '2027-01', '2027-01-05')).toEqual([t[0]]);
+  expect(report(input({ troubles: [{ title: 'TEROS 12: no readings', opened: '2026-12-02', resolved: null }] })).say).toContain('TEROS 12: no readings (still open)');
 });
-test('an old report does not show the care dates of today', () => {
-  const tasks = [{ id: 1, name: 'A', months: 1, next_on: '2027-01-20' } as MonthIn['tasks'][0]];
-  expect(nextCare(input({ tasks }))).toHaveLength(1); expect(nextCare(input({ tasks, month: '2026-08' }))).toHaveLength(0);
+test('dates', () => {
+  expect(firstMonth(visits, '2027-01-02')).toBe('2026-12'); expect(firstMonth([], '2027-01-02')).toBe('2027-01'); expect(checkDays(visits, '2026-11')).toEqual(['2026-09-02', '2026-10-06', '2026-11-13']);
+  expect(startOf(visits, '2026-12')).toBe('2026-10-01'); expect(startOf(visits, '2026-11')).toBe('2026-09-01'); expect(startOf([visit('2026-12-04'), visit('2026-08-20')], '2026-12')).toBe('2026-08-01');
 });
-test('small helpers', () => { expect(span('2026-12-30', '2027-01-02')).toBe('Dec 30 to Jan 2'); expect(steps(61)).toEqual([0, 20, 40, 60, 80]); expect(wrap('x'.repeat(50), 60, 12, m).every((l) => m(l, 12) <= 60)).toBe(true); });
-test('nothing leaves the page, with no visits and with very many', () => {
-  for (const n of [0, 1, 31]) {
-    const pages = sheets(input({ visits: Array.from({ length: n }, (_, i) => visit(i + 1, { note: 'A long remark about what was found at the station. '.repeat(4) })) }), opts, m);
-    if (n === 1) expect(pages.length).toBe(1); if (n === 31) expect(pages.length).toBeGreaterThan(2);
-    for (const p of pages) for (const o of p) if ('y' in o) { expect(o.y).toBeGreaterThan(0); expect(o.y).toBeLessThan(PAGE.h - 15); if (o.k === 't' && !o.a) expect(o.x + m(o.s, o.z)).toBeLessThan(PAGE.w - 20); }
-  }
+test('the weather of a month', () => {
+  const w = weather([day('2026-10-09', { rain_ecrn: 5 }), day('2026-11-01', { rain_ecrn: 12 }), day('2026-11-02')], '2026-11', 'rain_ecrn', '2026-12-07'); expect(w).toMatchObject({ total: 12, prevRain: 5, wet: 1, measured: 2, before: 'October' }); expect(w.all).toHaveLength(30);
+  expect(weather([day('2026-11-01', { rain_ecrn: null })], '2026-11', 'rain_ecrn', '2026-12-07').total).toBeNull();
 });
