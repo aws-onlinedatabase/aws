@@ -3,7 +3,7 @@ import { addDays, longDay, useApi, type Row, today } from './api.ts';
 import { Count } from './motion.tsx';
 import { Chart, trendOption, trendSpecs, weatherOption, type Slot, type Spec } from './charts.tsx';
 import { dayOf } from './station.ts';
-import { WeatherCalendar } from './calendar.tsx';
+import { Calendar } from './calendar.tsx';
 import { Compare } from './compare.tsx';
 import { Icon } from './icons.tsx';
 import { MeasurePage } from './measure.tsx';
@@ -33,7 +33,7 @@ export function CalendarPage({ s }: { s: Row }) {
   const last = s.ts ? dayOf(s.ts) : today();
   // The week around a day, so its 15-minute readings are shown next to the days before and after.
   const see = (day: string, id: string) => { const z = addDays(day, 3); jump = z > last ? { from: addDays(last, -6), to: last } : { from: addDays(day, -3), to: z }; kept = id; location.hash = '#/analysis'; };
-  return <><div className="head"><div><h1>Weather calendar</h1><p className="soft">{s.protected_area || s.name}</p></div></div><WeatherCalendar s={s} start={last} see={see} /></>;
+  return <><div className="head"><div><h1>Calendar</h1><p className="soft">{s.protected_area || s.name}</p></div></div><Calendar s={s} start={last} see={see} /></>;
 }
 export function Analysis({ s }: { s: Row }) {
   const [first] = useState(() => { const j = jump; jump = null; return j; }), { from, to, ok, own, last, label, bar, dates } = usePeriod(s, '', '', first);

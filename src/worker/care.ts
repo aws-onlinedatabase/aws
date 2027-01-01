@@ -94,7 +94,7 @@ export async function remind(env: Env, today = dayOf(now())) {
     const due = (await db.prepare('SELECT t.id, t.station_id, t.name, t.next_on, s.name station FROM care_tasks t JOIN stations s ON s.id=t.station_id WHERE t.next_on<=? AND (t.told IS NULL OR t.told<>t.next_on) ORDER BY t.next_on').bind(today).all<{ id: number; station_id: string; name: string; station: string }>()).results;
     for (const st of new Set(due.map((t) => t.station_id))) {
       const mine = due.filter((t) => t.station_id === st);
-      await tellTeam(area, { id: st, name: mine[0].station }, { rule: 'care', title: `${mine[0].station}: station care is due`, body: mine.map((t) => t.name).join(', '), page: 'care' });
+      await tellTeam(area, { id: st, name: mine[0].station }, { rule: 'care', title: `${mine[0].station}: maintenance is due`, body: mine.map((t) => t.name).join(', '), page: 'care' });
       await db.prepare('UPDATE care_tasks SET told=next_on WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(mine.map((t) => t.id))).run();
     }
     if (left !== 7 && left !== 1) continue;

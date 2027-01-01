@@ -49,11 +49,10 @@ function Shape({ code }: { code: string }) {
 }
 
 /** The Area button of a phone: another protected area or station, without leaving the page. */
-export function PickArea({ areas, area, stations, station, choose, all }: { areas: Area[]; area: Area; stations: Row[]; station?: Row; choose: (code: string, id?: string) => void; all: () => void }) {
+export function PickArea({ areas, area, stations, station, choose }: { areas: Area[]; area: Area; stations: Row[]; station?: Row; choose: (code: string, id?: string) => void }) {
   const line = (key: string, name: string, on: boolean, go: () => void) => <li key={key}><button aria-current={on || undefined} onClick={go}><span>{name}</span>{on && <Icon n="check" s={18} />}</button></li>;
   return <>{areas.length > 1 && <><h2>Protected area</h2><ul className="picks">{areas.map((p) => line(p.code, p.name, p.code === area.code, () => choose(p.code, p.code === area.code ? station?.id : '')))}</ul></>}
-    {stations.length > 1 && <><h2>Station</h2><ul className="picks">{stations.map((x) => line(x.id, x.name, x.id === station?.id, () => choose(area.code, x.id)))}</ul></>}
-    {areas.length > 1 && <button className="seeall" onClick={all}>Status of all protected areas<Icon n="chev" s={16} /></button>}</>;
+    {stations.length > 1 && <><h2>Station</h2><ul className="picks">{stations.map((x) => line(x.id, x.name, x.id === station?.id, () => choose(area.code, x.id)))}</ul></>}</>;
 }
 
 const hello = () => { const h = new Date(Date.now() + 288e5).getUTCHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };

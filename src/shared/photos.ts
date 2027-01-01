@@ -9,8 +9,8 @@ export interface DriveState { /** of the service account */ email: string | null
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** Safe for a file name: no slashes or hidden characters, single spaces */
 export const clean = (s: string, n = 80) => s.replace(/[/\\:*?"<>|\x00-\x1f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, n).trim();
-/** LBPL / Station Care / 2026 / 12 December */
-export const folderOf = (pa: string, date: string) => [pa, 'Station Care', date.slice(0, 4), `${date.slice(5, 7)} ${MONTHS[+date.slice(5, 7) - 1]}`];
+/** LBPL / Maintenance / 2026 / 12 December */
+export const folderOf = (pa: string, date: string) => [pa, 'Maintenance', date.slice(0, 4), `${date.slice(5, 7)} ${MONTHS[+date.slice(5, 7) - 1]}`];
 export const fileOf = (station: string, date: string, n: number) => `${clean(station)}_${date}_${n}.jpg`;
 /** What the name of a file says: "Lidlidda_2026-12-04_2.jpg" is photo 2 of the visit of December 4. The number may be left out. */
 export function readName(name: string): { station: string; date: string; n: number | null } | null {

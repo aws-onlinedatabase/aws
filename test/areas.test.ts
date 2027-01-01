@@ -638,7 +638,7 @@ describe('protected areas', () => {
   });
 });
 
-describe('station care, report tracker and all areas', () => {
+describe('maintenance and report state', () => {
   const st = 'z6-111', day = (n: number) => new Date(Date.now() + 288e5 + n * 864e5).toISOString().slice(0, 10);
   it('keeps the care list, records visits and sets the next dates', async () => {
     expect((await call('look', 'care/usual', 'POST', { station: st, next_on: day(-1) })).status).toBe(403);
@@ -706,7 +706,7 @@ describe('photos of visits in Google Drive', () => {
   });
   it('saves photos in the folder of the month, once each', async () => {
     const uid = crypto.randomUUID(); expect((await up(visit, uid)).status).toBe(200); expect((await up(visit, uid)).status).toBe(200); expect((await up(visit)).status).toBe(200);
-    expect([...g.files.values()].filter((f) => f.bytes).map(g.pathOf)).toEqual(['LBPL/Station Care/2026/12 December/z6-111_2026-12-04_1.jpg', 'LBPL/Station Care/2026/12 December/z6-111_2026-12-04_2.jpg']);
+    expect([...g.files.values()].filter((f) => f.bytes).map(g.pathOf)).toEqual(['LBPL/Maintenance/2026/12 December/z6-111_2026-12-04_1.jpg', 'LBPL/Maintenance/2026/12 December/z6-111_2026-12-04_2.jpg']);
     const v = (await visits('look')).find((x) => x.id === visit); expect(v.photos.map((p: any) => p.caption)).toEqual(['Before', 'Before']);
     const r = await raw('look', `care/${uid}/photo?size=small`); expect([r.status, r.headers.get('Content-Type'), (await r.arrayBuffer()).byteLength]).toEqual([200, 'image/jpeg', 3000]);
   });

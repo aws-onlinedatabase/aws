@@ -2,6 +2,7 @@
 const PATHS = {
   temp: 'M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0zM12 9v8',
   heat: 'M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-5 1-9z',
+  wrench: 'M14.700 6.300a1 1 0 0 0 0 1.400l1.600 1.600a1 1 0 0 0 1.400 0l3.100-3.100a5.500 5.500 0 0 1-7.300 7.300l-6.300 6.300a2.100 2.100 0 0 1-3-3l6.300-6.300a5.500 5.500 0 0 1 7.300-7.300z',
   drop: 'M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z',
   wind: 'M3 9h11a2.5 2.5 0 1 0-2.4-3.2M3 13h15a2.5 2.5 0 1 1-2.4 3.2M3 17h7a2 2 0 1 1-1.9 2.6',
   bolt: 'M13 3L5 14h6l-1 7 9-12h-6z',
@@ -54,4 +55,4 @@ const PATHS = {
 };
 export type IconName = keyof typeof PATHS;
 export const iconPath = (n: IconName): string => PATHS[n];
-export const Icon = ({ n, s = 20, w = 1.6 }: { n: IconName; s?: number; w?: number }) => <svg className="ic" viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[n]} /></svg>;
+export const Icon = ({ n, s = 20, w = 1.6, c }: { n: IconName; s?: number; w?: number; /** a class for the colour */ c?: string }) => <svg className={c ? `ic ${c}` : 'ic'} viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[n]} /></svg>;

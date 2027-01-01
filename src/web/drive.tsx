@@ -6,7 +6,7 @@ import { Err } from './ui.tsx';
 import type { DriveState } from '../shared/photos.ts';
 
 const TREE = `LBPL
-└ Station Care
+└ Maintenance
   └ 2026
     └ 12 December
       ├ Lidlidda_2026-12-04_1.jpg

@@ -70,7 +70,7 @@ async function scan(env: Env) {
   const d = await Drive.open(env, env.DB), { files, complete } = await d.all(await d.driveOf()), by = new Map(files.map((f) => [f.id, f])), out = { added: 0, removed: 0, noVisit: 0, noDate: 0, full: 0 };
   const pathOf = (f: File) => { const p: string[] = []; for (let x = f.parents?.[0]; x && x !== d.root; x = by.get(x)?.parents?.[0]) { const k = by.get(x); if (!k || p.length > 9) return null; p.unshift(k.name); } return p; };
   const mine = new Map<string, File[]>();
-  for (const f of files) { if (isFolder(f) || !KINDS.includes(f.mimeType)) continue; const p = pathOf(f); if (p && p.length > 1 && /^station care$/i.test(p[1])) mine.set(p[0].toUpperCase(), [...(mine.get(p[0].toUpperCase()) ?? []), f]); }
+  for (const f of files) { if (isFolder(f) || !KINDS.includes(f.mimeType)) continue; const p = pathOf(f); if (p && p.length > 1 && /^(maintenance|station care)$/i.test(p[1])) mine.set(p[0].toUpperCase(), [...(mine.get(p[0].toUpperCase()) ?? []), f]); }
   for (const pa of await usedCodes(env)) {
     const db = inPa(env, pa)!.DB, here = (mine.get(pa) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
     const [pr, vr] = await db.batch<any>([db.prepare('SELECT uid, drive_id, visit_id, n FROM care_photos WHERE root=?').bind(d.root), db.prepare('SELECT v.id, v.station_id, v.date, s.name FROM care_visits v JOIN stations s ON s.id=v.station_id ORDER BY v.id')]);
