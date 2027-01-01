@@ -1,5 +1,6 @@
 import { lazy, StrictMode, Suspense, useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
+import { scrollMarks } from './scroll.ts';
 import '@fontsource-variable/inter';
 import './style.css';
 import { installed } from './look.ts';
@@ -131,4 +132,5 @@ function Root() {
 if (!(window as { retrying?: boolean }).retrying) sessionStorage.removeItem('retry');
 // A tab left open during an update asks for a file of the old version: load the new version, once.
 addEventListener('vite:preloadError', () => { const at = +(sessionStorage.getItem('reloaded') ?? 0); if (Date.now() - at > 6e4) { sessionStorage.setItem('reloaded', String(Date.now())); location.reload(); } });
+scrollMarks();
 createRoot(document.getElementById('root')!).render(<StrictMode><Root /></StrictMode>);

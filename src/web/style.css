@@ -333,3 +333,13 @@ tbody tr:not(.paper *){animation:fade .4s backwards}tbody tr:nth-child(2):not(.p
 @media(max-width:700px){.dchk li{flex-wrap:wrap}.dchk li>b{width:92px;align-self:flex-start}.dchk li>span{flex:1 1 55%}.dchk li>div{width:100%}.dchk li>div button{flex:1;min-height:40px}}
 .rlist{list-style:none;margin:14px 0 0;padding:0;max-width:260px;font-size:13px}.rlist li{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}.rlist li:first-child{border-top:0}.rlist i{width:20px;height:12px;border-radius:3px}.rlist span{flex:1}.rlist b{font-weight:600}
 .paper h4{font-size:12pt;font-weight:700;margin:14px 0 6px}.pshots,.psigns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin:6px 0 14px}.pshots figure{margin:0;text-align:center;font-size:10pt}.pshots img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#f4f6f8;margin-bottom:4px}.psigns{gap:26px 16px;margin-top:30px}.psigns>div{text-align:center;overflow-wrap:anywhere}.psigns>div::first-line{line-height:1.4}.psigns b{display:block;margin-top:34px}
+/* Slim scroll bars that hide. A list shows its own while the cursor is on it, the page shows it near the right edge, and both while scrolling (scroll.ts). Phones already do this. */
+@media (hover:hover) and (pointer:fine) and (forced-colors:none){
+*{--sb:transparent}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-button{display:none}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:none}
+::-webkit-scrollbar-thumb{border:3px solid transparent;border-radius:99px;background:var(--sb) content-box;min-height:36px;min-width:36px}
+/* the page takes its bar from body */
+:is(:not(html,body):hover,[data-sc],html[data-edge],html:is([data-sc],[data-edge])>body){--sb:color-mix(in srgb,var(--mid) 65%,transparent)}
+::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{border-width:2px;background-color:var(--mid)!important}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:transparent transparent}:not(html,body):hover,[data-sc],html[data-edge]{scrollbar-color:var(--mid) transparent}}
+}
