@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts/core';
 import { BarChart, LineChart, ScatterChart } from 'echarts/charts';
-import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, AriaComponent } from 'echarts/components';
+import { DataZoomComponent, GridComponent, PolarComponent, ToolboxComponent, LegendComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent, TitleComponent, TooltipComponent, AriaComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { accent, graph, isDark } from './look.ts';
 import { moving } from './motion.tsx';
 import type { IconName } from './icons.tsx';
 import { pearson, type Daily, type Gauge } from '../shared/analysis.ts';
-echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent]);
+echarts.use([BarChart, LineChart, ScatterChart, GridComponent, LegendComponent, TitleComponent, TooltipComponent, AriaComponent, CanvasRenderer, PolarComponent, ToolboxComponent, DataZoomComponent, MarkAreaComponent, MarkLineComponent, MarkPointComponent]);
 
 /** Ink for the main line, blue for rain and the second series, orange for the third. */
 export const LIGHT = { surface: '#ffffff', ink: '#0f2233', soft: '#56687a', grid: '#e1e8ef', s: ['#002a5c', '#1e91d5', '#e06c00'], ramp: ['#d3ecf8', '#8bd2ee', '#39a9e6', '#1079bd', '#015892', '#002a5c'], rain: '#7dc8ec', band: '#e9ebee', idle: '#dfe3e8', edge: '#c9cdd2', mid: '#8b929b', rim: '#015892' };
