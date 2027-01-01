@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
-import { gaugeName, type Daily, type Gauge } from '../shared/analysis.ts';
+import { type Daily, type Gauge } from '../shared/analysis.ts';
 import { compare, explain, LEVELS, momentOf, RAINY, valueOf, VARS, varOf, type Pair, type Result, type Var, type VarId } from '../shared/compare.ts';
 import { normalPressure } from '../shared/ranges.ts';
 import { ExplainMore } from './ai.tsx';
-import { addDays, longDay, session, type Row } from './api.ts';
+import { addDays, longDay, type Row } from './api.ts';
 import { Chart, LIGHT, type Theme } from './charts.tsx';
 import { Icon } from './icons.tsx';
 import { clock, Head, short, tip, useWeek, words, type Values } from './measure.tsx';
@@ -71,18 +71,16 @@ function Answer({ s, d, g, x, y, period }: { s: Row; d: Daily[]; g: Gauge; x: Va
   const r = useMemo(() => compare(d, x, y, g), [d, x, y, g]), X = varOf(x), Y = varOf(y), why = explain(x, y, r), site = s.protected_area || s.name;
   const make = useMemo(() => (r.kind === 'line' ? dots(r, X, Y) : r.kind === 'rain' ? groups(r) : null), [r, X, Y]);
   const names = `${X.name} and ${Y.name.toLowerCase()}`, care = r.kind !== 'none' && r.few ? ` Few ${r.kind === 'rain' ? (r.wet.length < 10 ? 'rainy ' : 'dry ') : ''}days, so read this with care.` : '';
-  const source = [...new Set([X, Y].map((v) => (v.id === 'rain' ? gaugeName(g) : /^(vwc|stemp|sat_ec)$/.test(v.id) ? 'TEROS 12' : 'ATMOS 41 G2')))].join(', ') + ` · ${session.site.name}`;
   const save = () => { const q = r as Line | Rain; return savePicture({ file: `${names}, ${site}, ${d[0].day} to ${d.at(-1)!.day}`, title: names, sub: `${site} · ${period}`, say: [q.title, q.kind === 'line' ? `r = ${q.r.toFixed(2)}, ${q.n} days` : `${q.wet.length} rainy and ${q.dry.length} dry days`],
-    graph: q.kind === 'line' ? dots(q, X, Y, 14) : groups(q, 14), aside: why, boxes: q.kind === 'line' ? LEVELS.map((name, i) => ({ name, range: `r ${i ? `from ${i / 5}` : 'below 0.2'}`, color: RAMP[i], on: i === q.level })) : undefined,
-    note: `${q.kind === 'line' ? 'Each dot is one day. The line shows the usual pattern. r goes from 0, no relationship, to 1 or -1, always together.' : `Each dot is one day. The line is the average. A rainy day has ${RAINY} mm or more.`}${care} Moving together does not prove that one causes the other.`, source }); };
+    graph: q.kind === 'line' ? dots(q, X, Y, 14) : groups(q, 14), aside: why, boxes: q.kind === 'line' ? LEVELS.map((name, i) => ({ name, range: `r ${i ? `from ${i / 5}` : 'below 0.2'}`, color: RAMP[i], on: i === q.level })) : undefined }); };
   return <><section className="canswer" aria-live="polite">{r.kind === 'none' ? <><h2>Not enough data yet</h2><p className="soft">{r.text}</p></> : <><h2>{r.title}</h2><p className="soft">{r.text}{care}</p>
       {r.kind === 'line' && <div className="cmeter" role="img" aria-label={`Strength: ${LEVELS[r.level]}`}>{LEVELS.map((n, i) => <span key={n} className={i === r.level ? 'on' : ''}><i style={{ background: `var(${i <= r.level ? `--r${i + 1}` : '--rail'})` }} />{n}</span>)}</div>}</>}</section>
     <section className="msec"><h2>Why this happens</h2><div className="cwhy">{why.map(([h, t]) => <div key={h}><h3>{h}</h3><p className="soft">{t}</p></div>)}</div>{r.kind !== 'none' && <ExplainMore station={s.id} from={d[0].day} to={d.at(-1)!.day} x={x} y={y} />}</section>
     <div className="cgrid">{make && <section className="msec"><Head t={r.kind === 'rain' ? 'Rainy and dry days' : 'How strongly'} save={save} /><p className="soft">{r.kind === 'rain' ? `Each dot is one day. The line is the average. Rainy means ${RAINY} mm or more.` : 'Each dot is one day. The line shows the usual pattern.'}</p><Chart make={make} height={r.kind === 'rain' ? 270 : 310} label={`${names}, one dot per day`} /></section>}
-      <Together s={s} d={d} g={g} X={X} Y={Y} names={names} source={source} /></div>
+      <Together s={s} d={d} g={g} X={X} Y={Y} names={names} /></div>
     <p className="soft cnote">Moving together does not prove that one causes the other.</p></>;
 }
-function Together({ s, d, g, X, Y, names, source }: { s: Row; d: Daily[]; g: Gauge; X: Var; Y: Var; names: string; source: string }) {
+function Together({ s, d, g, X, Y, names }: { s: Row; d: Daily[]; g: Gauge; X: Var; Y: Var; names: string }) {
   const weeks = useMemo(() => { const n = Math.round((Date.parse(d.at(-1)!.day) - Date.parse(d[0].day)) / 864e5) + 1, w = Math.max(1, Math.ceil(n / 7)); return Array.from({ length: w }, (_, i) => { const a = Math.max(0, Math.min(i * 7, n - 7)); return Array.from({ length: Math.min(7, n) }, (_, k) => addDays(d[0].day, a + k)); }); }, [d]);
   // Start at the week of the highest value of the first, or of rain, where there is something to see.
   const [at, go] = useState(() => { const k = Y.id === 'rain' ? 'rain' : X.id, top = d.reduce((b, r) => ((valueOf(r, k, g) ?? -Infinity) > (valueOf(b, k, g) ?? -Infinity) ? r : b), d[0]); return Math.max(0, weeks.findIndex((w) => w.includes(top.day))); }), [one, setOne] = useState(keptOne);
@@ -93,7 +91,7 @@ function Together({ s, d, g, X, Y, names, source }: { s: Row; d: Daily[]; g: Gau
   const usual = useMemo(() => normalPressure(d), [d]), mean = useMemo(() => (v ? [X, Y].map((u) => { const a = v[u.id === 'rain' ? g : u.col], y = a[now]; return { ...momentOf(u.id, a, now, usual), of: `${u.name}${y == null ? '' : ` ${num(y, u)}`}` }; }) : []), [v, X, Y, g, now, usual]);
   const move = (k: number) => { const q = Math.max(0, Math.min(k, w.length * 96 - 1)); if (q !== now) setOn({ w: w[0], i: q }); };
   const make = useMemo(() => (v ? together(v, w, [X, Y], g, one) : null), [v, w, X, Y, g, one]), site = s.protected_area || s.name;
-  const save = useCallback(() => savePicture({ file: `${names}, one week, ${site}, ${w[0]}`, title: `${names}, one week`, sub: `${site} · ${longDay(w[0])} to ${longDay(w.at(-1)!)}, every 15 minutes`, say: [`${short(w[Math.floor(now / 96)])}, ${clock(now)}`, 'The marked time'], boxes: mean.map((q, k) => ({ name: q.name ? `${q.of}: ${q.name}` : q.of, range: q.say, color: LIGHT.s[k] })), graph: (t) => { const a: any = together(v!, w, [X, Y], g, one, 14)(t), f = flags(v!, [X, Y], g, now, one, 14, HIGH - 26)(t); return { ...a, series: a.series.map((q: object, k: number) => ({ ...q, ...f.series[k] })) }; }, note: one ? 'Each has its own scale, one on each side. Where the lines cross has no meaning. This graph is good for timing, not for how strong the relationship is.' : 'Each has its own scale, on the same time. This graph is good for timing, not for how strong the relationship is.', source }), [v, w, X, Y, g, one, now, mean, names, site, source]);
+  const save = useCallback(() => savePicture({ file: `${names}, one week, ${site}, ${w[0]}`, title: `${names}, one week`, sub: `${site} · ${longDay(w[0])} to ${longDay(w.at(-1)!)}, every 15 minutes`, say: [`${short(w[Math.floor(now / 96)])}, ${clock(now)}`, 'The marked time'], boxes: mean.map((q, k) => ({ name: q.name ? `${q.of}: ${q.name}` : q.of, range: q.say, color: LIGHT.s[k] })), graph: (t) => { const a: any = together(v!, w, [X, Y], g, one, 14)(t), f = flags(v!, [X, Y], g, now, one, 14, HIGH - 26)(t); return { ...a, series: a.series.map((q: object, k: number) => ({ ...q, ...f.series[k] })) }; } }), [v, w, X, Y, g, one, now, mean, names, site]);
   const pick = (o: boolean) => { keptOne = o; setOne(o); };
   return <section className="msec">{has ? <Head t="When it happened" save={save} /> : <h2>When it happened</h2>}<p className="soft">{<>{has && <b className="cnow">{longDay(w[Math.floor(now / 96)]).replace(/, \d{4}$/, '')}, {clock(now)}.</b>} {one ? 'Touch the graph to change the time. Each has its own scale.' : 'Touch a graph to see the same time on both.'}</>}</p>
     <div className="seg cseg" role="group" aria-label="How to show it"><button aria-pressed={!one} onClick={() => pick(false)}>Two graphs</button><button aria-pressed={one} onClick={() => pick(true)}>One graph</button></div>

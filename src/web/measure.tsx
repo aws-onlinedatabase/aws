@@ -3,7 +3,7 @@ import { gaugeFaults, gaugeName, type Daily, type Gauge } from '../shared/analys
 import { compass, heatIndex } from '../shared/classify.ts';
 import { KEYS, type Key } from '../shared/params.ts';
 import { classOf, judge as judgeDay, normalPressure, type Measure } from '../shared/ranges.ts';
-import { addDays, longDay, session, useApi, type Row } from './api.ts';
+import { addDays, longDay, useApi, type Row } from './api.ts';
 import { Chart, type Theme } from './charts.tsx';
 import { Count } from './motion.tsx';
 import { Icon } from './icons.tsx';
@@ -45,7 +45,7 @@ export function MeasurePage({ s, m, d, past, g, period }: { s: Row; m: Measure |
   }, [cal, cls, sel, m, drawn, judge]);
 
   const c = m?.classes[sel], hit = cal.filter((_, i) => cls[i] === sel), best = m ? peakOf(sel) : -1, count = (i: number) => cls.filter((x) => x === i).length, measured = cal.filter((x) => judge(x.r) != null).length, dry = m?.id === 'rain' ? cls.filter((x, i) => x < 0 && judge(cal[i].r) != null).length : 0;
-  /** The daily graph as a picture that explains itself, with the meaning of the selected range. */
+  /** The daily graph as a picture, with the count of days in each range. */
   const save = () => {
     const x = m!, v = cal.map((q) => drawn(q.r)), y = axis(v, !!x.bars, x.unit, x.id === 'press'), N = cal.length, at = best >= 0 ? best : top, rain = x.id === 'rain', num = (q: number, dp = x.dp) => (x.id === 'ltg' ? `${q}` : n1(q, x.id === 'sun' ? 0 : dp)), and = (q: string) => (q.startsWith('%') ? q : ` ${q}`), all = cal.reduce((a, q) => a + (judge(q.r) ?? 0), 0);
     const peak = at >= 0 && v[at] != null ? `${num(judge(cal[at].r)!)}${and(x.peak)}, ${short(cal[at].day)}` : '', c = x.classes[sel];
@@ -54,9 +54,7 @@ export function MeasurePage({ s, m, d, past, g, period }: { s: Row; m: Measure |
       graph: (t) => graphOf({ x: cal.map((q) => short(q.day)), show: (i) => (N <= 45 ? i % Math.ceil(N / 8) === 0 : N <= 130 ? /-(01|15)$/.test(cal[i].day) : cal[i].day.endsWith('-01')), unit: x.unit, y, bars: !!x.bars, band: rain || !c ? [] : bands(x, y, usual),
         mark: at >= 0 && v[at] != null && (!c || at === top) ? { i: at, v: v[at]!, text: rain ? peak : `${num(v[at]!)}${and(x.unit)}, ${short(cal[at].day)}`, below: x.id === 'press' } : undefined,
         series: [{ type: x.bars ? 'bar' : 'line', barCategoryGap: '22%', barMaxWidth: 30, symbol: 'circle', showAllSymbol: true, symbolSize: N > 200 ? 4 : N > 120 ? 6 : 8, lineStyle: { color: t.soft, width: 1.6 }, data: v.map((q, i) => ({ value: q, itemStyle: { color: !c ? t.ramp[3] : cls[i] < 0 ? t.edge : t.ramp[step(x, cls[i])], borderColor: t.rim, borderWidth: !x.bars ? 0.8 : cls[i] >= 0 && step(x, cls[i]) < 2 && N < 200 ? 0.6 : 0 } })) }] }),
-      boxes: c && boxes(x, sel, count), mean: c && { title: `${c[1]}: what it means`, parts: [['Community', c[3]], ['Protected area and farms', c[4] === c[5] ? c[4] : `${c[4]} ${c[5]}`], ['Suggested action', c[6]]] },
-      basis: c && `Basis for ranges: ${x.by}.`, note: [x.source, x.id === 'press' ? x.basis.replace('station.', `station, ${n1(usual!)} hPa.`) : x.basis, rain ? `Each bar is the rain of the whole day, colored by its wettest hour.${dry ? ` No rain on ${days(dry)}.` : ''}` : ''].filter(Boolean).join(' '),
-      source: `${rain ? gaugeName(g) : /^(soil|stemp|ec)$/.test(x.id) ? 'TEROS 12' : 'ATMOS 41 G2'} · ${session.site.name}` });
+      boxes: c && boxes(x, sel, count) });
   };
   const odd = m?.id === 'rain' ? gaugeFaults(d) : [], o = odd.at(-1);
   return <>
@@ -71,7 +69,7 @@ export function MeasurePage({ s, m, d, past, g, period }: { s: Row; m: Measure |
 }
 export function Head({ t, save }: { t: string; save: () => Promise<void> }) {
   const [busy, set] = useState(false), [err, setErr] = useState<string | null>(null);
-  return <><div className="gh"><h2>{t}</h2><button disabled={busy} aria-label="Download" title="Download this graph with its ranges and their meaning" onClick={() => { set(true); setErr(null); save().catch((e) => setErr(`Not saved: ${e.message}`)).finally(() => set(false)); }}><Icon n="down" s={17} /></button></div><Err e={err} /></>;
+  return <><div className="gh"><h2>{t}</h2><button disabled={busy} aria-label="Download" title="Download this graph with its ranges" onClick={() => { set(true); setErr(null); save().catch((e) => setErr(`Not saved: ${e.message}`)).finally(() => set(false)); }}><Icon n="down" s={17} /></button></div><Err e={err} /></>;
 }
 
 type Col = Key | 'hi';
@@ -113,7 +111,7 @@ function saveWeek(x: Graph, v: Values, list: string[], { s, m, usual }: About, a
     graph: (t) => graphOf({ x: Array.from({ length: N }, (_, i) => (N > 192 || (a + i) % 96 === 0 ? short(list[Math.floor((a + i) / 96)]) : clock(a + i))), show: (i) => (N > 192 ? (a + i) % 96 === 0 : (a + i) % gap === 0), unit: x.unit, y, bars, band: fits ? bands(m!, y, usual) : [], legend: x.lines.length > 1,
       mark: top == null || x.kind === 'sum' ? undefined : { i: I, v: top, text: of(top), below: !!low },
       series: x.lines.map(([name, , c], i) => ({ name, type: bars ? 'bar' : 'line', data: data[i], showSymbol: false, color: t.s[c], lineStyle: { width: 2 }, barGap: '0%', barMinWidth: 1.5 })) }),
-    boxes: fits ? boxes(m!, null) : undefined, basis: fits ? `Basis for ranges: ${m!.by}.` : undefined, note: fits ? `${m!.source}${x.lines.length > 1 || m!.id === 'sun' ? ` The ranges here are for ${x.fit}.` : ''}` : 'Values as recorded by the station.', source: `ZL6 data logger · ${session.site.name}` });
+    boxes: fits ? boxes(m!, null) : undefined });
 }
 function WeekChart({ x, v, list, s, m, usual }: { x: Graph; v: Values; list: string[] } & About) {
   const [err, setErr] = useState<string | null>(null);
@@ -157,8 +155,7 @@ function Rose({ v, s, list }: { v: Values; s: Row; list: string[] }) {
   const save = () => savePicture({ file: `Wind direction, ${s.protected_area || s.name}, ${list[0]}`, title: 'Where the wind comes from', sub: `${s.protected_area || s.name} · ${longDay(list[0])} to ${longDay(list.at(-1)!)}, every 15 minutes`,
     say: wind ? [`Most often from the ${from}`, `${pct(r.sum[r.main])} of the time`] : ['Calm', 'the whole week'], graph: (t) => { const o = make(t); return { ...o, polar: { radius: ['7%', '84%'] } }; },
     aside: [['How to read it', 'Each bar points to where the wind comes from. A longer bar means more often. A darker color means stronger wind.'], ...(wind ? [['Main direction', `From the ${from}, blowing toward the ${to}.`], ['What it means', `With this wind, smoke, fire and light seeds move toward the ${to}.`], ['Suggested action', `In a fire, check the wind on the spot first, because it can turn. With this wind, keep people away from the ${to} side.`]] as [string, string][] : [])],
-    boxes: [{ name: 'Calm, below 2 km/h', days: pct(r.calm), none: !r.calm, color: '#c9d2db' }, ...SPEED_NAMES.map((n, i) => { const k = r.count[i]; return { name: `${n[0].toUpperCase()}${n.slice(1)} km/h`, days: pct(k), none: !k, color: PRINT[SPEED_TONES[i]] }; })],
-    note: `Share of the time in each speed, from ${r.all.toLocaleString()} readings. These speed groups are for this graph only. They are not PAGASA wind signals.`, source: `ATMOS 41 G2 · ${session.site.name}` });
+    boxes: [{ name: 'Calm, below 2 km/h', days: pct(r.calm), none: !r.calm, color: '#c9d2db' }, ...SPEED_NAMES.map((n, i) => { const k = r.count[i]; return { name: `${n[0].toUpperCase()}${n.slice(1)} km/h`, days: pct(k), none: !k, color: PRINT[SPEED_TONES[i]] }; })] });
   return <div className="rose"><div><Head t="Where the wind comes from" save={save} /><p className="soft">{r.sum[r.main] ? `Mostly from the ${spell(POINTS[r.main])}, ${Math.round((r.sum[r.main] / r.all) * 100)}% of the time. ` : ''}Calm, below 2 km/h: {Math.round((r.calm / r.all) * 100)}%. Useful for fire spread, smoke and seed dispersal.</p><p className="rkey">{SPEED_NAMES.map((x, i) => <span key={x}><i style={{ background: `var(--r${SPEED_TONES[i]})` }} />{x} km/h</span>)}</p></div><Chart make={make} height={360} label="Wind rose: how often the wind comes from each direction" /></div>;
 }
 /** The 15-minute readings of some days, one place for every quarter of an hour. */
