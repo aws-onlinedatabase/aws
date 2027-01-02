@@ -69,12 +69,12 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     return zentraRoute(req, area, id, async (st, job) => { await runNow(area, Math.floor(Date.now() / 1000), st, job); note.action = 'sync'; note.record = st; });
   }
   if (a === 'area') {
-    if (m === 'GET') return Object.fromEntries((await db.prepare("SELECT key, value FROM area_settings WHERE key IN ('base','boundary')").all<{ key: string; value: string }>()).results.map((r) => [r.key, r.value]));
-    const b = await req.json<Record<string, unknown>>(), put = Object.entries(b).filter(([k, v]) => ['base', 'boundary'].includes(k) && typeof v === 'string') as [string, string][];
+    if (m === 'GET') return Object.fromEntries((await db.prepare("SELECT key, value FROM area_settings WHERE key IN ('base','boundary','line')").all<{ key: string; value: string }>()).results.map((r) => [r.key, r.value]));
+    const b = await req.json<Record<string, unknown>>(), put = Object.entries(b).filter(([k, v]) => ['base', 'boundary', 'line'].includes(k) && typeof v === 'string') as [string, string][];
     if (!put.length) throw new Bad('Nothing to save.');
-    for (const [k, v] of put) if (v && (v.length > 900_000 || (k === 'base' ? !['satellite', 'street'].includes(v) : !/^\{"type":"FeatureCollection"/.test(v)))) throw new Bad(v.length > 900_000 ? 'The boundary has too many points. Simplify it and try again.' : 'The map setting is not valid.');
+    for (const [k, v] of put) if (v && (v.length > 900_000 || (k === 'base' ? !['satellite', 'street'].includes(v) : k === 'line' ? !/^#[0-9a-f]{6}$/i.test(v) : !/^\{"type":"FeatureCollection"/.test(v)))) throw new Bad(v.length > 900_000 ? 'The boundary has too many points. Simplify it and try again.' : 'The map setting is not valid.');
     await db.batch(put.map(([k, v]) => (v ? db.prepare('INSERT INTO area_settings VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value').bind(k, v) : db.prepare('DELETE FROM area_settings WHERE key=?').bind(k))));
-    note.action = 'map'; note.detail = put.map(([k, v]) => (k === 'base' ? `${v} background` : v ? 'boundary uploaded' : 'boundary removed')).join(', ');
+    note.action = 'map'; note.detail = put.map(([k, v]) => (k === 'base' ? `${v} background` : k === 'line' ? 'boundary color' : v ? 'boundary uploaded' : 'boundary removed')).join(', ');
     return { ok: true };
   }
   if (a === 'alerts' && m === 'GET') return (await db.prepare('SELECT * FROM alerts ORDER BY opened_at DESC LIMIT 200').all()).results;

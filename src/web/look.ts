@@ -1,4 +1,6 @@
 /** The colour and theme each person chose in Settings, kept on this device only. */
+/** Colors of a boundary that stand out on a satellite picture. The first is the usual one. */
+export const EDGES: [name: string, hex: string][] = [['Yellow', '#ffd400'], ['White', '#ffffff'], ['Orange', '#ff8a1f'], ['Red', '#ff3b30'], ['Pink', '#ff4fa3'], ['Blue', '#2f8bff'], ['Light blue', '#3fd8ff'], ['Green', '#4cf06a']], EDGE = EDGES[0][1];
 export const ACCENTS: [name: string, hex: string][] = [['Logo', ''], ['Blue', '#2563eb'], ['Teal', '#048294'], ['Green', '#1d6b43'], ['Purple', '#6d4bd8'], ['Pink', '#d0427f'], ['Red', '#d23b3b'], ['Orange', '#e0701a'], ['Slate', '#475569']];
 /** Opened from the home screen, as an app. */
 export const installed = () => matchMedia('(display-mode: standalone)').matches || !!(navigator as { standalone?: boolean }).standalone;

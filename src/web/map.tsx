@@ -2,16 +2,17 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useApi } from './api.ts';
+import { EDGE } from './look.ts';
 
 const BASES = {
   satellite: { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', attribution: 'Tiles © Esri' },
   street: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap contributors' },
 };
 /** The station on a map, with the boundary of the protected area. With onMove, the station can be placed by clicking or dragging. */
-export default function StationMap({ lat, lon, base, boundary, onMove }: { lat?: number | null; lon?: number | null; base?: string; boundary?: string; onMove?: (lat: number, lon: number) => void }) {
-  const el = useRef<HTMLDivElement>(null), map = useRef<L.Map>(null), pin = useRef<L.Marker>(null), move = useRef(onMove);
+export default function StationMap({ lat, lon, base, boundary, color, onMove }: { lat?: number | null; lon?: number | null; base?: string; boundary?: string; color?: string; onMove?: (lat: number, lon: number) => void }) {
+  const el = useRef<HTMLDivElement>(null), map = useRef<L.Map>(null), pin = useRef<L.Marker>(null), shape = useRef<L.GeoJSON>(null), move = useRef(onMove);
   move.current = onMove;
-  const saved = useApi<{ base?: string; boundary?: string }>('area').data, b = (base ?? saved?.base ?? 'satellite') as keyof typeof BASES, edge = boundary ?? saved?.boundary ?? '';
+  const saved = useApi<{ base?: string; boundary?: string; line?: string }>('area').data, b = (base ?? saved?.base ?? 'satellite') as keyof typeof BASES, edge = boundary ?? saved?.boundary ?? '', ink = color ?? saved?.line ?? EDGE;
   useEffect(() => {
     const m = (map.current = L.map(el.current!, { scrollWheelZoom: !!onMove, zoomAnimation: false }).setView([lat ?? 17.2, lon ?? 120.55], lat != null ? 14 : 9));
     m.on('click', (e) => move.current?.(+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)));
@@ -21,10 +22,12 @@ export default function StationMap({ lat, lon, base, boundary, onMove }: { lat?:
   useEffect(() => { const x = L.tileLayer(BASES[b].url, { maxZoom: 19, attribution: BASES[b].attribution }).addTo(map.current!); return () => { x.remove(); }; }, [b]);
   useEffect(() => {
     if (!edge) return;
-    const x = L.geoJSON(JSON.parse(edge), { interactive: false, style: { color: '#ffd400', weight: 2, fillOpacity: 0.06 }, pointToLayer: (_f, p) => L.circleMarker(p, { radius: 3 }) }).addTo(map.current!), box = x.getBounds();
-    if (box.isValid()) map.current!.fitBounds(box, { padding: [20, 20] });
-    return () => { x.remove(); };
+    const x = L.geoJSON(JSON.parse(edge), { interactive: false, style: { color: ink, weight: 2.5, fillOpacity: 0.1 }, pointToLayer: (_f, p) => L.circleMarker(p, { radius: 3 }) }).addTo(map.current!), box = x.getBounds();
+    shape.current = x; if (box.isValid()) map.current!.fitBounds(box, { padding: [20, 20] });
+    return () => { x.remove(); shape.current = null; };
   }, [edge]);
+  // A new color does not move the map.
+  useEffect(() => { shape.current?.setStyle({ color: ink }); }, [ink]);
   useEffect(() => {
     if (lat == null || lon == null) { pin.current?.remove(); pin.current = null; return; }
     if (!pin.current) {
