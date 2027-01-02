@@ -27,8 +27,6 @@ type F = NonNullable<ReturnType<typeof facts>>;
 const Pill = ({ f }: { f: F }) => <span className={`sp ${f.tone}`}><Icon n={f.icon} s={15} />{f.word}</span>;
 const HEAD = ['Battery', 'Signal', 'Checked', 'Synced', 'Data saved', 'Plan until'], TELL: Record<string, string> = { Checked: 'Time since the last status check', Synced: 'Time since the last data sync', 'Data saved': 'Readings of this month that are saved, with every instrument', 'Plan until': 'Last day of the ZENTRA plan' };
 
-/** The state of one area as a small label, for the list of a phone. */
-export function AreaPill({ code, stations, alerts }: { code: string; stations: Row[]; alerts: Row[] }) { const f = facts(newest(stations, code), alerts); return f ? <Pill f={f} /> : null; }
 const newest = (stations: Row[], code: string) => stations.filter((x) => x.pa === code).reduce<Row | undefined>((a, x) => (!a || (x.ts ?? 0) > (a.ts ?? 0) ? x : a), undefined);
 /** Every protected area on one line with all its checks. On a phone each line becomes a small block. */
 export function AreaTable({ areas, stations, alerts, open, last, pick, shape }: { areas: Area[]; stations: Row[]; alerts: Row[]; open?: string; last: string; pick: (code: string) => void; shape: (code: string) => ReactNode }) {

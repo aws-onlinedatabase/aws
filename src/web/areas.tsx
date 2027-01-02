@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, session, type Row } from './api.ts';
 import { Icon } from './icons.tsx';
 import type { Area } from './settings.tsx';
-import { AreaPill, AreaTable } from './area-status.tsx';
+import { AreaTable } from './area-status.tsx';
 
 /** "Automated Weather Station" becomes AWS. A title of one word stays as it is. */
 export function shortTitle(name: string) {
@@ -48,11 +48,9 @@ function Shape({ code }: { code: string }) {
   return <span className="ashape" aria-hidden="true">{d ? <svg viewBox="0 0 120 120"><path d={d} fillRule="evenodd" /></svg> : <Icon n="pin" s={34} w={1.4} />}</span>;
 }
 
-/** The Area button of a phone: another protected area or station, without leaving the page. */
-export function PickArea({ areas, area, stations, station, every, alerts, choose }: { areas: Area[]; area: Area; stations: Row[]; station?: Row; every: Row[]; alerts: Row[]; choose: (code: string, id?: string) => void }) {
-  const line = (key: string, name: string, on: boolean, go: () => void, more?: ReactNode) => <li key={key}><button aria-current={on || undefined} onClick={go}><span>{name}</span>{more}{on && <Icon n="check" s={18} />}</button></li>;
-  return <>{areas.length > 1 && <><h2>Protected area</h2><ul className="picks">{areas.map((p) => line(p.code, p.name, p.code === area.code, () => choose(p.code, p.code === area.code ? station?.id : ''), <AreaPill code={p.code} stations={every} alerts={alerts} />))}</ul></>}
-    {stations.length > 1 && <><h2>Station</h2><ul className="picks">{stations.map((x) => line(x.id, x.name, x.id === station?.id, () => choose(area.code, x.id)))}</ul></>}</>;
+/** On a phone: another station of the same protected area, without leaving the page. */
+export function PickStation({ stations, now, choose }: { stations: Row[]; now?: string; choose: (id: string) => void }) {
+  return <><h2>Station</h2><ul className="picks">{stations.map((x) => <li key={x.id}><button aria-current={x.id === now || undefined} onClick={() => choose(x.id)}><span>{x.name}</span>{x.id === now && <Icon n="check" s={18} />}</button></li>)}</ul></>;
 }
 
 const hello = () => { const h = new Date(Date.now() + 288e5).getUTCHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
