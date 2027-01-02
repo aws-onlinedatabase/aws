@@ -11,7 +11,7 @@ import { applyFindings, checkStation, jobs, runAll, runNow } from '../src/worker
 import { KINDS } from '../src/shared/notices.ts';
 import { addMonths, USUAL } from '../src/shared/care.ts';
 import { finished } from '../src/shared/quarter.ts';
-import { remind } from '../src/worker/care.ts';
+import { ring } from '../src/worker/care.ts';
 import { KEYS } from '../src/shared/params.ts';
 import { saveRows } from '../src/worker/db.ts';
 import { generateKeyPairSync } from 'node:crypto';
@@ -690,7 +690,7 @@ describe('maintenance and report state', () => {
     c = (await call('lbpl', `care?station=${st}`)).body; expect(c.tasks.find((t: any) => t.id === g.id).next_on).toBe(addMonths(day(0), 1));
     expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean it', months: 5, next_on: day(3) })).status).toBe(400);
     expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean the rain gauge', months: 6, next_on: day(3) })).status).toBe(200);
-    expect((await call('bessang', `care?station=${st}`)).body).toEqual({ tasks: [], visits: [], drive: false, remind: { day: 15, weekly: true } });
+    expect((await call('bessang', `care?station=${st}`)).body).toEqual({ tasks: [], visits: [], drive: false, remind: { on: true, time: '08:00', repeat: 'week', days: [1], day: 15 } });
     expect((await call('bessang', 'care/visit', 'POST', { station: st, date: day(0), other: 'x' })).status).toBe(400);
     expect((await call('lbpl', `care/${c.visits.at(-1).id}/visit`, 'DELETE')).status).toBe(200);
     expect((await call('lbpl', `care?station=${st}`)).body.visits.length).toBe(c.visits.length - 1);
@@ -701,13 +701,20 @@ describe('maintenance and report state', () => {
     const v = (await call('lbpl', `care?station=${st}`)).body.visits.filter((x: any) => x.date === day(-400)); expect(v.map((x: any) => x.done)).toEqual([[tasks[0].name, tasks[1].name]]);
     expect((await call('lbpl', `care/${a}/visit`, 'DELETE')).status).toBe(200);
   });
-  it('reminds from the chosen day until the month has a visit', async () => {
-    const db = inPa(env, 'LBPL')!.DB, told = async (d: string) => { await remind(env, d); return JSON.parse((await db.prepare('SELECT value FROM area_settings WHERE key=?').bind(`care:${st}`).first<any>())?.value ?? '{}').told; }, put = (who: string, b: object) => call(who, 'care/remind', 'PUT', { station: st, ...b });
-    expect((await put('look', { day: 10, weekly: false })).status).toBe(403); for (const d of [-1, 29, 1.5, 'x']) expect((await put('lbpl', { day: d })).status).toBe(400);
-    expect((await put('lbpl', { day: 10, weekly: true })).status).toBe(200); expect((await call('look', `care?station=${st}`)).body.remind).toEqual({ day: 10, weekly: true });
-    expect(await told('2031-03-09')).toBeUndefined(); expect(await told('2031-03-10')).toBe('2031-03-10'); expect(await told('2031-03-16')).toBe('2031-03-10'); expect(await told('2031-03-17')).toBe('2031-03-17');
-    await db.prepare("INSERT INTO care_visits (station_id, date, done) VALUES (?,'2031-04-02','[]')").bind(st).run(); expect(await told('2031-04-20')).toBe('2031-03-17'); expect(await told('2031-05-10')).toBe('2031-05-10');
-    await db.prepare("DELETE FROM care_visits WHERE date='2031-04-02'").run();
+  it('rings like an alarm until the month has a visit', async () => {
+    const db = inPa(env, 'LBPL')!.DB, key = `care:${st}`, told = async (at: string) => { await ring(env, Date.parse(`${at}:00+08:00`) / 1000); return JSON.parse((await db.prepare('SELECT value FROM area_settings WHERE key=?').bind(key).first<any>())?.value ?? '{}').told; };
+    const ok = { on: true, time: '08:00', repeat: 'week', days: [1, 5], day: 15 }, put = (who: string, b: object) => call(who, 'care/remind', 'PUT', { station: st, ...ok, ...b });
+    expect((await put('look', {})).status).toBe(403); for (const b of [{ time: '25:00' }, { on: 1 }, { repeat: 'year' }, { days: [] }, { days: [7] }, { day: 29 }, { day: 0 }]) expect((await put('lbpl', b)).status).toBe(400);
+    expect((await put('lbpl', {})).status).toBe(200); expect((await call('look', `care?station=${st}`)).body.remind).toEqual(ok);
+    await db.prepare('UPDATE area_settings SET value=? WHERE key=?').bind(JSON.stringify(ok), key).run();
+    // 2031-03-07 is a Friday.
+    expect(await told('2031-03-07T07:55')).toBeUndefined(); expect(await told('2031-03-07T08:00')).toBe('2031-03-07'); expect(await told('2031-03-08T09:00')).toBe('2031-03-07'); expect(await told('2031-03-10T08:05')).toBe('2031-03-10');
+    const rings = (at: string) => ring(env, Date.parse(`${at}T08:00:00+08:00`) / 1000);
+    expect(await rings('2031-03-14')).toBe(1); expect(await rings('2031-03-14')).toBe(0);
+    await db.prepare("INSERT INTO care_visits (station_id, date, done) VALUES (?,'2031-03-16','[]')").bind(st).run(); expect(await rings('2031-03-17')).toBe(0); expect(await rings('2031-04-04')).toBe(1);
+    await db.prepare("DELETE FROM care_visits WHERE date='2031-03-16'").run();
+    // A value saved by the first version becomes the usual alarm.
+    await db.prepare('UPDATE area_settings SET value=? WHERE key=?').bind('{"day":20,"weekly":false}', key).run(); expect((await call('look', `care?station=${st}`)).body.remind).toEqual({ on: true, time: '08:00', repeat: 'week', days: [1], day: 15 });
   });
   it('follows a report until it is submitted', async () => {
     const q = `station=${st}&period=2025-Q4`, put = (who: string, b: object) => call(who, 'report-state', 'PUT', { station: st, period: '2025-Q4', ...b });

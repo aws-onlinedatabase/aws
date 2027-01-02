@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { addMonths, cellOf, mustTell } from '../src/shared/care.ts';
+import { addMonths, cellOf, hasRung, mustRing, nextRing, ringText, type Remind } from '../src/shared/care.ts';
 import { dueDay, lastQuarter, moveQuarter } from '../src/shared/quarter.ts';
 import { fieldTime } from '../src/shared/field.ts';
 import { complete, dryRun, grid, lastDay, moveMonth, rainText } from '../src/shared/month.ts';
@@ -19,10 +19,14 @@ it('what was done, missed or left in a month', () => {
   expect(row('N', 6, '2027-01-01')).toEqual(['', '', '', '', '', '', 'left', '']); expect(row('N', 1, '2027-01-01')).toEqual(['', 'missed', 'missed', 'missed', 'missed', 'missed', 'left', '']);
   expect(cellOf({ name: 'A', months: 1, next_on: '2027-01-01' }, [], '2026-12', now)).toBe('');
 });
-it('the day of the maintenance reminder', () => {
-  const r = { day: 15, weekly: true };
-  expect(mustTell(r, undefined, '2027-01-14')).toBe(false); expect(mustTell(r, '2026-12-29', '2027-01-15')).toBe(true); expect(mustTell(r, '2027-01-15', '2027-01-21')).toBe(false); expect(mustTell(r, '2027-01-15', '2027-01-22')).toBe(true);
-  expect(mustTell({ day: 15, weekly: false }, '2027-01-15', '2027-01-31')).toBe(false); expect(mustTell({ day: 31, weekly: true }, undefined, '2027-02-27')).toBe(false); expect(mustTell({ day: 31, weekly: true }, undefined, '2027-02-28')).toBe(true); expect(mustTell({ day: 0, weekly: true }, undefined, '2027-01-31')).toBe(false);
+it('the maintenance alarm', () => {
+  const r = (o: Partial<Remind> = {}): Remind => ({ on: true, time: '08:00', repeat: 'week', days: [1], day: 15, ...o }), last = r({ repeat: 'month', day: 31 });
+  // 2027-01-04 is a Monday.
+  expect(mustRing(r(), undefined, '2027-01-04', '07:59')).toBe(false); expect(mustRing(r(), '2026-12-28', '2027-01-04', '08:00')).toBe(true); expect(mustRing(r(), '2027-01-04', '2027-01-04', '08:05')).toBe(false); expect(mustRing(r(), undefined, '2027-01-05', '09:00')).toBe(false); expect(mustRing(r({ on: false }), undefined, '2027-01-04', '09:00')).toBe(false);
+  expect(mustRing(last, undefined, '2027-02-28', '08:00')).toBe(true); expect(mustRing(last, undefined, '2027-02-27', '08:00')).toBe(false); expect(mustRing(r({ repeat: 'day' }), '2027-01-04', '2027-01-05', '08:00')).toBe(true);
+  expect(hasRung(r(), '2027-01-03')).toBe(false); expect(hasRung(r(), '2027-01-06')).toBe(true);
+  expect(nextRing(r(), '2027-01-04', '07:00', false)).toBe('2027-01-04'); expect(nextRing(r(), '2027-01-04', '08:00', false)).toBe('2027-01-11'); expect(nextRing(r(), '2027-01-04', '07:00', true)).toBe('2027-02-01'); expect(nextRing(last, '2027-01-31', '09:00', false)).toBe('2027-02-28'); expect(nextRing(r({ on: false }), '2027-01-04', '07:00', false)).toBeNull();
+  expect([r(), r({ days: [5, 1] }), r({ days: [1, 2, 3, 4, 5] }), r({ repeat: 'day' }), r({ repeat: 'month' }), last].map((x) => [ringText(x), ringText(x, true)])).toEqual([['Every Monday', 'Mon'], ['Every Monday and Friday', 'Mon, Fri'], ['Every Monday to Friday', 'Mon to Fri'], ['Every day', 'Every day'], ['Every 15th of the month', '15th'], ['Every last day of the month', 'Last day']]);
 });
 it('best time for field work', () => {
   const of = (f: (h: number) => number, n = 28) => fieldTime(Array.from({ length: 24 }, (_, h) => ({ h, hi: f(h), n })));

@@ -32,11 +32,30 @@ export function cellOf(t: Pick<Task, 'name' | 'months' | 'next_on'>, visits: Pic
   const last = mine.find((x) => x.date.slice(0, 7) < month)?.date, first = visits.at(-1)?.date, from = last ?? (first && addMonths(`${first.slice(0, 7)}-01`, -1));
   return from && addMonths(`${from.slice(0, 7)}-01`, t.months).slice(0, 7) <= month ? 'missed' : '';
 }
-/** When the team is told that a month has no visit yet. Day 0 is off, 31 is the last day of the month. */
-export interface Remind { day: number; weekly: boolean }
-export const REMIND: Remind = { day: 15, weekly: true };
-const lastDay = (day: string) => new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)).getUTCDate();
-export const remindOn = (r: Remind, today: string) => r.day > 0 && +today.slice(8) >= Math.min(r.day, lastDay(today));
-/** Once from the chosen day, then again after each 7 days if wanted. `told` is the last day it was sent. */
-export const mustTell = (r: Remind, told: string | undefined, today: string) => remindOn(r, today) && (told?.slice(0, 7) !== today.slice(0, 7) || (r.weekly && days(told, today) >= 7));
+/** The maintenance alarm. It rings only in a month without a visit. `days` are the days of the week, 0 is Sunday; `day` 31 is the last day of the month. */
+export interface Remind { on: boolean; time: string; repeat: 'day' | 'week' | 'month'; days: number[]; day: number }
+export const REMIND: Remind = { on: true, time: '08:00', repeat: 'week', days: [1], day: 15 };
+export const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+const lastDay = (day: string) => new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)).getUTCDate(), next = (day: string) => new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10);
+export const ringsOn = (r: Remind, day: string) => r.on && (r.repeat === 'day' || (r.repeat === 'week' ? r.days.includes(new Date(day).getUTCDay()) : +day.slice(8) === Math.min(r.day, lastDay(day))));
+/** `told` is the last day it rang. An alarm whose minute was skipped still rings later that day. */
+export const mustRing = (r: Remind, told: string | undefined, day: string, time: string) => told !== day && time >= r.time && ringsOn(r, day);
+/** True from the first alarm of a month. */
+export const hasRung = (r: Remind, day: string) => Array.from({ length: +day.slice(8) }, (_, i) => `${day.slice(0, 8)}${String(i + 1).padStart(2, '0')}`).some((d) => ringsOn(r, d));
+/** The day of the next alarm. A month that already has a visit is skipped. */
+export function nextRing(r: Remind, day: string, time: string, visited: boolean): string | null {
+  let d = visited ? addMonths(`${day.slice(0, 7)}-01`, 1) : time < r.time ? day : next(day);
+  for (let i = 0; i < 62; i++, d = next(d)) if (ringsOn(r, d)) return d;
+  return null;
+}
+export const clock = (t: string) => { const [h, m] = t.split(':'); return `${+h % 12 || 12}:${m} ${+h < 12 ? 'AM' : 'PM'}`; };
+const nth = (n: number) => `${n}${n > 3 && n < 21 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+export const dayName = (n: number) => (n === 31 ? 'Last day' : nth(n));
+/** "Every Monday and Friday", or "Mon, Fri" */
+export function ringText(r: Remind, short = false): string {
+  if (r.repeat === 'month') return short ? dayName(r.day) : `Every ${dayName(r.day).toLowerCase()} of the month`;
+  const d = r.repeat === 'day' ? [0, 1, 2, 3, 4, 5, 6] : [...r.days].sort(); if (d.length === 7) return 'Every day';
+  if (String(d) === '1,2,3,4,5') return short ? 'Mon to Fri' : 'Every Monday to Friday';
+  const n = d.map((x) => (short ? WEEK[x].slice(0, 3) : WEEK[x])); return short ? n.join(', ') : `Every ${n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`}`;
+}
 export const dueIn = (t: { next_on: string }, today: string) => days(today, t.next_on);

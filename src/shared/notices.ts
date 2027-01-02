@@ -12,7 +12,7 @@ export const KINDS: { id: string; group: 'Logger' | 'Instruments' | 'Weather' | 
   { id: 'wet', group: 'Weather', name: 'Rain started', note: 'Once for each rain, after the logger sends its data.', match: /^rain_start$/ },
   { id: 'rain', group: 'Weather', name: 'Heavy rain', note: 'The last hour reached a PAGASA rainfall warning level.', match: /^heavy_rain$/ },
   { id: 'heat', group: 'Weather', name: 'Dangerous heat', note: 'The heat index is 42 °C or more.', match: /^heat$/ },
-  { id: 'care', group: 'Reminders', name: 'Maintenance', note: 'No visit is recorded yet this month. The day is set in Maintenance.', match: /^care$/ },
+  { id: 'care', group: 'Reminders', name: 'Maintenance', note: 'No visit is recorded yet this month. The day and time are set in Maintenance.', match: /^care$/ },
   { id: 'report', group: 'Reminders', name: 'Quarterly report', note: 'The report is due soon.', match: /^report$/ },
 ];
 export const kindOf = (rule: string) => KINDS.find((k) => k.match.test(rule))?.id;

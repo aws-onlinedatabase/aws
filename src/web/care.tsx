@@ -5,17 +5,17 @@ import { Icon, type IconName } from './icons.tsx';
 import { AddPhotos, PhotoPick, usePhotos, Viewer } from './photos.tsx';
 import { Err, Modal } from './ui.tsx';
 import { Detail, Lines, Months, Quarter } from './history.tsx';
-import { addMonths, dueIn, EVERY, isLeft, remindOn, USUAL, type Remind, type Task, type Visit } from '../shared/care.ts';
+import { addMonths, clock, dayName, dueIn, EVERY, hasRung, isLeft, nextRing, ringText, USUAL, WEEK, type Remind, type Task, type Visit } from '../shared/care.ts';
 
 export interface Care { tasks: Task[]; visits: Visit[]; /** Google Drive is connected, so photos can be added */ drive: boolean; remind: Remind }
 const iconOf = (n: string): IconName => (/gauge|rain|funnel/i.test(n) ? 'drop' : /solar|sun/i.test(n) ? 'sun' : /level|tilt/i.test(n) ? 'gauge' : /cable|logger|box|mast/i.test(n) ? 'logger' : /plant|grass|soil/i.test(n) ? 'soil' : /batter/i.test(n) ? 'batt' : 'check');
 const monthOf = (d: string, year = false) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', ...(year ? { year: 'numeric' } : {}) }).format(Date.parse(`${d.slice(0, 7)}-01`));
 const and = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
-/** How many things are left this month, for the menu, from the day of the reminder. The page Maintenance tells when its list changed. */
+/** How many things are left this month, for the menu, from the first alarm of the month. The page Maintenance tells when its list changed. */
 export function useDue(s: Row | undefined) {
   const { data, reload } = useApi<Care>(s ? `care?station=${s.id}` : null);
   useEffect(() => { addEventListener('care', reload); return () => removeEventListener('care', reload); }, [reload]);
-  return data && remindOn(data.remind, today()) ? data.tasks.filter((t) => isLeft(t, today())).length : 0;
+  return data && hasRung(data.remind, today()) ? data.tasks.filter((t) => isLeft(t, today())).length : 0;
 }
 
 function TaskForm({ s, t, done }: { s: Row; t: Task | null; done: () => void }) {
@@ -47,15 +47,18 @@ function Start({ s, reload }: { s: Row; reload: () => void }) {
   return <section className="startc"><h2 className="sh2">Usual care of a weather station</h2><ul className="tasks">{USUAL.map((t) => <li key={t.name}><Icon n={iconOf(t.name)} s={20} /><span><b>{t.name}</b><small>{EVERY.find(([n]) => n === t.months)![1]}</small></span></li>)}</ul>
     <div className="tools"><button className="primary" onClick={() => api('care/usual', 'POST', { station: s.id, next_on: `${today().slice(0, 7)}-01` }).then(reload, (x) => setErr(x.message))}>Use this list</button></div><p className="soft">You can change each task and how often it is done.</p><Err e={err} /></section>;
 }
-const ORD = (n: number) => `${n}${n > 3 && n < 21 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
-const dayName = (r: Remind) => (!r.day ? 'Off' : r.day === 31 ? 'Last day of the month' : `${ORD(r.day)} of the month`);
-function RemindForm({ s, r, done }: { s: Row; r: Remind; done: () => void }) {
-  const [v, set] = useState(r), [err, setErr] = useState<string | null>(null);
+const timeNow = () => new Date(Date.now() + 288e5).toISOString().slice(11, 16);
+/** Works like an alarm clock. */
+function RemindForm({ s, r, visited, done }: { s: Row; r: Remind; visited: boolean; done: () => void }) {
+  const [v, set] = useState(r), [err, setErr] = useState<string | null>(null), none = v.repeat === 'week' && !v.days.length, at = v.time && !none ? nextRing(v, today(), timeNow(), visited) : null;
+  const flip = (d: number) => set({ ...v, days: v.days.includes(d) ? v.days.filter((x) => x !== d) : [...v.days, d] });
   return <Modal title="Maintenance reminder" close={done}><form className="cform" onSubmit={(e) => { e.preventDefault(); api('care/remind', 'PUT', { ...v, station: s.id }).then(done, (x) => setErr(x.message)); }}>
-    <p className="soft hint">The team is told at 7:00 AM, only when no visit is recorded in that month.</p>
-    <label>Remind on<select value={v.day} onChange={(e) => set({ ...v, day: +e.target.value })}>{[...Array.from({ length: 28 }, (_, i) => i + 1), 31, 0].map((d) => <option key={d} value={d}>{dayName({ ...v, day: d })}</option>)}</select></label>
-    {v.day > 0 && <label className="line-r sw-r"><span><b>Repeat every week</b><small>Until a visit is recorded.</small></span><input className="sw" type="checkbox" checked={v.weekly} onChange={(e) => set({ ...v, weekly: e.target.checked })} /></label>}<Err e={err} />
-    <div className="row"><span /><button className="primary">Save</button></div></form></Modal>;
+    <div className="aclock"><input type="time" required aria-label="Time" value={v.time} onChange={(e) => set({ ...v, time: e.target.value })} /><input className="sw" type="checkbox" aria-label="Reminder on" checked={v.on} onChange={(e) => set({ ...v, on: e.target.checked })} /></div>
+    <div className="arep" inert={!v.on}><div className="seg" role="group" aria-label="Repeat">{([['day', 'Every day'], ['week', 'Every week'], ['month', 'Every month']] as const).map(([k, l]) => <button type="button" key={k} aria-pressed={v.repeat === k} onClick={() => set({ ...v, repeat: k })}>{l}</button>)}</div>
+      {v.repeat === 'week' && <div className="adays" role="group" aria-label="Days of the week">{WEEK.map((n, d) => <button type="button" key={n} title={n} aria-label={n} aria-pressed={v.days.includes(d)} onClick={() => flip(d)}>{n[0]}</button>)}</div>}
+      {v.repeat === 'month' && <select aria-label="Day of the month" value={v.day} onChange={(e) => set({ ...v, day: +e.target.value })}>{[...Array.from({ length: 28 }, (_, i) => i + 1), 31].map((d) => <option key={d} value={d}>{dayName(d)} of the month</option>)}</select>}</div>
+    <p className="anext" role="status">{!v.on ? 'The reminder is off.' : none ? 'Choose at least one day.' : <><b>{ringText(v)}{v.time && ` at ${clock(v.time)}`}.</b>{at && ` Next: ${WEEK[new Date(at).getUTCDay()]}, ${longDay(at)}.`}<br />It stops for the month once a visit is recorded.</>}</p><Err e={err} />
+    <div className="row"><span /><button className="primary" disabled={v.on && none}>Save</button></div></form></Modal>;
 }
 export function CarePage({ s, reload: all }: { s: Row; reload: () => void }) {
   const { data, error, reload } = useApi<Care>(`care?station=${s.id}`), edit = mayEdit('care'), now = today(), [open, setOpen] = useState<Task | 'new' | 'visit' | 'remind' | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(0), [pic, setPic] = useState<{ v: number; i: number } | null>(null), [add, setAdd] = useState(0), [see, setSee] = useState(0), [q, setQ] = useState(() => ({ y: +now.slice(0, 4), q: Math.ceil(+now.slice(5, 7) / 3) }));
@@ -68,12 +71,12 @@ export function CarePage({ s, reload: all }: { s: Row; reload: () => void }) {
     <Err e={error ?? err} />{!data && !error && <Loading as="care" />}
     {data && !tasks.length && (edit ? <Start s={s} reload={again} /> : <section className="empty"><Icon n="shield" s={44} w={1.2} /><h2>No care list yet</h2><p className="soft">The team of this protected area has not set one.</p></section>)}
     {data && tasks.length > 0 && <section className={`tcard mstate${been && !left.length ? '' : ' wait'}`}><Icon n={been && !left.length ? 'check' : 'clock'} s={20} /><p><b>{!been ? `No maintenance yet for ${month}.` : left.length ? `${left.length} ${left.length === 1 ? 'task is' : 'tasks are'} left for ${month}.` : `Maintenance for ${month} is done.`}</b> {been && `Visited on ${longDay(been.date).replace(/, \d+$/, '')}.`}{left.length > 0 && bring.length > 0 && ` Bring ${and(bring)}.`}{ends && plan <= 60 && ` Renew the ZENTRA plan: it ${plan < 0 ? 'ended' : 'ends'} on ${longDay(ends)}.`}</p>
-      {edit ? <button className="tlink" onClick={() => setOpen('remind')}><Icon n="bell" s={15} />{data.remind.day ? `Reminder: ${dayName(data.remind).replace(' of the month', '')}` : 'Reminder is off'}</button> : null}</section>}
+      {edit ? <button className="tlink" title="Change the reminder" onClick={() => setOpen('remind')}><Icon n="bell" s={15} />{data.remind.on ? `${ringText(data.remind, true)}, ${clock(data.remind.time)}` : 'Reminder is off'}</button> : null}</section>}
     {data && (tasks.length > 0 || visits.length > 0) && <><div className="mxtop"><h2 className="sh2">Tasks</h2><Quarter now={now} first={visits.at(-1)?.date ?? now} v={q} set={setQ} />{edit && tasks.length > 0 && <button className="tlink" onClick={() => setOpen('new')}>Add a task</button>}</div>
       {tasks.length > 0 && <Months tasks={tasks} visits={visits} months={months} now={now} icon={iconOf} busy={busy} change={edit ? setOpen : undefined} tick={edit ? tick : undefined} />}
       <div className="legend sl"><h2 className="sh2">Visits</h2>{!data.drive && session.me?.role === 'admin' ? <button className="tlink" onClick={() => openSettings('drive')}>Set up photos</button> : mine.length > 0 && <span className="soft">{mine.length} {mine.length === 1 ? 'visit' : 'visits'}</span>}</div>
       {mine.length ? <Lines visits={mine} see={setSee} pic={(v, i) => setPic({ v, i })} /> : <p className="soft nov">No visit in this quarter.{visits[0] && <> <button className="tlink" onClick={() => setQ({ y: +visits[0].date.slice(0, 4), q: Math.ceil(+visits[0].date.slice(5, 7) / 3) })}>See the last one, {longDay(visits[0].date)}</button></>}</p>}</>}
     {edit && tasks.length > 0 && <button className="primary bigb onlyphone" onClick={() => setOpen('visit')}><Icon n="plus" s={17} />Record a visit</button>}
     {pic && by(pic.v) ? <Viewer v={by(pic.v)!} start={pic.i} edit={edit} changed={reload} close={() => setPic(null)} /> : add > 0 && by(add) ? <AddPhotos v={by(add)!} done={() => { setAdd(0); reload(); }} /> : see > 0 && by(see) && <Detail v={by(see)!} close={() => setSee(0)} pic={(i) => setPic({ v: see, i })} add={edit && data?.drive ? () => setAdd(see) : undefined} drop={edit ? () => drop(by(see)!) : undefined} />}
-    {open === 'visit' ? <VisitForm s={s} tasks={tasks} drive={data?.drive ?? false} done={() => { setOpen(null); again(); }} /> : open === 'remind' ? <RemindForm s={s} r={data!.remind} done={() => { setOpen(null); again(); }} /> : open && <TaskForm s={s} t={open === 'new' ? null : open} done={() => { setOpen(null); again(); }} />}</>;
+    {open === 'visit' ? <VisitForm s={s} tasks={tasks} drive={data?.drive ?? false} done={() => { setOpen(null); again(); }} /> : open === 'remind' ? <RemindForm s={s} r={data!.remind} visited={!!been} done={() => { setOpen(null); again(); }} /> : open && <TaskForm s={s} t={open === 'new' ? null : open} done={() => { setOpen(null); again(); }} />}</>;
 }

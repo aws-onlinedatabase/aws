@@ -6,7 +6,7 @@ import { site } from './admin.ts';
 import { TZ_SECONDS } from '../shared/params.ts';
 import { checkVisit, forgetVisit, spanOf } from './checks.ts';
 import { driveReady, dropVisit, photoRoute } from './photos.ts';
-import { addMonths, dueIn, EVERY, isGauge, mustTell, REMIND, USUAL, type Remind, type Task } from '../shared/care.ts';
+import { addMonths, dueIn, EVERY, isGauge, mustRing, REMIND, USUAL, type Remind, type Task } from '../shared/care.ts';
 import { dueDay, finished, isQuarter, lastQuarter, quarterName, type ReportState } from '../shared/quarter.ts';
 import { periodRange } from '../shared/analysis.ts';
 
@@ -30,14 +30,16 @@ export async function gaugeCleaned(db: D1Database, st: string, by: string) {
   await recordVisit(db, st, dayOf(now()), t, t.length ? [] : [USUAL[0].name], null, by);
 }
 const remindKey = (st: string) => `care:${st}`;
-const remindOf = async (db: D1Database, st: string): Promise<Remind & { told?: string }> => ({ ...REMIND, ...JSON.parse((await db.prepare('SELECT value FROM area_settings WHERE key=?').bind(remindKey(st)).first<{ value: string }>())?.value ?? '{}') });
+const timeOf = (ts: number) => new Date((ts + TZ_SECONDS) * 1000).toISOString().slice(11, 16);
+const readRemind = (v: string | null | undefined): Remind & { told?: string } => { const x = JSON.parse(v ?? '{}'); return x.repeat ? x : { ...REMIND, ...(x.told ? { told: x.told } : {}) }; };
+const remindOf = async (db: D1Database, st: string) => readRemind((await db.prepare('SELECT value FROM area_settings WHERE key=?').bind(remindKey(st)).first<{ value: string }>())?.value);
 const setRemind = (db: D1Database, st: string, v: Remind & { told?: string }) => db.prepare('INSERT INTO area_settings VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value').bind(remindKey(st), JSON.stringify(v)).run();
 export async function careRoute(req: Request, env: PaEnv, id: string | undefined, sub: string | undefined, q: URLSearchParams, by: string, note: Note): Promise<unknown> {
   const db = env.DB, m = req.method;
   if (sub === 'photo' && id) return photoRoute(req, env, id, q, by, note);
   if (m === 'GET') {
     const [[t, v, ph], drive, r] = await Promise.all([db.batch<Record<string, unknown>>([db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=? ORDER BY next_on, id').bind(q.get('station')), db.prepare('SELECT id, date, done, note, by_name, people, t_from, t_to FROM care_visits WHERE station_id=? ORDER BY date DESC, id DESC LIMIT 200').bind(q.get('station')), db.prepare('SELECT uid, visit_id, caption FROM care_photos WHERE station_id=? ORDER BY visit_id, n').bind(q.get('station'))]), driveReady(env.central), remindOf(db, q.get('station') ?? '')]);
-    return { tasks: t.results, visits: v.results.map((x) => ({ ...x, done: JSON.parse(String(x.done)), photos: ph.results.filter((p) => p.visit_id === x.id) })), drive, remind: { day: r.day, weekly: r.weekly } };
+    return { tasks: t.results, visits: v.results.map((x) => ({ ...x, done: JSON.parse(String(x.done)), photos: ph.results.filter((p) => p.visit_id === x.id) })), drive, remind: { on: r.on, time: r.time, repeat: r.repeat, days: r.days, day: r.day } };
   }
   if (m === 'DELETE') {
     if (sub === 'visit' && id) await dropVisit(env, id);
@@ -48,10 +50,13 @@ export async function careRoute(req: Request, env: PaEnv, id: string | undefined
   }
   const b = await req.json<Record<string, unknown>>();
   if (m === 'PUT' && id === 'remind') {
-    const s = await station(db, b.station), on = Number(b.day), old = await remindOf(db, s.id), today = dayOf(now());
-    if (!Number.isInteger(on) || on < 0 || (on > 28 && on !== 31)) throw new Bad('Choose a day of the month.');
-    // A day that is still to come this month is told again.
-    await setRemind(db, s.id, { day: on, weekly: !!b.weekly, ...(old.told && on <= Number(today.slice(8)) ? { told: old.told } : {}) });
+    const s = await station(db, b.station), time = String(b.time ?? ''), n = Number(b.day), days = Array.isArray(b.days) ? [...new Set(b.days as number[])].sort() : [];
+    if (typeof b.on !== 'boolean' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Bad('Choose the time.');
+    if (!['day', 'week', 'month'].includes(String(b.repeat))) throw new Bad('Choose how often it repeats.');
+    if (!days.every((x) => Number.isInteger(x) && x >= 0 && x <= 6) || (b.repeat === 'week' && !days.length)) throw new Bad('Choose at least one day of the week.');
+    if (!Number.isInteger(n) || n < 1 || (n > 28 && n !== 31)) throw new Bad('Choose a day of the month.');
+    // Like an alarm clock: a time that has passed today rings the next time, not now.
+    await setRemind(db, s.id, { on: b.on, time, repeat: b.repeat as Remind['repeat'], days, day: n, ...(time <= timeOf(now()) ? { told: dayOf(now()) } : {}) });
     Object.assign(note, { action: 'care_remind', record: s.id, detail: s.name }); return { ok: true };
   }
   if (m === 'PUT') {
@@ -104,18 +109,26 @@ export async function reportState(req: Request, env: PaEnv, id: string | undefin
   return v;
 }
 
-/** Every morning: a month without a visit, from the day the team chose, and the quarterly report 7 days and 1 day before its date. */
+/** Every 5 minutes: the maintenance alarm of each station, while the month has no visit. Only stations with a maintenance list: the others do not use it yet. */
+export async function ring(env: Env, at = now()) {
+  const day = dayOf(at), time = timeOf(at), month = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(Date.parse(day)); let rang = 0;
+  for (const code of await usedCodes(env)) try {
+    const area = inPa(env, code)!, db = area.DB;
+    for (const s of (await db.prepare("SELECT s.id, s.name, a.value FROM stations s LEFT JOIN area_settings a ON a.key='care:'||s.id WHERE EXISTS (SELECT 1 FROM care_tasks WHERE station_id=s.id)").all<{ id: string; name: string; value: string | null }>()).results) {
+      const r = readRemind(s.value); if (!mustRing(r, r.told, day, time)) continue;
+      // Written first, so a slow message is never sent twice.
+      await setRemind(db, s.id, { ...r, told: day });
+      if (await db.prepare('SELECT 1 FROM care_visits WHERE station_id=? AND date>=? AND date<=? LIMIT 1').bind(s.id, `${day.slice(0, 7)}-01`, day).first()) continue;
+      await tellTeam(area, s, { rule: 'care', title: `${s.name}: no maintenance yet for ${month}`, body: 'Please visit the station, then record it in Maintenance.', page: 'care' }); rang++;
+    }
+  } catch (e) { console.error('ring', code, String(e)); }
+  return rang;
+}
+/** Every morning: the quarterly report 7 days and 1 day before its date. */
 export async function remind(env: Env, today = dayOf(now())) {
   const p = lastQuarter(today), left = dueIn({ next_on: dueDay(p, (await site(env)).due) }, today), { from, to } = periodRange(p);
   for (const code of await usedCodes(env)) try {
     const area = inPa(env, code)!, db = area.DB;
-    // Only stations with a maintenance list: the others do not use it yet.
-    for (const st of (await db.prepare('SELECT id, name FROM stations s WHERE EXISTS (SELECT 1 FROM care_tasks WHERE station_id=s.id) AND NOT EXISTS (SELECT 1 FROM care_visits WHERE station_id=s.id AND date>=? AND date<=?)').bind(`${today.slice(0, 7)}-01`, today).all<{ id: string; name: string }>()).results) {
-      const r = await remindOf(db, st.id); if (!mustTell(r, r.told, today)) continue;
-      const month = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(Date.parse(today));
-      await tellTeam(area, st, { rule: 'care', title: `${st.name}: no maintenance yet for ${month}`, body: 'Please visit the station, then record it in Maintenance.', page: 'care' });
-      await setRemind(db, st.id, { ...r, told: today });
-    }
     if (left !== 7 && left !== 1) continue;
     for (const s of (await db.prepare('SELECT id, name FROM stations s WHERE EXISTS (SELECT 1 FROM days WHERE station_id=s.id AND day>=? AND day<=?)').bind(from, to).all<{ id: string; name: string }>()).results)
       if (!finished(await stateOf(db, s.id, p))) await tellTeam(area, s, { rule: 'report', title: `${s.name}: report for the ${quarterName(p)}`, body: `Due ${left === 1 ? 'tomorrow' : 'in 7 days'}, and not yet finished.`, page: 'report' });

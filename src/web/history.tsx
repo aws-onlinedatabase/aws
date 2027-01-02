@@ -3,11 +3,10 @@ import { longDay } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { photoUrl } from './photos.tsx';
 import { Modal } from './ui.tsx';
-import { cellOf, EVERY, type Task, type Visit } from '../shared/care.ts';
+import { cellOf, clock, EVERY, type Task, type Visit } from '../shared/care.ts';
 import { MAX_PHOTOS } from '../shared/photos.ts';
 
 const fmt = (d: string, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...o }).format(Date.parse(d));
-const clock = (t: string) => { const [h, m] = t.split(':'); return `${+h % 12 || 12}:${m} ${+h < 12 ? 'AM' : 'PM'}`; };
 const mins = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3);
 const took = (v: Visit) => { if (!v.t_from || !v.t_to) return ''; const n = mins(v.t_to) - mins(v.t_from), h = Math.floor(n / 60); return [h && `${h} h`, n % 60 && `${n % 60} min`].filter(Boolean).join(' '); };
 const crew = (v: Visit) => (v.people || v.by_name || '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);

@@ -9,7 +9,7 @@ import { pushRoute } from './push.ts';
 import { aiRoute, aiSettings } from './ai.ts';
 import { videoEdit, videoFile } from './video.ts';
 import { driveRoute } from './photos.ts';
-import { careRoute, gaugeCleaned, remind, reportState } from './care.ts';
+import { careRoute, gaugeCleaned, remind, reportState, ring } from './care.ts';
 import { checksRoute } from './checks.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS, seesAll } from '../shared/roles.ts';
@@ -206,7 +206,8 @@ export default {
   },
   async scheduled(c, env, ctx) {
     const at = new Date(c.scheduledTime), min = at.getUTCMinutes();
-    // Cleaning reads whole tables, so it is done once a day, at 1:05 AM Philippine time. The usage is checked once an hour, and reminders go out at 7:05 AM.
+    // Cleaning reads whole tables, so it is done once a day, at 1:05 AM Philippine time. The usage is checked once an hour, and the report reminder goes out at 7:05 AM. The maintenance alarm is looked at each time.
+    ctx.waitUntil(ring(env).catch((e) => console.error('ring', String(e))));
     ctx.waitUntil(at.getUTCHours() === 17 && min === 5 ? Promise.all([cleanUp(env), emptyBins(env), pruneLogs(env)]) : at.getUTCHours() === 23 && min === 5 ? remind(env) : min === 35 ? usageTick(env).catch((e) => console.error('usage', String(e))) : runAll(env));
   },
 } satisfies ExportedHandler<Env>;
