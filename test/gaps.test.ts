@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byMonth, findGaps, percent, type Counts } from '../src/shared/gaps.ts';
+import { byMonth, findGaps, monthShare, percent, type Counts } from '../src/shared/gaps.ts';
 const T = Date.parse('2026-12-31T00:00:00Z') / 1000 - 28800, at = (n: number) => T + n * 900;
 describe('missing data', () => {
   it('finds missing readings and missing instruments as single runs', () => {
@@ -16,4 +16,11 @@ describe('missing data', () => {
     expect(byMonth({ first: null, last: null, days: [] })).toEqual([]);
   });
   it('never rounds up to 100', () => { expect([percent(2975, 2976), percent(1, 1), percent(0, 0)]).toEqual([99.9, 100, null]); });
+  it('tells how much of the month is saved', () => {
+    const a = Date.parse('2026-12-01T00:00:00Z') / 1000 - 28800, last = a + 199 * 900;
+    expect(monthShare([200, 200, 200, 200], a - 9e6, last, [])).toBe(100);
+    expect(monthShare([200, 150, 200, 0], a - 9e6, last, ['ATMOS 41 G2', 'ECRN-100'])).toBe(75); // no TEROS 12 here
+    expect(monthShare([200, 200, 200, 0], a - 9e6, last, ['TEROS 12'])).toBe(0); // connected but silent
+    expect(monthShare([100, 100, 100, 100], a + 100 * 900, last, [])).toBe(100); // installed in this month
+  });
 });

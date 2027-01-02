@@ -44,3 +44,8 @@ export function byMonth(c: Complete): Month[] {
 }
 /** 99.97 is not 100: a percentage is rounded down. */
 export const percent = (have: number, want: number) => (want ? Math.floor((have / want) * 1000) / 10 : null);
+/** How much of this month is saved, in percent. `got`: readings in total and with each instrument; `kit`: the instruments that are connected. Nothing is expected before the first reading or after the newest one. */
+export function monthShare(got: number[], first: number, last: number, kit: string[]): number | null {
+  const want = Math.round((last + STEP - Math.max(first, start(`${dayOf(last).slice(0, 7)}-01`))) / STEP), has = ['atmos', 'ecrn', 'teros'].map((k) => kit.some((x) => x.toLowerCase().includes(k)));
+  return want > 0 ? percent(Math.min(want, ...got.filter((n, i) => i === 0 || n > 0 || has[i - 1])), want) : null;
+}

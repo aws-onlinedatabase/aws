@@ -13,7 +13,7 @@ import { careRoute, gaugeCleaned, remind, reportState } from './care.ts';
 import { checksRoute } from './checks.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS, seesAll } from '../shared/roles.ts';
-import { addInstruments, complete, daily, dayStart, gaps, readingPage, saveRows, week, hours } from './db.ts';
+import { addInstruments, complete, daily, dayOf, dayStart, gaps, readingPage, saveRows, week, hours } from './db.ts';
 import { CHECK_EVERY, KEYS, SYNC_AT, SYNC_EVERY } from '../shared/params.ts';
 import { notifyTeam, runAll, caughtUp, runNow, send, type Station } from './monitor.ts';
 
@@ -45,7 +45,7 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     const all = (await env.DB.prepare('SELECT code, name, short FROM protected_areas ORDER BY name').all<{ code: string; name: string; short: string | null }>()).results;
     const areas = all.filter((p) => (seesAll(me) || p.code === me.pa) && paDb(env, p.code));
     const got = await Promise.all(areas.map(async (p) => { const db = paDb(env, p.code)!; const [st, al, k] = await db.batch<Record<string, unknown>>([
-      db.prepare('SELECT s.*, r.* , s.id id FROM stations s LEFT JOIN readings r ON r.station_id=s.id AND r.ts=(SELECT MAX(ts) FROM readings WHERE station_id=s.id) ORDER BY s.name'),
+      db.prepare('SELECT s.*, r.* , s.id id, (SELECT MIN(ts) FROM readings WHERE station_id=s.id) first_ts, (SELECT json_array(SUM(n),SUM(n_atmos),SUM(n_ecrn),SUM(n_teros)) FROM days WHERE station_id=s.id AND day>=?) month_got FROM stations s LEFT JOIN readings r ON r.station_id=s.id AND r.ts=(SELECT MAX(ts) FROM readings WHERE station_id=s.id) ORDER BY s.name').bind(`${dayOf(Date.now() / 1000).slice(0, 7)}-01`),
       db.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY severity, opened_at DESC'),
       db.prepare("SELECT 1 FROM area_settings WHERE key='zentra_key'"),
     ]); const mark = (r: Record<string, unknown>) => ({ ...r, pa: p.code }); return { area: { ...p, zentra: k.results.length > 0 || !!env.ZENTRA_API_KEY }, st: st.results.map(mark), al: al.results.map(mark) }; }));

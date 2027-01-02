@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState
 import { ago, api, longDay, manila, mayEdit, openSettings, shortDay, today, useApi, addDays, type Row } from './api.ts';
 import { Chart, weatherOption, type Slot } from './charts.tsx';
 import { Icon, type IconName } from './icons.tsx';
-import { check, dayOf, latest, level, state, STATE, type Tone, type Problem } from './station.ts';
+import { check, dayOf, deviceOf, KIT, latest, level, planOf, state, STATE, type Tone, type Problem } from './station.ts';
 import { Err } from './ui.tsx';
 import { Count } from './motion.tsx';
 import { modelOf } from '../shared/instruments.ts';
@@ -49,16 +49,6 @@ export function Problems({ s, problems, reload }: { s: Row; problems: Problem[];
     {msg && <p role="status">{msg}</p>}<Err e={err} /></>;
 }
 
-const KIT: Record<string, IconName> = { ecrn: 'drop', teros: 'soil', zl6: 'logger', atmos: 'rain' };
-interface Port { n: number; name: string; serial: string | null; fw: number | null; pos: number | null; cal: string | null }
-interface Device { firmware?: number | null; module?: string | null; every?: number | null; upload?: number | null; hours?: number | null; plan?: string | null; high?: boolean; ends?: number | null; lat?: number | null; lon?: number | null; elev?: number | null; since?: number | null; ports?: Port[] }
-const deviceOf = (s: Row): Device => (s.device ? JSON.parse(s.device) : {});
-/** The ZENTRA plan and its last day. ZENTRA tells only that a plan is active, which is Standard, and whether High Data comes with it. */
-function planOf(s: Row) {
-  const d = deviceOf(s), ends = s.subscription_ends as string | null, left = ends ? Math.round((Date.parse(ends) - Date.parse(today())) / 864e5) : null, over = left != null && left < 0;
-  const name = over || d.plan === 'inactive' ? '' : d.plan === 'exempt' ? 'Free of charge' : d.plan === 'active' ? `Standard${d.high ? ' + High Data' : ''}` : '';
-  return ends ? { name, ends, over, tone: over ? 'bad' : left! <= 60 ? 'warn' : '' } : null;
-}
 /** The port, serial number and height of each instrument, as ZENTRA knows them. */
 function fittings(s: Row, inst: Row[]): [string, string][] {
   const d = deviceOf(s), left = [...(d.ports ?? [])];

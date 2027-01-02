@@ -40,7 +40,7 @@ export const DAY_SQL = `INSERT OR REPLACE INTO days (station_id, day, ${DAY_COLS
   MAX(CASE WHEN rain_atmos>0 THEN rain_ec END), MIN(CASE WHEN ltg>0 THEN ltg_km END),
   ${PARTS.map((p) => `COUNT(${p})`).join(', ')}
  FROM readings`;
-const dayOf = (ts: number) => new Date((ts + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
+export const dayOf = (ts: number) => new Date((ts + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
 /** Works out the summary again for every day that these times touch. */
 export function summarise(db: D1Database, station: string, times: number[]): D1PreparedStatement[] {
   const days = [...new Set(times.map(dayOf))].sort(), runs: [number, number][] = [], out: D1PreparedStatement[] = [];

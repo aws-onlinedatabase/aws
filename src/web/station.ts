@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { pickGauge, type Daily, type Gauge } from '../shared/analysis.ts';
 import { dataFaults, DEFAULT_LIMITS, type Limits } from '../shared/rules.ts';
-import { addDays, useApi, type Row } from './api.ts';
+import { addDays, today, useApi, type Row } from './api.ts';
+import type { IconName } from './icons.tsx';
 
 export interface Problem { rule: string; severity: string; title: string; detail: string }
 export const dayOf = (ts: number) => new Date((ts + 28800) * 1000).toISOString().slice(0, 10);
@@ -27,4 +28,15 @@ export function useProblems(s: Row | undefined, alerts: Row[]): { problems: Prob
     const own = alerts.filter((a) => a.station_id === s?.id) as unknown as Problem[];
     return { problems: s?.auto_check ? own : dataFaults(data ?? [], s?.gauge_cleaned_on), gauge: pickGauge(data ?? []) };
   }, [data, alerts, s]);
+}
+
+export const KIT: Record<string, IconName> = { ecrn: 'drop', teros: 'soil', zl6: 'logger', atmos: 'rain' };
+interface Port { n: number; name: string; serial: string | null; fw: number | null; pos: number | null; cal: string | null }
+interface Device { firmware?: number | null; module?: string | null; every?: number | null; upload?: number | null; hours?: number | null; plan?: string | null; high?: boolean; ends?: number | null; lat?: number | null; lon?: number | null; elev?: number | null; since?: number | null; ports?: Port[] }
+export const deviceOf = (s: Row): Device => (s.device ? JSON.parse(s.device) : {});
+/** The ZENTRA plan and its last day. ZENTRA tells only that a plan is active, which is Standard, and whether High Data comes with it. */
+export function planOf(s: Row) {
+  const d = deviceOf(s), ends = s.subscription_ends as string | null, left = ends ? Math.round((Date.parse(ends) - Date.parse(today())) / 864e5) : null, over = left != null && left < 0;
+  const name = over || d.plan === 'inactive' ? '' : d.plan === 'exempt' ? 'Free of charge' : d.plan === 'active' ? `Standard${d.high ? ' + High Data' : ''}` : '';
+  return ends ? { name, ends, over, tone: over ? 'bad' : left! <= 60 ? 'warn' : '' } : null;
 }
