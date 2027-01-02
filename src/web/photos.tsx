@@ -43,8 +43,6 @@ export function AddPhotos({ v, done }: { v: Visit; done: () => void }) {
     <PhotoPick p={p} have={v.photos?.length} busy={busy} fail={setErr} /><Err e={err} /><div className="row"><span className="soft" role="status">{p.at}</span><button className="primary" disabled={busy || !p.list.length}>Save photos</button></div></form></Modal>;
 }
 const Shot = ({ p, small }: { p: Photo; small?: boolean }) => { const [bad, setBad] = useState(false); return bad ? <span className="nopic"><Icon n="image" s={20} />{!small && 'The photo could not be loaded from Google Drive.'}</span> : <img src={photoUrl(p, small)} alt={p.caption ?? 'Photo of the visit'} loading="lazy" onError={() => setBad(true)} />; };
-/** The photos of a visit in one row. Each opens large. */
-export const Strip = ({ v, open }: { v: Visit; open: (i: number) => void }) => (v.photos?.length ? <div className="strip">{v.photos.map((p, i) => <button key={p.uid} aria-label={p.caption || `Photo ${i + 1}`} onClick={() => open(i)}><Shot p={p} small /></button>)}</div> : null);
 export function Viewer({ v, start, edit, changed, close }: { v: Visit; start: number; edit: boolean; changed: () => void; close: () => void }) {
   const list = v.photos ?? [], [i, setI] = useState(start), p = list[Math.min(i, list.length - 1)], [text, setText] = useState<string | null>(null), [err, setErr] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const go = (n: number) => { setI((Math.min(i, list.length - 1) + n + list.length) % list.length); setText(null); setErr(null); }, run = (f: Promise<unknown>) => { setBusy(true); setErr(null); return f.then(changed, (e) => setErr(e.message)).finally(() => setBusy(false)); };

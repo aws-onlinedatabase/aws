@@ -6,7 +6,7 @@ import { site } from './admin.ts';
 import { TZ_SECONDS } from '../shared/params.ts';
 import { checkVisit, forgetVisit, spanOf } from './checks.ts';
 import { driveReady, dropVisit, photoRoute } from './photos.ts';
-import { addMonths, dueIn, EVERY, isGauge, USUAL, type Task } from '../shared/care.ts';
+import { addMonths, dueIn, EVERY, isGauge, mustTell, REMIND, USUAL, type Remind, type Task } from '../shared/care.ts';
 import { dueDay, finished, isQuarter, lastQuarter, quarterName, type ReportState } from '../shared/quarter.ts';
 import { periodRange } from '../shared/analysis.ts';
 
@@ -17,23 +17,27 @@ const often = (v: unknown) => { if (!EVERY.some(([n]) => n === v)) throw new Bad
 const station = async (db: D1Database, id: unknown) => { const s = await db.prepare('SELECT id, name FROM stations WHERE id=?').bind(String(id ?? '')).first<{ id: string; name: string }>(); if (!s) throw new Bad('Unknown station.'); return s; };
 
 /** Everything that changes when tasks were done on a day: the visit, the next dates and, for the rain gauge, its warning. */
-export async function recordVisit(db: D1Database, st: string, date: string, tasks: Task[], extra: string[], note: string | null, by: string, people: string | null = null, time: [string, string] | null = null) {
+export async function recordVisit(db: D1Database, st: string, date: string, tasks: Task[], extra: string[], note: string | null, by: string, people: string | null = null, time: [string, string] | null = null, into: { id: number; done: string } | null = null) {
   const later = (t: Task) => { const n = addMonths(date, t.months); return n > t.next_on || date >= addMonths(t.next_on, -t.months) ? n : t.next_on; };
-  const out = [db.prepare('INSERT INTO care_visits (station_id, date, done, note, by_name, people, t_from, t_to) VALUES (?,?,?,?,?,?,?,?)').bind(st, date, JSON.stringify([...tasks.map((t) => t.name), ...extra]), note, by, people, time?.[0] ?? null, time?.[1] ?? null), ...tasks.map((t) => db.prepare('UPDATE care_tasks SET next_on=?, told=NULL WHERE id=?').bind(later(t), t.id))];
-  if ([...tasks.map((t) => t.name), ...extra].some(isGauge)) out.push(db.prepare("UPDATE stations SET gauge_cleaned_on=MAX(COALESCE(gauge_cleaned_on,''),?) WHERE id=?").bind(date, st), db.prepare("UPDATE alerts SET resolved_at=? WHERE station_id=? AND rule='rain_gauge' AND resolved_at IS NULL AND date(opened_at+28800,'unixepoch')<=?").bind(now(), st, date));
-  return (await db.batch(out))[0].meta.last_row_id;
+  const names = [...tasks.map((t) => t.name), ...extra];
+  const out = [into ? db.prepare('UPDATE care_visits SET done=? WHERE id=?').bind(JSON.stringify([...new Set([...JSON.parse(into.done) as string[], ...names])]), into.id) : db.prepare('INSERT INTO care_visits (station_id, date, done, note, by_name, people, t_from, t_to) VALUES (?,?,?,?,?,?,?,?)').bind(st, date, JSON.stringify(names), note, by, people, time?.[0] ?? null, time?.[1] ?? null), ...tasks.map((t) => db.prepare('UPDATE care_tasks SET next_on=?, told=NULL WHERE id=?').bind(later(t), t.id))];
+  if (names.some(isGauge)) out.push(db.prepare("UPDATE stations SET gauge_cleaned_on=MAX(COALESCE(gauge_cleaned_on,''),?) WHERE id=?").bind(date, st), db.prepare("UPDATE alerts SET resolved_at=? WHERE station_id=? AND rule='rain_gauge' AND resolved_at IS NULL AND date(opened_at+28800,'unixepoch')<=?").bind(now(), st, date));
+  const r = await db.batch(out); return into?.id ?? r[0].meta.last_row_id;
 }
 /** "Mark as cleaned" on a problem is a visit too. */
 export async function gaugeCleaned(db: D1Database, st: string, by: string) {
   const t = (await db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=?').bind(st).all<Task>()).results.filter((x) => isGauge(x.name));
   await recordVisit(db, st, dayOf(now()), t, t.length ? [] : [USUAL[0].name], null, by);
 }
+const remindKey = (st: string) => `care:${st}`;
+const remindOf = async (db: D1Database, st: string): Promise<Remind & { told?: string }> => ({ ...REMIND, ...JSON.parse((await db.prepare('SELECT value FROM area_settings WHERE key=?').bind(remindKey(st)).first<{ value: string }>())?.value ?? '{}') });
+const setRemind = (db: D1Database, st: string, v: Remind & { told?: string }) => db.prepare('INSERT INTO area_settings VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value').bind(remindKey(st), JSON.stringify(v)).run();
 export async function careRoute(req: Request, env: PaEnv, id: string | undefined, sub: string | undefined, q: URLSearchParams, by: string, note: Note): Promise<unknown> {
   const db = env.DB, m = req.method;
   if (sub === 'photo' && id) return photoRoute(req, env, id, q, by, note);
   if (m === 'GET') {
-    const [[t, v, ph], drive] = await Promise.all([db.batch<Record<string, unknown>>([db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=? ORDER BY next_on, id').bind(q.get('station')), db.prepare('SELECT id, date, done, note, by_name, people, t_from, t_to FROM care_visits WHERE station_id=? ORDER BY date DESC, id DESC LIMIT 50').bind(q.get('station')), db.prepare('SELECT uid, visit_id, caption FROM care_photos WHERE station_id=? ORDER BY visit_id, n').bind(q.get('station'))]), driveReady(env.central)]);
-    return { tasks: t.results, visits: v.results.map((x) => ({ ...x, done: JSON.parse(String(x.done)), photos: ph.results.filter((p) => p.visit_id === x.id) })), drive };
+    const [[t, v, ph], drive, r] = await Promise.all([db.batch<Record<string, unknown>>([db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=? ORDER BY next_on, id').bind(q.get('station')), db.prepare('SELECT id, date, done, note, by_name, people, t_from, t_to FROM care_visits WHERE station_id=? ORDER BY date DESC, id DESC LIMIT 200').bind(q.get('station')), db.prepare('SELECT uid, visit_id, caption FROM care_photos WHERE station_id=? ORDER BY visit_id, n').bind(q.get('station'))]), driveReady(env.central), remindOf(db, q.get('station') ?? '')]);
+    return { tasks: t.results, visits: v.results.map((x) => ({ ...x, done: JSON.parse(String(x.done)), photos: ph.results.filter((p) => p.visit_id === x.id) })), drive, remind: { day: r.day, weekly: r.weekly } };
   }
   if (m === 'DELETE') {
     if (sub === 'visit' && id) await dropVisit(env, id);
@@ -43,6 +47,13 @@ export async function careRoute(req: Request, env: PaEnv, id: string | undefined
     return { ok: true };
   }
   const b = await req.json<Record<string, unknown>>();
+  if (m === 'PUT' && id === 'remind') {
+    const s = await station(db, b.station), on = Number(b.day), old = await remindOf(db, s.id), today = dayOf(now());
+    if (!Number.isInteger(on) || on < 0 || (on > 28 && on !== 31)) throw new Bad('Choose a day of the month.');
+    // A day that is still to come this month is told again.
+    await setRemind(db, s.id, { day: on, weekly: !!b.weekly, ...(old.told && on <= Number(today.slice(8)) ? { told: old.told } : {}) });
+    Object.assign(note, { action: 'care_remind', record: s.id, detail: s.name }); return { ok: true };
+  }
   if (m === 'PUT') {
     const x = await db.prepare('UPDATE care_tasks SET name=?, months=?, next_on=?, told=NULL WHERE id=? RETURNING station_id').bind(title(b.name), often(b.months), day(b.next_on), id).first<{ station_id: string }>();
     if (!x) throw new Bad('This task is no longer in the list.', 404);
@@ -65,7 +76,9 @@ export async function careRoute(req: Request, env: PaEnv, id: string | undefined
     if (time && (!time.every((x) => /^([01]\d|2[0-3]):[0-5]\d$/.test(x)) || from >= to)) throw new Bad('Write both the start and the end of the work. The end must be later.');
     const t = (await db.prepare('SELECT id, name, months, next_on FROM care_tasks WHERE station_id=?').bind(s.id).all<Task>()).results.filter((x) => ids.includes(x.id));
     if (!t.length && !other) throw new Bad('Tick what was done, or write it.');
-    const visit = await recordVisit(db, s.id, date, t, other ? [other] : [], text || null, by, people || null, time);
+    // Ticking tasks one after the other on the same day is one visit.
+    const into = b.quick ? await db.prepare('SELECT id, done FROM care_visits WHERE station_id=? AND date=? ORDER BY id DESC LIMIT 1').bind(s.id, date).first<{ id: number; done: string }>() : null;
+    const visit = await recordVisit(db, s.id, date, t, other ? [other] : [], text || null, by, people || null, time, into);
     if (time) await checkVisit(db, s.id, spanOf({ date, t_from: from, t_to: to }));
     note.action = 'visit'; return { ok: true, id: visit };
   }
@@ -91,16 +104,17 @@ export async function reportState(req: Request, env: PaEnv, id: string | undefin
   return v;
 }
 
-/** Every morning: tasks that are due, once for each due date, and the quarterly report 7 days and 1 day before its date. */
+/** Every morning: a month without a visit, from the day the team chose, and the quarterly report 7 days and 1 day before its date. */
 export async function remind(env: Env, today = dayOf(now())) {
   const p = lastQuarter(today), left = dueIn({ next_on: dueDay(p, (await site(env)).due) }, today), { from, to } = periodRange(p);
   for (const code of await usedCodes(env)) try {
     const area = inPa(env, code)!, db = area.DB;
-    const due = (await db.prepare('SELECT t.id, t.station_id, t.name, t.next_on, s.name station FROM care_tasks t JOIN stations s ON s.id=t.station_id WHERE t.next_on<=? AND (t.told IS NULL OR t.told<>t.next_on) ORDER BY t.next_on').bind(today).all<{ id: number; station_id: string; name: string; station: string }>()).results;
-    for (const st of new Set(due.map((t) => t.station_id))) {
-      const mine = due.filter((t) => t.station_id === st);
-      await tellTeam(area, { id: st, name: mine[0].station }, { rule: 'care', title: `${mine[0].station}: maintenance is due`, body: mine.map((t) => t.name).join(', '), page: 'care' });
-      await db.prepare('UPDATE care_tasks SET told=next_on WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(mine.map((t) => t.id))).run();
+    // Only stations with a maintenance list: the others do not use it yet.
+    for (const st of (await db.prepare('SELECT id, name FROM stations s WHERE EXISTS (SELECT 1 FROM care_tasks WHERE station_id=s.id) AND NOT EXISTS (SELECT 1 FROM care_visits WHERE station_id=s.id AND date>=? AND date<=?)').bind(`${today.slice(0, 7)}-01`, today).all<{ id: string; name: string }>()).results) {
+      const r = await remindOf(db, st.id); if (!mustTell(r, r.told, today)) continue;
+      const month = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' }).format(Date.parse(today));
+      await tellTeam(area, st, { rule: 'care', title: `${st.name}: no maintenance yet for ${month}`, body: 'Please visit the station, then record it in Maintenance.', page: 'care' });
+      await setRemind(db, st.id, { ...r, told: today });
     }
     if (left !== 7 && left !== 1) continue;
     for (const s of (await db.prepare('SELECT id, name FROM stations s WHERE EXISTS (SELECT 1 FROM days WHERE station_id=s.id AND day>=? AND day<=?)').bind(from, to).all<{ id: string; name: string }>()).results)

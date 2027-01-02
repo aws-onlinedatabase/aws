@@ -19,7 +19,7 @@ export const GUIDE: Part[] = [
   ] },
   { id: 'data', name: 'Data and report', ok: () => mayEdit('events') || mayEdit('report-texts'), steps: [
     ['Bring in the readings', <>Where the ZENTRA sync is on, the readings arrive by themselves. If not, open <b>Database</b>, <b>Zentra</b>, then the <b>Import CSV</b> icon and choose the file from ZENTRA Cloud. Importing the same file twice does not create duplicates.</>],
-    ['Care for the station', <>Open <b>Maintenance</b>. A number beside it shows how many things are due. It lists what to clean and check. Tap <b>Done</b>, or <b>Record a visit</b>, and the next date is set by itself. Photos can be added to each visit.</>],
+    ['Care for the station', <>Open <b>Maintenance</b>. The table shows what was done in each month of a quarter, and what was missed. Tap the circle of a task when it is done, or <b>Record a visit</b>. Under <b>Reminder</b>, choose the day when the team is told that the month has no visit yet. Photos can be added to each visit.</>],
     ['Record the events', <><b>Database</b>. Add the disasters, the programs, activities and projects, and the data requests of the quarter. They go into the report.</>],
     ['Open the report', <><b>Report</b>. Choose the year and the quarter, or <b>Year</b>. The tables and graphs are filled in from the readings.</>],
     ['Complete what is missing', <>Under <b>Report parts</b>, a yellow dot marks a detail that is left. Tap it to write it. Each graph has its own analysis and implication, and you can change the text. Set the names under <b>Signatures</b> once. Photos of the visits in <b>Maintenance</b> are added by themselves. If the AI Assistant is on, it can write a draft for some parts. Read and correct the draft before you approve it.</>],

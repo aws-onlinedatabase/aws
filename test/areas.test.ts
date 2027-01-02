@@ -690,15 +690,24 @@ describe('maintenance and report state', () => {
     c = (await call('lbpl', `care?station=${st}`)).body; expect(c.tasks.find((t: any) => t.id === g.id).next_on).toBe(addMonths(day(0), 1));
     expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean it', months: 5, next_on: day(3) })).status).toBe(400);
     expect((await call('lbpl', `care/${g.id}`, 'PUT', { name: 'Clean the rain gauge', months: 6, next_on: day(3) })).status).toBe(200);
-    expect((await call('bessang', `care?station=${st}`)).body).toEqual({ tasks: [], visits: [], drive: false });
+    expect((await call('bessang', `care?station=${st}`)).body).toEqual({ tasks: [], visits: [], drive: false, remind: { day: 15, weekly: true } });
     expect((await call('bessang', 'care/visit', 'POST', { station: st, date: day(0), other: 'x' })).status).toBe(400);
     expect((await call('lbpl', `care/${c.visits.at(-1).id}/visit`, 'DELETE')).status).toBe(200);
     expect((await call('lbpl', `care?station=${st}`)).body.visits.length).toBe(c.visits.length - 1);
   });
-  it('reminds once for each due date', async () => {
-    const db = inPa(env, 'LBPL')!.DB, open = async () => (await db.prepare('SELECT COUNT(*) n FROM care_tasks WHERE told=next_on').first<any>()).n;
-    expect(await open()).toBe(0); await remind(env, day(0)); const n = await open(); expect(n).toBe(USUAL.length - 1);
-    await remind(env, day(0)); expect(await open()).toBe(n);
+  it('ticks tasks of one day into one visit', async () => {
+    const tasks = (await call('lbpl', `care?station=${st}`)).body.tasks as any[], tick = (i: number) => call('lbpl', 'care/visit', 'POST', { station: st, date: day(-400), tasks: [tasks[i].id], quick: true });
+    const a = (await tick(0)).body.id; expect((await tick(1)).body.id).toBe(a); expect((await tick(1)).body.id).toBe(a);
+    const v = (await call('lbpl', `care?station=${st}`)).body.visits.filter((x: any) => x.date === day(-400)); expect(v.map((x: any) => x.done)).toEqual([[tasks[0].name, tasks[1].name]]);
+    expect((await call('lbpl', `care/${a}/visit`, 'DELETE')).status).toBe(200);
+  });
+  it('reminds from the chosen day until the month has a visit', async () => {
+    const db = inPa(env, 'LBPL')!.DB, told = async (d: string) => { await remind(env, d); return JSON.parse((await db.prepare('SELECT value FROM area_settings WHERE key=?').bind(`care:${st}`).first<any>())?.value ?? '{}').told; }, put = (who: string, b: object) => call(who, 'care/remind', 'PUT', { station: st, ...b });
+    expect((await put('look', { day: 10, weekly: false })).status).toBe(403); for (const d of [-1, 29, 1.5, 'x']) expect((await put('lbpl', { day: d })).status).toBe(400);
+    expect((await put('lbpl', { day: 10, weekly: true })).status).toBe(200); expect((await call('look', `care?station=${st}`)).body.remind).toEqual({ day: 10, weekly: true });
+    expect(await told('2031-03-09')).toBeUndefined(); expect(await told('2031-03-10')).toBe('2031-03-10'); expect(await told('2031-03-16')).toBe('2031-03-10'); expect(await told('2031-03-17')).toBe('2031-03-17');
+    await db.prepare("INSERT INTO care_visits (station_id, date, done) VALUES (?,'2031-04-02','[]')").bind(st).run(); expect(await told('2031-04-20')).toBe('2031-03-17'); expect(await told('2031-05-10')).toBe('2031-05-10');
+    await db.prepare("DELETE FROM care_visits WHERE date='2031-04-02'").run();
   });
   it('follows a report until it is submitted', async () => {
     const q = `station=${st}&period=2025-Q4`, put = (who: string, b: object) => call(who, 'report-state', 'PUT', { station: st, period: '2025-Q4', ...b });

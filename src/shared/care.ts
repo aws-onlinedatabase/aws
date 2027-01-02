@@ -19,8 +19,24 @@ export function addMonths(day: string, n: number): string {
   const [y, m, d] = day.split('-').map(Number), last = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
   return new Date(Date.UTC(y, m - 1 + n, Math.min(d, last))).toISOString().slice(0, 10);
 }
-export const SOON = 7;
 const days = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+/** A task is for a month, not for a day: it can be done on any day of it. */
+export const isLeft = (t: Pick<Task, 'next_on'>, today: string) => t.next_on.slice(0, 7) <= today.slice(0, 7);
+export type Cell = { day: string } | 'missed' | 'left' | '';
+/** What the table shows for a task in a month, as 2026-10. Visits are the newest first. */
+export function cellOf(t: Pick<Task, 'name' | 'months' | 'next_on'>, visits: Pick<Visit, 'date' | 'done'>[], month: string, today: string): Cell {
+  const now = today.slice(0, 7), mine = visits.filter((v) => v.done.includes(t.name)), v = mine.find((x) => x.date.slice(0, 7) === month);
+  if (v) return { day: v.date };
+  if (month >= now) return month === now && isLeft(t, today) ? 'left' : '';
+  // Counted from the last time before that month. The first visit to the station starts the count of a task that was never done.
+  const last = mine.find((x) => x.date.slice(0, 7) < month)?.date, first = visits.at(-1)?.date, from = last ?? (first && addMonths(`${first.slice(0, 7)}-01`, -1));
+  return from && addMonths(`${from.slice(0, 7)}-01`, t.months).slice(0, 7) <= month ? 'missed' : '';
+}
+/** When the team is told that a month has no visit yet. Day 0 is off, 31 is the last day of the month. */
+export interface Remind { day: number; weekly: boolean }
+export const REMIND: Remind = { day: 15, weekly: true };
+const lastDay = (day: string) => new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)).getUTCDate();
+export const remindOn = (r: Remind, today: string) => r.day > 0 && +today.slice(8) >= Math.min(r.day, lastDay(today));
+/** Once from the chosen day, then again after each 7 days if wanted. `told` is the last day it was sent. */
+export const mustTell = (r: Remind, told: string | undefined, today: string) => remindOn(r, today) && (told?.slice(0, 7) !== today.slice(0, 7) || (r.weekly && days(told, today) >= 7));
 export const dueIn = (t: { next_on: string }, today: string) => days(today, t.next_on);
-/** "Overdue by 3 days", "Due today", "Due in 5 days" */
-export const dueText = (n: number) => (n < 0 ? `Overdue by ${-n} ${n === -1 ? 'day' : 'days'}` : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `Due in ${n} days`);
