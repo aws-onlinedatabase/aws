@@ -3,7 +3,8 @@ import { authRoute, cleanUp, currentUser, users, type User } from './auth.ts';
 import { Bad } from './errors.ts';
 import { adminRoute, backupRoute, binRoute, emptyBins, nameOf, toBin } from './admin.ts';
 import { log, logError, logRoute, pruneLogs, type Note } from './audit.ts';
-import { usageRoute, usageTick, usageWarn } from './usage.ts';
+import { late } from '../shared/rules.ts';
+import { isLimit, usageRoute, usageTick, usageWarn, writesUsedUp } from './usage.ts';
 import { mailRoute } from './mail.ts';
 import { pushRoute } from './push.ts';
 import { aiRoute, aiSettings } from './ai.ts';
@@ -49,7 +50,9 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
       db.prepare('SELECT * FROM alerts WHERE resolved_at IS NULL ORDER BY severity, opened_at DESC'),
       db.prepare("SELECT 1 FROM area_settings WHERE key='zentra_key'"),
     ]); const mark = (r: Record<string, unknown>) => ({ ...r, pa: p.code }); return { area: { ...p, zentra: k.results.length > 0 || !!env.ZENTRA_API_KEY }, st: st.results.map(mark), al: al.results.map(mark) }; }));
-    return { spare: me.role === 'admin' ? paCodes(env).filter((c) => !all.some((p) => p.code === c)).length : 0, usage: me.role === 'admin' ? await usageWarn(env) : [], areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
+    // Without writes no check can be saved: the stations are not offline, the checks are paused.
+    const t = Date.now() / 1000, paused = got.some((g) => g.st.some((s) => late(s as Parameters<typeof late>[0], t))) && (await writesUsedUp(env));
+    return { spare: me.role === 'admin' ? paCodes(env).filter((c) => !all.some((p) => p.code === c)).length : 0, usage: me.role === 'admin' ? await usageWarn(env) : [], areas: got.map((g) => g.area), stations: got.flatMap((g) => g.st.map((s) => (paused && (s as any).auto_check ? { ...s, paused } : s))), alerts: got.flatMap((g) => g.al), configured: { telegram: !!env.TELEGRAM_BOT_TOKEN, email: !!(env.RESEND_API_KEY && env.ALERT_EMAIL_FROM) } };
   }
   // Everything below works inside the database of one protected area.
   const asked = q.get('pa'), all = seesAll(me), code = all ? asked : me.pa;
@@ -199,7 +202,7 @@ export default {
     } catch (e) {
       if (e instanceof Bad) return Response.json({ error: e.message }, { status: e.status });
       console.error(e);
-      if (/D1_ERROR/.test(String(e)) && /(daily|exceeded).*(limit|quota)|(limit|quota).*exceeded/i.test(String(e)) && !/storage/i.test(String(e))) return Response.json({ error: 'The free daily limit of the database is used up. It starts again at 8:00 AM, Philippine time. Saved data is safe.' }, { status: 503 });
+      if (/D1_ERROR/.test(String(e)) && isLimit(e)) return Response.json({ error: 'The free daily limit of the database is used up. It starts again at 8:00 AM, Philippine time. Saved data is safe.' }, { status: 503 });
       await logError(env, req.method, url.pathname, e);
       return Response.json({ error: 'Something went wrong on the server.' }, { status: 500 });
     }

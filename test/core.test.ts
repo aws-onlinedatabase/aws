@@ -125,10 +125,13 @@ describe('account types', () => {
     expect(MEASURES.every((m) => m.by && m.source)).toBe(true);
   });
   it('state of the station in words', () => {
-    const s = (o: object) => ({ limits: '{}', auto_check: 1, ts: Date.now() / 1000 - 600, signal: 84, batt: 100, ...o });
+    const s = (o: object) => ({ limits: '{}', auto_check: 1, check_every: 15, last_check_at: Date.now() / 1000 - 300, ts: Date.now() / 1000 - 600, signal: 84, batt: 100, ...o });
     expect([84, 50, 49, 29, null].map((signal) => level(s({ signal }), 'signal').word)).toEqual(['Good', 'Good', 'Weak', 'Very weak', 'No data']);
     expect(level(s({ batt: 60, limits: '{"battWarn":70}' }), 'batt')).toEqual({ word: 'Low', tone: 'warn' });
     expect([state(s({})), state(s({ ts: Date.now() / 1000 - 6000 })), state(s({ ts: Date.now() / 1000 - 6000, limits: '{"offlineMin":120}' })), state(s({ auto_check: 0 }))]).toEqual(['online', 'offline', 'online', 'manual']);
+    // An old check says nothing about the station, and used-up writes are not its fault.
+    const old = { ts: Date.now() / 1000 - 30000, last_check_at: Date.now() / 1000 - 18000 };
+    expect([state(s(old)), state(s({ ...old, paused: true })), state(s({ ...old, auto_check: 0 }))]).toEqual(['late', 'paused', 'manual']);
     const live = JSON.stringify({ ts: Date.now() / 1000 - 60, batt: 40, signal: 70 });
     expect([state(s({ ts: 5, live })), latest(s({ ts: 5, live })).batt, latest(s({ live: '{"ts":5,"batt":1}' })).batt]).toEqual(['online', 40, 100]);
     const p = [{ rule: 'missing_teros', severity: 'warning', title: 'TEROS 12: no readings', detail: '' }];

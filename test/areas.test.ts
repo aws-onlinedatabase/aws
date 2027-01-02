@@ -11,6 +11,7 @@ import { applyFindings, checkStation, jobs, runAll, runNow } from '../src/worker
 import { KINDS } from '../src/shared/notices.ts';
 import { addMonths, USUAL } from '../src/shared/care.ts';
 import { finished } from '../src/shared/quarter.ts';
+import { forgetAsked } from '../src/worker/usage.ts';
 import { ring } from '../src/worker/care.ts';
 import { KEYS } from '../src/shared/params.ts';
 import { saveRows } from '../src/worker/db.ts';
@@ -464,6 +465,15 @@ describe('protected areas', () => {
     fail("D1_ERROR: Your account has exceeded D1's free tier daily limits: rows read"); expect(await call('admin', 'events?pa=LBPL')).toMatchObject({ status: 503, body: { error: expect.stringContaining('8:00 AM') } });
     env = real;
     expect((await call('admin', 'usage')).body.errors).toMatchObject([{ method: 'DELETE', path: '/api/events/:id', n: 2, msg: 'D1_ERROR: boom' }]);
+  });
+  it('says paused, not offline, when the free writes are used up', async () => {
+    const real = env, db = inPa(env, 'LBPL')!.DB, was = await db.prepare('SELECT auto_check a, last_check_at l FROM stations WHERE id=?').bind('z6-111').first<any>(), set = (a: number, l: number | null) => db.prepare('UPDATE stations SET auto_check=?, last_check_at=? WHERE id=?').bind(a, l, 'z6-111').run(), now = Math.floor(Date.now() / 1000);
+    const see = async () => { forgetAsked(); return (await call('lbpl', 'overview')).body.stations.find((s: any) => s.id === 'z6-111').paused ?? false; };
+    const central = { prepare: (q: string) => (q.includes("'write_test'") ? { bind: () => ({ run: async () => { throw new Error("D1_ERROR: Your account has exceeded D1's free tier daily row write limit."); } }) } : real.DB.prepare(q)), batch: (x: any) => real.DB.batch(x) };
+    await set(1, now - 7200); expect(await see()).toBe(false); // late, but writes work
+    env = { ...real, DB: central } as any; expect(await see()).toBe(true); expect((await call('lbpl', 'overview')).body.stations[0].paused).toBe(true);
+    await set(1, now - 60); expect(await see()).toBe(false); await set(0, null); expect(await see()).toBe(false);
+    env = real; await set(was.a, was.l); forgetAsked();
   });
   it("shows Cloudflare's count and warns near a limit", async () => {
     const d = new Date().toISOString().slice(0, 10), real = globalThis.fetch; let asked = 0, bad = false;

@@ -6,6 +6,8 @@ export type Severity = 'warning' | 'critical';
 export interface Finding { rule: string; severity: Severity; title: string; detail: string }
 export type Reading = { ts: number } & Partial<Record<Key, number | null>>;
 export interface Limits { signalWarn: number; signalCrit: number; battWarn: number; battCrit: number; offlineMin: number; tiltDeg: number }
+/** The timer looks every 5 minutes: three missed turns mean that checks are not being saved. */
+export const late = (s: { auto_check?: unknown; last_check_at?: number | null; check_every?: number }, now: number) => !!s.auto_check && (s.last_check_at ?? 0) < now - (s.check_every ?? 15) * 60 - 900;
 export const DEFAULT_LIMITS: Limits = { signalWarn: 50, signalCrit: 30, battWarn: 50, battCrit: 20, offlineMin: 90, tiltDeg: 2 };
 
 const RANGE: Partial<Record<Key, [number, number]>> = { temp: [-5, 50], rh: [5, 100], press: [700, 1080], solar: [0, 1750], vwc: [0, 100], stemp: [-5, 60], wspd: [0, 216] };

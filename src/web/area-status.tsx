@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ago, shortDay, type Row } from './api.ts';
 import { Icon, type IconName } from './icons.tsx';
-import { check, deviceOf, KIT, latest, level, planOf, state, type Problem, type Tone } from './station.ts';
+import { check, deviceOf, KIT, latest, level, planOf, state, STATE, type Problem, type Tone } from './station.ts';
 import type { Area } from './settings.tsx';
 import { monthShare } from '../shared/gaps.ts';
 
@@ -20,7 +20,7 @@ function facts(s: Row | undefined, alerts: Row[]) {
     { k: 'Plan until', icon: <Icon n="calendar" s={17} />, v: plan ? shortDay(plan.ends).replace(/ \d+,/, '') : '–', tone: plan?.over ? 'bad' : plan?.tone ? 'warn' : 'ok' },
   ];
   const kit = [...ports, 'ZL6'].map((name) => { const { kind, problem } = check(name, own); return { name, icon: (KIT[kind] ?? 'gauge') as IconName, bad: !!problem }; });
-  const [tone, icon, word]: [Tone, IconName, string] = top ? [top.severity === 'critical' ? 'bad' : 'warn', 'bell', own.length > 1 ? `${own.length} problems` : top.title] : st === 'online' ? ['ok', 'check', 'All good'] : st === 'offline' ? ['bad', 'signal', 'Offline'] : st === 'manual' ? ['off', 'info', 'Check is off'] : ['off', 'clock', 'Waiting for data'];
+  const [tone, icon, word]: [Tone, IconName, string] = top ? [top.severity === 'critical' ? 'bad' : 'warn', 'bell', own.length > 1 ? `${own.length} problems` : top.title] : st === 'online' ? ['ok', 'check', 'All good'] : st === 'paused' || st === 'late' ? ['off', 'clock', STATE[st]] : st === 'offline' ? ['bad', 'signal', 'Offline'] : st === 'manual' ? ['off', 'info', 'Check is off'] : ['off', 'clock', 'Waiting for data'];
   return { list, kit, tone, icon, word, last: now.ts ? ago(now.ts) : '' };
 }
 type F = NonNullable<ReturnType<typeof facts>>;

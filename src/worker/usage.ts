@@ -58,6 +58,21 @@ export async function usageWarn(env: Env): Promise<Warn[]> {
   return v?.day === ymd(new Date()) ? v.warn : [];
 }
 
+/** Cloudflare's own words when the free writes of a day are used up. */
+export const isLimit = (e: unknown) => /(daily|exceeded).*(limit|quota)|(limit|quota).*exceeded/i.test(String(e)) && !/storage/i.test(String(e));
+let asked: { day: string; at: number; full: boolean } | null = null;
+/** Are the free writes of today used up? Asked only when checks are late, at most every 5 minutes, or once for the day after a yes. */
+export async function writesUsedUp(env: Env): Promise<boolean> {
+  const day = ymd(new Date());
+  if (asked?.day === day && (asked.full || Date.now() - asked.at < 3e5)) return asked.full;
+  let full = false;
+  try { await env.DB.prepare("INSERT INTO site_settings VALUES ('write_test',?) ON CONFLICT (key) DO UPDATE SET value=excluded.value").bind(String(Date.now())).run(); } catch (e) { full = isLimit(e); }
+  // Cloudflare lets a few writes through after the limit, so its own count is asked too when a token is saved.
+  if (!full) try { const s = await setting(env, 'cf_token'); if (s) full = (await readUsage(env, await unseal(env, 'usage', s))).days[day].rowsWritten >= FREE.rowsWritten; } catch (e) { console.error('usage', String(e)); }
+  asked = { day, at: Date.now(), full }; return full;
+}
+/** Tests only. */
+export const forgetAsked = () => { asked = null; };
 let kept: { at: number; key: string; u: Usage } | null = null;
 export async function usageRoute(req: Request, env: Env, q: URLSearchParams, note: Note): Promise<unknown> {
   if (req.method === 'DELETE') { kept = null; note.action = 'settings'; note.detail = 'Cloudflare usage token removed'; await env.DB.prepare("DELETE FROM site_settings WHERE key IN ('cf_token','usage_warn')").run(); return { ok: true }; }
