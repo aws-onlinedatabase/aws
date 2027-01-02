@@ -13,7 +13,7 @@ import { careRoute, gaugeCleaned, remind, reportState } from './care.ts';
 import { checksRoute } from './checks.ts';
 import { zentraRoute } from './zentra-settings.ts';
 import { allow, can, STATION_FIELDS, seesAll } from '../shared/roles.ts';
-import { addInstruments, daily, dayStart, readingPage, saveRows, week, hours } from './db.ts';
+import { addInstruments, complete, daily, dayStart, gaps, readingPage, saveRows, week, hours } from './db.ts';
 import { CHECK_EVERY, KEYS, SYNC_AT, SYNC_EVERY } from '../shared/params.ts';
 import { notifyTeam, runAll, caughtUp, runNow, send, type Station } from './monitor.ts';
 
@@ -89,6 +89,12 @@ async function api(req: Request, env: Env, url: URL, me: User, note: Note): Prom
     const from = q.get('from');
     if (!isDay(from)) throw new Bad('from must be a date.');
     return week(db, id, from);
+  }
+  if (a === 'stations' && sub === 'complete' && m === 'GET') return complete(db, id!);
+  if (a === 'stations' && sub === 'gaps' && m === 'GET') {
+    const month = q.get('month') ?? '';
+    if (!isDay(`${month}-01`)) throw new Bad('The month is not valid.');
+    return gaps(db, id!, month);
   }
   if (a === 'stations' && sub === 'table' && m === 'GET') {
     const num = (k: string, lo: number, hi: number) => { const v = q.get(k); if (!v) return undefined; const n = Number(v); if (!Number.isInteger(n) || n < lo || n > hi) throw new Bad('The filter is not valid.'); return n; };

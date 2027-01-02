@@ -434,7 +434,7 @@ describe('protected areas', () => {
     await call('admin', 'stations/z6-334/readings?pa=TPPL', 'POST', [row(T0, 99)]);
     expect((await call('admin', 'stations/z6-334/daily?pa=TPPL&from=2025-01-01&to=2025-01-01')).body[0].hi).toBeGreaterThan(98);
   }, 60000);
-  it('fills the summaries of data stored before them with the same sums', () => { expect(readFileSync('migrations-pa/0007_rain_quality_lightning.sql', 'utf8')).toContain(DAY_SQL); });
+  it('fills the summaries of data stored before them with the same sums', () => { expect(readFileSync('migrations-pa/0015_instrument_counts.sql', 'utf8')).toContain(DAY_SQL); });
   it('keeps an activity log that only administrators see', async () => {
     const get = async (q = '') => (await call('admin', `activity?${q}`)).body;
     await call('lbpl', 'auth/login', 'POST', { username: 'lbpl', password: 'my wrong password' });

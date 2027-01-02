@@ -1,5 +1,6 @@
 import type { Daily } from '../shared/analysis.ts';
 import { checkRows } from './checks.ts';
+import { findGaps, nextMonth, STEP, type Complete, type Gap } from '../shared/gaps.ts';
 import { MODELS } from '../shared/instruments.ts';
 import { KEYS, TZ_SECONDS } from '../shared/params.ts';
 
@@ -21,8 +22,10 @@ export async function saveRows(db: D1Database, station: string, given: (number |
 export const dayStart = (d: string) => Date.parse(d + 'T00:00:00Z') / 1000 - TZ_SECONDS;
 
 const HI = `-8.78469475556+1.61139411*temp+2.33854883889*rh-0.14611605*temp*rh-0.012308094*temp*temp-0.0164248277778*rh*rh+0.002211732*temp*temp*rh+0.00072546*temp*rh*rh-0.000003582*temp*temp*rh*rh`;
+/** Something that each instrument sends in every reading: ATMOS 41, ECRN-100 and TEROS 12. */
+const PARTS = ['COALESCE(temp,rh,press,solar)', 'COALESCE(rain_ecrn,rate_ecrn)', 'COALESCE(vwc,stemp)'];
 /** One row per station and day. Pages, reports and checks read these instead of the 96 readings of each day. */
-export const DAY_COLS = ['n', 'temp', 'tmin', 'tmax', 'rain_atmos', 'rain_ecrn', 'rh', 'rhmin', 'press', 'pmin', 'solar', 'smax', 'wspd', 'gust', 'wn', 'wx', 'wy', 'vwc', 'sat_ec', 'stemp', 'vpd', 'hi', 'batt', 'signal', 'tilt', 'ltg', 'et0', 'dark', 'r1_atmos', 'r1_ecrn', 'rain_ec', 'ltg_km'];
+export const DAY_COLS = ['n', 'temp', 'tmin', 'tmax', 'rain_atmos', 'rain_ecrn', 'rh', 'rhmin', 'press', 'pmin', 'solar', 'smax', 'wspd', 'gust', 'wn', 'wx', 'wy', 'vwc', 'sat_ec', 'stemp', 'vpd', 'hi', 'batt', 'signal', 'tilt', 'ltg', 'et0', 'dark', 'r1_atmos', 'r1_ecrn', 'rain_ec', 'ltg_km', 'n_atmos', 'n_ecrn', 'n_teros'];
 /** Rain of the wettest clock hour. The PAGASA rainfall classes are for one hour, not for a day or a 15-minute reading. */
 const HOUR = (k: string) => `CASE WHEN COUNT(${k})>0 THEN MAX(${Array.from({ length: 24 }, (_, h) => `SUM(CASE (ts/3600)%24 WHEN ${h} THEN ${k} ELSE 0 END)`).join(',')}) END`;
 // A rain day only counts when most of it was recorded: SUM of nothing stays NULL.
@@ -34,7 +37,8 @@ export const DAY_SQL = `INSERT OR REPLACE INTO days (station_id, day, ${DAY_COLS
   MIN(batt), AVG(signal), AVG(tilt), SUM(ltg), SUM(et0),
   SUM(CASE WHEN solar<=1 AND CAST(strftime('%H',ts+${TZ_SECONDS},'unixepoch') AS INTEGER) BETWEEN 9 AND 14 THEN 1 ELSE 0 END),
   ${HOUR('rain_atmos')}, ${HOUR('rain_ecrn')},
-  MAX(CASE WHEN rain_atmos>0 THEN rain_ec END), MIN(CASE WHEN ltg>0 THEN ltg_km END)
+  MAX(CASE WHEN rain_atmos>0 THEN rain_ec END), MIN(CASE WHEN ltg>0 THEN ltg_km END),
+  ${PARTS.map((p) => `COUNT(${p})`).join(', ')}
  FROM readings`;
 const dayOf = (ts: number) => new Date((ts + TZ_SECONDS) * 1000).toISOString().slice(0, 10);
 /** Works out the summary again for every day that these times touch. */
@@ -85,6 +89,19 @@ export async function readingPage(db: D1Database, station: string, p: Pick, o: {
   const [x, y] = [dayStart(days[i].day), dayStart(days[j].day)], within = s.map(([f, t]) => [Math.max(f, Math.min(x, y)), Math.min(t, Math.max(x, y) + 86400)]).filter(([f, t]) => f < t);
   const rows = (await db.prepare(`SELECT * FROM readings WHERE station_id=? AND (${within.map(() => '(ts>=? AND ts<?)').join(' OR ')}) ORDER BY ts ${o.asc ? 'ASC' : 'DESC'} LIMIT ? OFFSET ?`).bind(station, ...within.flat(), o.size, skip).all<Record<string, number | null>>()).results;
   return { total, years, rows };
+}
+
+/** How many readings of each day are stored, in total and from each instrument, with the first and the newest one. Reads the daily summaries only. */
+export async function complete(db: D1Database, station: string): Promise<Complete> {
+  const [b, d] = await db.batch<any>([db.prepare('SELECT (SELECT MIN(ts) FROM readings WHERE station_id=?1) a, (SELECT MAX(ts) FROM readings WHERE station_id=?1) z').bind(station), db.prepare('SELECT day, n, n_atmos, n_ecrn, n_teros FROM days WHERE station_id=? ORDER BY day').bind(station)]);
+  return { first: b.results[0].a, last: b.results[0].z, days: d.results.map((r: any) => [r.day, r.n, r.n_atmos ?? r.n, r.n_ecrn ?? r.n, r.n_teros ?? r.n]) };
+}
+/** The times of one month without a reading, or without one instrument. */
+export async function gaps(db: D1Database, station: string, month: string): Promise<Gap[]> {
+  const a = dayStart(`${month}-01`), z = dayStart(nextMonth(month)), b = await db.prepare('SELECT (SELECT MIN(ts) FROM readings WHERE station_id=?1) a, (SELECT MAX(ts) FROM readings WHERE station_id=?1) z').bind(station).first<{ a: number | null; z: number | null }>();
+  if (b?.a == null || b.z == null) return [];
+  const rows = await db.prepare(`SELECT ts, ${PARTS.map((p) => `${p} IS NOT NULL`).join(', ')} FROM readings WHERE station_id=? AND ts>=? AND ts<? ORDER BY ts`).bind(station, a, z).raw<[number, number, number, number]>();
+  return findGaps(rows, Math.max(a, b.a), Math.min(z, b.z + STEP));
 }
 
 /** The chosen instruments of a new station. Unknown names are ignored. */
