@@ -39,13 +39,26 @@ const DAY = 86400, STEP = 7 * DAY;
 const nextMonth = (ts: number) => { const d = new Date(ts * 1000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000; };
 /** Midnight in the Philippines, at or after `ts`. The daily summaries of ZENTRA start there. */
 const midnight = (ts: number) => Math.ceil((ts + TZ_SECONDS) / DAY) * DAY - TZ_SECONDS;
+/** One measurement of each instrument: ATMOS 41, ECRN-100 and TEROS 12. */
+const EACH = (['temp', 'rain_ecrn', 'vwc'] as const).map((k) => [k, KEYS.indexOf(k) + 1] as const);
+/**
+ * Right after an upload ZENTRA may hold only some instruments of the newest readings. A sync goes on after the newest stored reading,
+ * so a reading saved in part would stay that way. It is left for the next sync, unless an instrument is still missing after an hour.
+ */
+export function whole(rows: (number | null)[][], stored: Partial<Record<string, number | null>> | null, now: number) {
+  let n = rows.length;
+  const has = (i: number) => EACH.filter(([k, c]) => (i < 0 ? stored?.[k] : rows[i][c]) != null).map(([, c]) => c);
+  const late = (i: number) => { const r = rows[i]; for (let j = i - 1; j >= Math.max(-1, i - 4); j--) if (has(j).some((c) => r[c] == null)) return true; return false; };
+  while (n && rows[n - 1][0]! > now - 3600 && late(n - 1)) n--;
+  return rows.slice(0, n);
+}
 /**
  * Save the readings that follow the last stored one, one week per run, to stay well within the processing time of the free plan.
  * Returns the faults, or 'behind' while older readings are still arriving.
  * When there are none, `next_reading_id` keeps 't' and the time to go on from. Once that is a midnight, daily summaries find the next day with data.
  */
 export async function syncStation(env: PaEnv, s: Station, now: number): Promise<Finding[] | 'behind'> {
-  const last = (await env.DB.prepare('SELECT MAX(ts) t FROM readings WHERE station_id=?').bind(s.id).first<{ t: number | null }>())?.t ?? now - DAY;
+  const newest = await env.DB.prepare('SELECT * FROM readings WHERE station_id=? ORDER BY ts DESC LIMIT 1').bind(s.id).first<Reading>(), last = newest?.ts ?? now - DAY;
   const mark = s.next_reading_id?.startsWith('t') ? +s.next_reading_id.slice(1) : 0, put = (t: number | null) => env.DB.prepare('UPDATE stations SET next_reading_id=? WHERE id=?').bind(t === null ? null : `t${t}`, s.id).run();
   const gap = mark > last && mark < now, start = Math.min(gap ? mark : last + 1, now - 1), search = gap && mark === midnight(mark);
   // ZENTRA refuses a window that does not end after it starts.
@@ -61,6 +74,7 @@ export async function syncStation(env: PaEnv, s: Station, now: number): Promise<
   if (page.values?.length && !rows.length) throw new Error(`ZENTRA sent no known measurement (${unknown.slice(0, 3).join(', ')})`);
   // One second before midnight, so that the next run reads the day itself.
   if (search && rows.length) { await put(Math.max(start, rows[0][0]!) - 1); return 'behind'; }
+  if (done) rows = whole(rows, newest, now);
   if (rows.length) await saveRows(env.DB, s.id, rows);
   // Nothing up to now: the logger has not sent anything yet. Start again from the last stored reading next time, so nothing is skipped.
   if (rows.length || done) { if (s.next_reading_id) await put(null); } else await put(end + 1);

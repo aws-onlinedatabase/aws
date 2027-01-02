@@ -27,8 +27,8 @@ export const GUIDE: Part[] = [
     ['Send the monthly report', <><b>Report</b>, <b>Monthly</b>. The visit from <b>Maintenance</b>, the condition of the station and the weather of the month before are filled in. Set the names once, tap <b>Generate Word</b>, then check the file. Photos of the visit are added by themselves. Without Google Drive, paste them on the last page.</>],
   ] },
   { id: 'admin', name: 'Admin', ok: admin, steps: [
-    ['Choose the protected area', <>Choose it when the app opens. To change it, use the list at the top on a computer, or the <b>Area</b> button on a phone.</>],
-    ['Change the protected area', <>For accounts that see all of them. On a phone, tap <b>More</b>, then the name at the top. On a computer, use the list at the top of the page. The app opens the last one you used.</>],
+    ['Choose the protected area', <>Choose it when the app opens. To change it, click its name at the top on a computer, or the <b>Area</b> button on a phone.</>],
+    ['Change the protected area', <>For accounts that see all of them. On a phone, tap <b>More</b>, then the name at the top. On a computer, click its name at the top of the page. The app opens the last one you used.</>],
     ['Connect the logger', <><b>Settings</b>, <b>ZENTRA</b>. Type the logger serial and the ZENTRA Cloud API key, then <b>Connect</b>. The status check and the data sync have their own schedule.</>],
     ['Set the alerts', <><b>Settings</b>, <b>Alerts</b>. Choose when a battery, signal or tilt becomes a problem, and who receives the message.</>],
     ['Add the boundary', <><b>Settings</b>, <b>Map</b>. Upload the GeoJSON or KML file of the protected area.</>],
